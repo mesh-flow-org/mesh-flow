@@ -39,6 +39,8 @@ jobs:
       - run: pnpm --filter @example/github-issue --filter @example/big-repo build
       # The packages as npm publishes them, installed in an app outside the workspace.
       - run: pnpm test:install
+      # The release scripts' own tests: the pull request title check.
+      - run: pnpm test:scripts
 
   real-backend:
     name: real backend (${{ matrix.os }}, ${{ matrix.backend }})

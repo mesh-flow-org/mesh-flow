@@ -21,8 +21,8 @@ preview publishes every package, and one without a trusted publisher fails.
 The repository squash-merges, so a pull request's title is the commit on `main`, and it has to be
 a conventional commit. Every commit on the branch has to be one too: the husky `commit-msg` hook
 checks them locally, and the `pr validate` workflow checks the title and the commits, with
-`commitlint.config.mts`. Its bump level, in the job summary, shows what the commits would release;
-keep the title at least at that level.
+`commitlint.config.mts`. Its bump level, in the job summary, shows what the commits would release,
+and the title has to cover it (see [The pull request title](#the-pull-request-title)).
 
 While on alpha, every release is the next `1.0.0-alpha.N`, whatever the type, and breaking changes
 need no migration or compatibility code. The types decide whether there is a release at all, and
@@ -31,11 +31,27 @@ after 1.0.0 how big it is:
 | Title | Release after 1.0.0 |
 |---|---|
 | `feat: …` | minor |
-| `fix: …`, `perf: …`, `revert: …` | patch |
+| `fix: …`, `perf: …` | patch |
 | `feat!: …`, or `BREAKING CHANGE:` in the body | major |
-| `docs:`, `chore:`, `test:`, `ci:` | none |
+| `docs:`, `chore:`, `test:`, `ci:`, `revert:` | none |
 
 Other types (`build`, `refactor`, `style`) fail the title check.
+
+### The pull request title
+
+Pull requests are squash merged, and the title becomes the header of that one commit. So the
+title has to cover everything its commits do, or the release and the release notes lose it. The
+`pr validate` workflow checks two things (`scripts/title-level.mts`):
+
+- If any commit is breaking (`feat!:` or a `BREAKING CHANGE:` footer), the title needs a `!` too.
+  A `BREAKING CHANGE:` footer in the pull request description doesn't count, use the `!`.
+- The title's type has to rank at least as high as every commit's: `feat`, then `fix` and `perf`,
+  then the rest (`docs`, `chore`, `test`, `ci`, `revert`), which release nothing and rank the same.
+  A `docs` pull request with a `feat` commit in it is a `feat` pull request, a `chore` pull request
+  with a `docs` commit is fine.
+
+A title that ranks higher than its commits is fine. Merge commits and commits that aren't
+conventional (`fixup!`) are skipped.
 
 On every push to `main`, multi-semantic-release looks at each package's commits since its last
 release, by the files they touch. A package with a releasable commit gets a version, a git tag
@@ -81,7 +97,7 @@ semantic-release to ours.
 
 ## First publish of all packages
 
-Once, before the first release. Merge nothing that releases (`feat`, `fix`, `perf`, `revert`) until
+Once, before the first release. Merge nothing that releases (`feat`, `fix`, `perf`) until
 the last step is done: a release reaches packages without a trusted publisher and fails for them
 (see [A failed release](#a-failed-release)).
 
