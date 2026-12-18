@@ -77,7 +77,9 @@ export const RunsList = component({
 							element('button', {
 								type: 'button',
 								textContent: label,
-								ariaLabel: `${label} ${record.id}`,
+								aria: {
+									label: `${label} ${record.id}`,
+								},
 								on: {
 									click() {
 										void act(record, action, label)
