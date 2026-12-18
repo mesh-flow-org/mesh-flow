@@ -4,5 +4,5 @@
 		"erasableSyntaxOnly": true,
 		"lib": ["ES2024"]
 	},
-	"include": ["*.mts"]
+	"include": ["*.mts", "commits/*.mts", "test/*.mts"]
 }
