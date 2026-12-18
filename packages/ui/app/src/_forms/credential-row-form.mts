@@ -57,7 +57,9 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 			required: true,
 			autocomplete: 'off',
 			placeholder: choice(stored, 'New value', 'Value'),
-			ariaLabel: `Value of ${name}`,
+			aria: {
+				label: `Value of ${name}`,
+			},
 		})
 
 		const form = element('form', {
@@ -69,7 +71,9 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 					element('button', {
 						type: 'submit',
 						textContent: action,
-						ariaLabel: `${action} ${name}`,
+						aria: {
+							label: `${action} ${name}`,
+						},
 					}),
 				),
 				optional(
@@ -90,7 +94,9 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 					element('button', {
 						type: 'button',
 						textContent: 'Remove',
-						ariaLabel: `Remove ${name}`,
+						aria: {
+							label: `Remove ${name}`,
+						},
 						on: {
 							click() {
 								void remove()
