@@ -2,6 +2,16 @@
 
 The mesh-flow authoring vocabulary, and the runtime that runs it inside a sandbox. A workflow is plain async TypeScript: code owns the control flow, and agents are calls inside it. An agent's result only comes through the exit tools in its template.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/core@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 Agent loops run on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable). Conversations, tool calls and turns are stored in SQLite, keyed by the loop's call site, so a run that starts again on the same store is cheap: see [Reruns](#reruns).
 
 ## Usage

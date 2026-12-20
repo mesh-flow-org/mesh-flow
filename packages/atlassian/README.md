@@ -2,6 +2,16 @@
 
 The Atlassian connector for mesh-flow. A connector gives workflows one outside system; this one gives them Jira and Confluence, on Atlassian Cloud and on Data Center: functions for code, tools for agents, and Jira's webhooks for triggers. Whatever needs a token runs on the host through the gateway; the sandbox never has one, and needs no network for Atlassian at all.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/atlassian@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 ## Setup
 
 Install the package where `mesh-flow serve` runs, add it as a connector and give it the site and token. They live in the gateway's credential store, the site too, since connectors have no settings of their own yet.

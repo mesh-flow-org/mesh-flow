@@ -2,6 +2,16 @@
 
 What the mesh-flow engine on the host and the workflow runtime in a sandbox say to each other. It covers the messages the runtime sends, the requests it waits on, the mailbox they go through, and the runtime's side of that mailbox.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/protocol@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 Two packages use it. [`@mesh-flow/engine`](../engine/README.md) reads the mailbox from the host. `@mesh-flow/core` writes it from inside the sandbox. Workflow code never sees it.
 
 ## Usage

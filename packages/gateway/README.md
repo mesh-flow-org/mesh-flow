@@ -2,6 +2,16 @@
 
 The host side of every call that needs a credential. A mesh-flow run lives in a sandbox that holds no credentials at all; whatever needs one, a host tool such as posting a GitHub comment or a model request, the run asks the gateway for, and the gateway runs it on the host with the credential.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/gateway@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 [`@mesh-flow/engine`](../engine/README.md) serves it: it opens a run's endpoint before the runtime starts and hands every call it reads from the sandbox's mailbox to the gateway. Connector packages use it for the host halves of their tools. Workflow code never sees it.
 
 ## Credentials

@@ -2,6 +2,16 @@
 
 The sandboxes a mesh-flow run lives in, behind one interface: create one, run commands in it, pause it to disk with its memory and processes, resume it, and clean up what's left after a crash.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/sandbox@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 Three backends, picked per machine ([design section 3](../../docs/design.md#3-architecture)):
 
 | Backend | Where | Entry point |

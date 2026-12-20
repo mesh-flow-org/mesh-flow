@@ -2,6 +2,16 @@
 
 The Node.js toolchain for mesh-flow: the npm registry for the sandbox's `registries`, so `npm ci`, `pnpm install` and `bun install` restore in a sandbox that has no network of its own. The package ships no agents.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/toolchain-node@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 ## Usage
 
 List `npmRegistry` in the sandbox's `registries`:

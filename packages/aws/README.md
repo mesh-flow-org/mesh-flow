@@ -2,6 +2,16 @@
 
 The AWS connector for mesh-flow: an IAM Identity Center session on the host, the role credentials and CodeArtifact tokens the host derives from it, package restores from CodeArtifact repositories, and `aws.checkSession` for workflows. None of the credentials ever enter the sandbox. The package ships no agents.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/aws@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 ## Restoring from CodeArtifact
 
 List the repository in the sandbox's `registries`. `dotnet restore` and `npm ci` in the sandbox then restore from it as the repository's own config names it, such as a `nuget.config` with the CodeArtifact URL; nothing in a checkout changes:

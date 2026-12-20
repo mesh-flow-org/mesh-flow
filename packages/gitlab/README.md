@@ -2,6 +2,16 @@
 
 The GitLab connector for mesh-flow. A connector gives workflows one outside system; this one gives them GitLab, on gitlab.com and on a GitLab of your own: functions for code, tools for agents, a check for `verify`, and GitLab's webhooks for triggers. Whatever needs the token, API calls and git fetches and pushes, runs on the host through the gateway; the sandbox never has the token, and needs no network for git at all.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/gitlab@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 It shares its checkouts, `describe`, `review`, `triage` and `reply` with the other code host connectors through `@mesh-flow/code-repository`, so a workflow reads the same on each.
 
 ## Setup

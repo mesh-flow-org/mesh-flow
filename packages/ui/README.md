@@ -2,6 +2,16 @@
 
 The mesh-flow UI: the runs and their requests, starting a workflow from its button, and the settings (provider keys and credentials), in a browser on the machine the engine runs on. It's a wireframe on purpose: plain elements, borders, greys. The design comes later.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/ui@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 The page is a [rooted](https://github.com/rooted-org/rooted) app. Its server, which `mesh-flow ui` loads, serves the page and an API over the engine's control socket and the home's settings, on 127.0.0.1 only.
 
 ## Use
