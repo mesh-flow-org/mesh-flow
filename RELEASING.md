@@ -85,11 +85,14 @@ Once, before the first release. Merge nothing that releases (`feat`, `fix`, `per
 the last step is done: a release reaches packages without a trusted publisher and fails for them
 (see [A failed release](#a-failed-release)).
 
-1. Create the [`latest` branch](#the-latest-branch).
-2. In the repository's settings, set the default squash merge message to "pull request title" or
+1. In the repository's settings, set the default squash merge message to "pull request title" or
    "pull request title and commit details". The release reads the type from the title only, but a
    `BREAKING CHANGE:` footer in a branch commit's message makes the squash a breaking change too.
-3. Do steps 3 to 7 of [Adding a package](#adding-a-package) with `./packages/*` as the filter.
+2. Do steps 3 to 7 of [Adding a package](#adding-a-package) with `./packages/*` as the filter.
+3. Only then create the [`latest` branch](#the-latest-branch). Until it exists, every release run
+   stops at semantic-release's branch check, before it tags anything. With it and no tags yet, a
+   push to `main` would release from every `feat` and `fix` in the history, tag those versions and
+   fail to publish them. The first publish's tags are what the releases after it build on.
 
 ## Adding a package
 
