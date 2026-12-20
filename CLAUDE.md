@@ -52,6 +52,7 @@ TypeScript in git, not something clicked together in a UI.
   a mistake with a new commit.
 - **Commit messages and pull request titles are conventional commits** (`feat:`, `fix:`, `chore:`
   …), checked by a husky hook and in CI: the repository squash-merges, and the release reads the
-  title. See `RELEASING.md`.
+  title. The title has to cover its commits: a `!` when one is breaking, and a type that ranks at
+  least as high as each of theirs. See `RELEASING.md`.
 - **Commit often, and commit working code:** small commits that each pass `pnpm lint`,
   `pnpm format:check` and the tests they touch.
