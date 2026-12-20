@@ -2,6 +2,16 @@
 
 A development preset for mesh-flow: what a workflow that takes a story from research to merged changes needs besides its connectors. It has the shapes of research and of a plan, the order a plan's repositories are delivered in, a code review check for `verify`, and the plan's deviations. It ships no agents: the workflow passes its own, and the preset owns only the task instructions.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/preset-development@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 ## Usage
 
 ```ts

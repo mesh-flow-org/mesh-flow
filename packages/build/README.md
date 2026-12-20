@@ -2,6 +2,16 @@
 
 Builds a mesh-flow app into a folder the engine can deploy. CI runs it through `mesh-flow build`, and `mesh-flow dev` runs it on every change.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/build@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 The app is the package whose `main` in `package.json` points at the entry file, the one that exports `defineMeshFlow`. The build:
 
 1. bundles the entry file and everything it imports into one file, `main.mjs`, with [rolldown](https://rolldown.rs), and writes a source map next to it, `main.mjs.map`. The map names each file relative to the repository, and an installed package's files by the package's name (`@mesh-flow/github/dist/github.mjs`). Loops are keyed by their place in the source through this map, so a rebuild that moves the bundle's lines doesn't break a run's resume;

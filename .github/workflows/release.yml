@@ -46,7 +46,9 @@ jobs:
           registry-url: https://registry.npmjs.org/
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter './packages/*' build
-      - if: ${{ !inputs.preview }}
+      # Releases come from main only. Run by hand on the `latest` branch, semantic-release would see a
+      # release branch and publish a stable 1.0.0.
+      - if: ${{ !inputs.preview && github.ref == 'refs/heads/main' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm release

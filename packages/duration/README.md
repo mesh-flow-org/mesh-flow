@@ -2,6 +2,16 @@
 
 Durations for mesh-flow. Time is always a `Duration`, never a number with a unit in its name: a wait, a timeout, an interval or a limit takes one, and only code that hands it to an API that takes a number, such as `setTimeout`, turns it into one.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/duration@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 ## Usage
 
 ### Writing a duration

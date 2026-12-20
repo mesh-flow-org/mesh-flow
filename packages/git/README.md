@@ -2,6 +2,16 @@
 
 Git for mesh-flow, on the `git` the machine has. One client per repository; every command on it is a value that runs when awaited, says what it would run, or is tried best-effort. Credentials go through the environment, never through the arguments, and a stop kills git and the helpers it started.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/git@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other. Setting up an app is in
+[`@mesh-flow/engine`](../engine/README.md#install-it-in-your-app).
+
 It's what the connectors build on, on the host and in the sandbox alike. Workflow code can use it directly for a checkout the workflow owns.
 
 ## Usage
