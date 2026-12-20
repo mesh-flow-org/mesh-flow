@@ -45,6 +45,20 @@ async function pollJson<Value>(schema: z.ZodType<Value>, sandbox: Sandbox, file:
 	}
 }
 
+/**
+ * Runs one step of a test, and names it when it fails: a timeout alone doesn't say which await
+ * hung. The error keeps the original as its cause.
+ */
+async function step<Result>(name: string, run: () => Promise<Result>): Promise<Result> {
+	const started = performance.now()
+	try {
+		return await run()
+	} catch (error) {
+		const elapsed = Math.round(performance.now() - started)
+		throw new Error(`Step "${name}" failed after ${String(elapsed)} ms.`, { cause: error })
+	}
+}
+
 /** What a failure needs to tell: whether the stub still runs, what it wrote, and the state files. */
 async function stubState(sandbox: Sandbox, pid: number): Promise<string> {
 	const script = `head -n 3 /proc/${String(pid)}/status 2>&1; echo '--- log'; cat ${stubLog} 2>&1; echo '--- files'; ls -la ${stateDirectory} 2>&1`
@@ -73,23 +87,30 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 
 		test('a pending await resolves after pause and resume, in the same process, memory and stack', async () => {
 			// Arrange
-			const sandbox = await backend.create(specification, timeout())
+			// The first sandbox of a run also pulls the image.
+			const sandbox = await step('create the sandbox', () => backend.create(specification, timeout()))
 			cleanUp(sandbox.id)
-			await sandbox.writeFile('/var/tmp/stub.mjs', stub, timeout())
-			await sandbox.startInBackground(['node', '/var/tmp/stub.mjs'], {
-				signal: timeout(),
-				environment: { STATE_DIR: stateDirectory },
-				logFile: stubLog,
-			})
-			const waiting = await pollJson(Waiting, sandbox, `${stateDirectory}/waiting.json`)
+			await step('write the stub', () => sandbox.writeFile('/var/tmp/stub.mjs', stub, timeout()))
+			await step('start the stub', () =>
+				sandbox.startInBackground(['node', '/var/tmp/stub.mjs'], {
+					signal: timeout(),
+					environment: { STATE_DIR: stateDirectory },
+					logFile: stubLog,
+				}),
+			)
+			const waiting = await step('wait for the stub to wait', () => pollJson(Waiting, sandbox, `${stateDirectory}/waiting.json`))
 
 			// Act
-			const paused = await sandbox.pause(timeout(duration.of('2m')))
-			const resumed = await backend.resume(paused, timeout(duration.of('2m')))
-			await resumed.writeFile(`${stateDirectory}/answer.json`, JSON.stringify({ approved: true }), timeout())
-			const done = await pollJson(Done, resumed, `${stateDirectory}/done.json`).catch(async (error: unknown) => {
-				throw new Error(`The stub didn't finish. ${await stubState(resumed, waiting.pid)}`, { cause: error })
-			})
+			const paused = await step('pause', () => sandbox.pause(timeout(duration.of('2m'))))
+			const resumed = await step('resume', () => backend.resume(paused, timeout(duration.of('2m'))))
+			await step('write the answer', () =>
+				resumed.writeFile(`${stateDirectory}/answer.json`, JSON.stringify({ approved: true }), timeout()),
+			)
+			const done = await step('wait for the stub to finish', () =>
+				pollJson(Done, resumed, `${stateDirectory}/done.json`).catch(async (error: unknown) => {
+					throw new Error(`The stub didn't finish. ${await stubState(resumed, waiting.pid)}`, { cause: error })
+				}),
+			)
 
 			// Assert
 			expect(done).toMatchObject({ pid: waiting.pid, token: waiting.token, checksum: waiting.checksum, answer: { approved: true } })
