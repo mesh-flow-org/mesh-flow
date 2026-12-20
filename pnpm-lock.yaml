@@ -738,14 +738,14 @@ importers:
         specifier: workspace:^
         version: link:../gateway
       '@rooted/components':
-        specifier: 1.0.0-beta.1
-        version: 1.0.0-beta.1(@rooted/events@1.0.0-beta.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+        specifier: 1.0.0-beta.17
+        version: 1.0.0-beta.17(@rooted/events@1.0.0-beta.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       '@rooted/router':
-        specifier: 1.0.0-beta.1
-        version: 1.0.0-beta.1(@rooted/components@1.0.0-beta.1(@rooted/events@1.0.0-beta.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(@rooted/util@1.0.0-beta.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+        specifier: 1.0.0-beta.36
+        version: 1.0.0-beta.36(@rooted/components@1.0.0-beta.17(@rooted/events@1.0.0-beta.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(@rooted/util@1.0.0-beta.4)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       '@rooted/store':
-        specifier: 1.0.0-beta.1
-        version: 1.0.0-beta.1
+        specifier: 1.0.0-beta.9
+        version: 1.0.0-beta.9
       hono:
         specifier: ^4.13.16
         version: 4.13.16
@@ -2302,41 +2302,41 @@ packages:
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
 
-  '@rooted/components@1.0.0-beta.1':
-    resolution: {integrity: sha512-uTeplmaxvIpHlUslGQqEkIST3QlRkpVjRxjbL/l9rMkNznKgRNHzvU5nf3JYUbDoHBufz2EE8dIn3+hrxfCQYw==}
+  '@rooted/components@1.0.0-beta.17':
+    resolution: {integrity: sha512-K10k0H7HDBTtDZKeD1ljW7Pk5gRO8WL7HVwsS73BUQ5Tq12DvvyKshAbnb06FSzb/yEFYVyUkBmj7oR9BkbsDA==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       vite: '>=8.0.1'
 
-  '@rooted/dom-globals@1.0.0-beta.1':
-    resolution: {integrity: sha512-Y4kbrHXuMJiYvbvYCvD9JumnVWxZmoslYalNLDigjn6XxnXvi3ZOuRp+8ISyjqNnk0ROggim4WW/1HmZBGBYug==}
+  '@rooted/dom-globals@1.0.0-beta.6':
+    resolution: {integrity: sha512-H1iuuBaWIrCbzBMcY46ovWa5Gew5VhDgMjyGHRu8fW9WLsTBCTiAtlkmaWfEC8gdJLeU4UdJ8Q1Cjv0VAuOIuA==}
     engines: {node: '>=22.0.0'}
 
-  '@rooted/elements@1.0.0-beta.1':
-    resolution: {integrity: sha512-KANXwHnIqpOMe44nUyUIyn1NZkxyrc+FH8ffPcLwNnKKbsXPr4wTd41NlKbz8zFjqq34I4nVj4yWxk/Iam1IRQ==}
+  '@rooted/elements@1.0.0-beta.10':
+    resolution: {integrity: sha512-eq8hqKE/gLphrHo7xItCP33LvJCQOzLzl6jkQsElkYTRc37AQHwJMyH8IUpOFfaoIsKTVdGOD09GD5TF0iTnxw==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
-      '@rooted/events': 1.0.0-beta.1
-      '@rooted/util': 1.0.0-beta.1
+      '@rooted/events': 1.0.0-beta.6
+      '@rooted/util': 1.0.0-beta.4
 
-  '@rooted/events@1.0.0-beta.1':
-    resolution: {integrity: sha512-cSzfoKsaBC5Ntmpb1R/11QIpEkTVwunQHDccBB7UmtGvCCaKliTJvV7iu9tRysy3mOK4BNZjUm11qMDpeitjiQ==}
+  '@rooted/events@1.0.0-beta.6':
+    resolution: {integrity: sha512-r4cEtqcj6JxwKmZGkQF66NI9idokBms2T3FRXH+HzARiyCcLWxULbbMO2uaVc9Uta4r0/LzmIYu+QccPSv60qQ==}
     engines: {node: '>=22.0.0'}
 
-  '@rooted/router@1.0.0-beta.1':
-    resolution: {integrity: sha512-fRgabTWluIuO2Wj5A2TJgTd6HMeXW3Dt+NEoRau5+Fy7J10L65bWjMh2ZcU6r1zubKkxDek7ui2W+qd5ut7H6w==}
+  '@rooted/router@1.0.0-beta.36':
+    resolution: {integrity: sha512-pfERwTifGlCnE6KKCSVFVMO52JKLAl3SRvZb54MhMBBrmkMn8Lb7zRSCbOHLPGv0bR7ybELDGo31FXb6sVEYJA==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
-      '@rooted/components': 1.0.0-beta.1
-      '@rooted/util': 1.0.0-beta.1
+      '@rooted/components': 1.0.0-beta.17
+      '@rooted/util': 1.0.0-beta.4
       vite: '>=8.0.1'
 
-  '@rooted/store@1.0.0-beta.1':
-    resolution: {integrity: sha512-y2dMFRDT10qFLxT/MlmB57ID4RDbxq/vdc8Q/O2qHU/E34OOOt8cRb5Mta53bM/5NTjUUdzf6dWdFD6BAjuhCw==}
+  '@rooted/store@1.0.0-beta.9':
+    resolution: {integrity: sha512-ZGiKbsZ2YWZnt/nI7/zhSBtbbGPzA3m3RptFaKno6Pgw3ckkcSPx0QAjCUKnH+do/fkFIMj4P5WqczQHgh6dAw==}
     engines: {node: '>=22.0.0'}
 
-  '@rooted/util@1.0.0-beta.1':
-    resolution: {integrity: sha512-BZkZyN5yAN4fcqv1xknohtNtIxaFszhlssh4VXRsDLckGaumfJxaodGws3eoRj7o8+sghS1Cmm2Eu9+MWKPkyg==}
+  '@rooted/util@1.0.0-beta.4':
+    resolution: {integrity: sha512-9/5sNPOJ+6uli8RMRDgLcg8cZAG4YVfm1QiCKz9a+9D1jTpEa+GQV8HDsItapd9l4v7GnBNIa1f8sUqBVcEh0Q==}
     engines: {node: '>=22.0.0'}
 
   '@sec-ant/readable-stream@0.4.1':
@@ -6389,36 +6389,37 @@ snapshots:
 
   '@rolldown/pluginutils@1.0.1': {}
 
-  '@rooted/components@1.0.0-beta.1(@rooted/events@1.0.0-beta.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))':
+  '@rooted/components@1.0.0-beta.17(@rooted/events@1.0.0-beta.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
-      '@rooted/elements': 1.0.0-beta.1(@rooted/events@1.0.0-beta.1)(@rooted/util@1.0.0-beta.1)
-      '@rooted/util': 1.0.0-beta.1
+      '@rooted/elements': 1.0.0-beta.10(@rooted/events@1.0.0-beta.6)(@rooted/util@1.0.0-beta.4)
+      '@rooted/util': 1.0.0-beta.4
+      lightningcss: 1.33.0
       magic-string: 1.4.5
       vite: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@rooted/events'
 
-  '@rooted/dom-globals@1.0.0-beta.1':
+  '@rooted/dom-globals@1.0.0-beta.6':
     dependencies:
       happy-dom: 21.0.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@rooted/elements@1.0.0-beta.1(@rooted/events@1.0.0-beta.1)(@rooted/util@1.0.0-beta.1)':
+  '@rooted/elements@1.0.0-beta.10(@rooted/events@1.0.0-beta.6)(@rooted/util@1.0.0-beta.4)':
     dependencies:
-      '@rooted/events': 1.0.0-beta.1
-      '@rooted/util': 1.0.0-beta.1
+      '@rooted/events': 1.0.0-beta.6
+      '@rooted/util': 1.0.0-beta.4
 
-  '@rooted/events@1.0.0-beta.1':
+  '@rooted/events@1.0.0-beta.6':
     dependencies:
-      '@rooted/util': 1.0.0-beta.1
+      '@rooted/util': 1.0.0-beta.4
 
-  '@rooted/router@1.0.0-beta.1(@rooted/components@1.0.0-beta.1(@rooted/events@1.0.0-beta.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(@rooted/util@1.0.0-beta.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))':
+  '@rooted/router@1.0.0-beta.36(@rooted/components@1.0.0-beta.17(@rooted/events@1.0.0-beta.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(@rooted/util@1.0.0-beta.4)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
-      '@rooted/components': 1.0.0-beta.1(@rooted/events@1.0.0-beta.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-      '@rooted/dom-globals': 1.0.0-beta.1
-      '@rooted/util': 1.0.0-beta.1
+      '@rooted/components': 1.0.0-beta.17(@rooted/events@1.0.0-beta.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@rooted/dom-globals': 1.0.0-beta.6
+      '@rooted/util': 1.0.0-beta.4
       jiti: 2.7.0
       tinyglobby: 0.2.17
       vite: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -6426,11 +6427,11 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@rooted/store@1.0.0-beta.1':
+  '@rooted/store@1.0.0-beta.9':
     dependencies:
-      '@rooted/util': 1.0.0-beta.1
+      '@rooted/util': 1.0.0-beta.4
 
-  '@rooted/util@1.0.0-beta.1': {}
+  '@rooted/util@1.0.0-beta.4': {}
 
   '@sec-ant/readable-stream@0.4.1': {}
 

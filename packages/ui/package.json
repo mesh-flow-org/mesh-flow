@@ -48,9 +48,9 @@
 		"@mesh-flow/duration": "workspace:^",
 		"@mesh-flow/engine": "workspace:^",
 		"@mesh-flow/gateway": "workspace:^",
-		"@rooted/components": "1.0.0-beta.1",
-		"@rooted/router": "1.0.0-beta.1",
-		"@rooted/store": "1.0.0-beta.1",
+		"@rooted/components": "1.0.0-beta.17",
+		"@rooted/router": "1.0.0-beta.36",
+		"@rooted/store": "1.0.0-beta.9",
 		"hono": "^4.13.16",
 		"zod": "^4.6.7"
 	},
