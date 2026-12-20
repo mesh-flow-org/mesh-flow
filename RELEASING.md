@@ -77,7 +77,10 @@ outside the workspace and builds it.
 ### The `latest` branch
 
 semantic-release wants at least one branch that isn't a prerelease. The `latest` branch is that
-branch: it exists only to pass that check, and nothing is pushed to it. Create it once, from
+branch: it exists only to pass that check, and nothing is pushed to it. A release on it would be a
+stable `1.0.0`, so the release workflow only releases from `main`, also when it's run by hand.
+Protect the branch too (Settings > Rules > a ruleset on `latest` that restricts updates), so
+nothing can be pushed or merged into it. Create it once, from
 `main`:
 
 ```sh
