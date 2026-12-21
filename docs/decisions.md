@@ -101,6 +101,26 @@ Full sketches of all three exist; option C was chosen.
   gave; `slowedDown` in `@mesh-flow/aws` does it in seconds, as the protocol counts. When more use
   cases for arithmetic come up, add it.
 
+## Mounts and Markdown imports
+
+- **`md(import('./guide.md'))`.** `import()` gives a promise of a module namespace: an `await`, a
+  `.default` to unwrap, and still a `*.md` type declaration. A static import through the build is
+  shorter and the build sees it.
+- **Separate `ref()` for paths and an import for content.** Two concepts for one thing. An
+  imported file is a mount with `.path` and `.content`; `mount()` (Marvin preferred the name over
+  `ref`) covers folders, which ESM can't import, and files that only need a path.
+- **A query suffix for folders (`import schemas from './schemas/?folder'`).** Only works through
+  our bundler and confuses editors.
+- **A mount that renders bare (`${guide}`, a `toString`).** Every reader would have to remember
+  whether it puts in the path or the content. `.path` and `.content` say it; a bare mount is a type
+  error.
+- **Writable or write-through mounts.** Mounts are packed into the built app, not a live link to
+  the host, and on E2B there's no host folder to write back to. A copy the agent may change goes
+  into the workspace (`workspace.copy`); results leave through exits and tool calls. Reopen with a
+  use case.
+- **Paths computed at runtime.** The build has to find every mount to pack and hash it, so `mount`
+  only takes a string literal.
+
 ## Agent loops
 
 Came out of comparing the design with humanlayer's 12-factor-agents (factors 3, 9 and 13) in

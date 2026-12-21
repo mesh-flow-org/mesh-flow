@@ -184,6 +184,11 @@ There is **no context compaction**. Workflows are shaped so a loop's context nev
 - **Values control their own rendering.** An interpolated value decides how much of itself ends
   up in the prompt (a story renders as the path of its Markdown dump, a folder as its path plus a listing). Paths
   render absolute, so they still work after the agent has changed into a checkout.
+- **Repository files come in as read-only mounts.** An imported Markdown file is mounted with its
+  text at hand (`${guide.content}`), and `mount('./schemas')` mounts any other file or folder;
+  both go into a prompt by `.path`. The build packs them with the app, rewrites relative links in
+  Markdown to their mounts, and puts a hash of the content in each path, so a loop that names a
+  mount reruns when it changes. An agent that has to change one works on `workspace.copy`.
 - **Tools cap their own output.** A tool that can produce a lot (test runs, logs, search) writes
   the full output to a file in the workspace and returns a summary plus the path. That is part of
   the tool, not an engine feature.
@@ -234,6 +239,9 @@ status or identical comment).
   returned, passes their results as `upstream`, runs independent nodes concurrently. Fails up
   front on cycles or unknown ids; a failed node blocks only its dependents.
 - `workspace.file(path)`, `workspace.folder(path, options)`: run workspace in the sandbox.
+- `mount(path)`, and importing a Markdown file: a file or folder of the app's repository, read only
+  in the sandbox ([Context](#context)). `workspace.copy(mount, target, abortSignal)` gives the
+  agent a copy it may change.
 - `<connector>.checkSession()`: see section 8.
 
 ### Triggers
