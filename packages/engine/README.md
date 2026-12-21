@@ -36,6 +36,8 @@ There is one engine per machine and user. It runs in the foreground:
 mesh-flow serve
 ```
 
+To work on an app, `mesh-flow dev --ui` in its repository is all you need: it starts an engine in its own process when none is running, serves the UI next to it, and deploys the app on every change (see [Build and deploy an app](#build-and-deploy-an-app)). Run `serve` on its own when the engine should outlive one repository's watch.
+
 It picks the sandbox backend for the machine ([`chooseBackend`](../sandbox/README.md#pick-a-backend)): microsandbox when there's a hypervisor, gVisor on Linux without one. `--backend gvisor` forces one, and `--runsc 'sudo /usr/bin/runsc'` says how to call runsc when the engine isn't root. Its records, socket and backend state live in the user's data directory (`~/.local/share/mesh-flow` on Linux). `--home` points it somewhere else.
 
 On Windows, `serve` holds a power request while it runs (`powercfg /requests` lists it), so a locked PC doesn't idle-sleep and drop the network under runs that wait for hours, and it opts out of power throttling. Choosing Sleep or closing the lid still puts the machine to sleep.
@@ -95,6 +97,8 @@ mesh-flow build    # bundles the entry file into .mesh-flow/app, with mesh-flow.
 mesh-flow deploy   # hands .mesh-flow/app to the engine on this machine as the app's new current version
 mesh-flow dev      # builds and deploys again on every change (not in node_modules), so the triggers are live while you work
 ```
+
+`dev` deploys to the engine that runs on the home. When none does, it starts one in its own process, with `serve`'s options (`--backend`, `--runsc`, `--webhook-port`, `--webhook-host`), and Ctrl+C stops the watch and pauses that engine's sandboxes, as `serve` does on Ctrl+C. `dev --ui` also serves the UI, as `mesh-flow ui` does.
 
 `build` is [`@mesh-flow/build`](../build/README.md): in CI, build the app there and deploy what it wrote. An engine runs one app: a deploy replaces the current version, whatever app it was built from. Deploying goes over the engine's local socket; deploying to an engine on another machine needs authentication, which is still to come.
 
@@ -191,6 +195,8 @@ The UI is a package of its own, [`@mesh-flow/ui`](../ui/README.md), installed wh
 pnpm add @mesh-flow/ui
 mesh-flow ui
 ```
+
+`mesh-flow dev --ui` serves it too, next to the app's watch.
 
 ### Embed the engine
 

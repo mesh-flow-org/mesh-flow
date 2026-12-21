@@ -2,7 +2,7 @@ import type { Command } from 'commander'
 import { importServeUi } from '../ui/ui-host.mts'
 
 /** The port `mesh-flow ui` takes when `--port` doesn't say: a free one. */
-const anyFreePort = 0
+export const anyFreePort = 0
 
 /**
  * `mesh-flow ui`: serves the UI on 127.0.0.1 from `@mesh-flow/ui`, installed where `mesh-flow`
