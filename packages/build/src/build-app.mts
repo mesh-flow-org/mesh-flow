@@ -6,6 +6,8 @@ import { appManifestFile, appSourceMapMarker, type AppManifest, type AppPlatform
 import { build } from 'rolldown'
 import { describeBuiltApp } from './describe-built-app.mts'
 import { assertInstallable, installForPlatform } from './install-for-platform.mts'
+import { mountPlugin } from './mounts/mount-plugin.mts'
+import { writePacked } from './mounts/packed-mounts.mts'
 import { nativePackages, type NativePackage } from './native-packages.mts'
 import { packageEntry } from './package-entry.mts'
 import { sourceName } from './source-name.mts'
@@ -35,8 +37,9 @@ const defaultPlatform: AppPlatform = { os: 'linux', cpu: 'x64' }
 /**
  * Builds the app in `directory` into `out`, ready to deploy: its entry file (`main` in
  * `package.json`) and everything it imports bundled into one file, the dependencies that ship
- * native code installed next to it for the sandbox's platform, and `mesh-flow.json`, which says
- * what the app declares. The sandbox then only runs `node main.mjs`: no setup, no install.
+ * native code installed next to it for the sandbox's platform, what it mounts (`mount`, imported
+ * Markdown) in `mounts/`, and `mesh-flow.json`, which says what the app declares. The sandbox then
+ * only runs `node main.mjs`: no setup, no install.
  *
  * Describing runs the built app on this machine, the way the engine would start it.
  */
@@ -54,12 +57,14 @@ export async function buildApp(options: BuildAppOptions): Promise<AppManifest> {
 	await rm(out, { recursive: true, force: true })
 	await mkdir(out, { recursive: true })
 	abortSignal.throwIfAborted()
+	const mounts = mountPlugin(root, abortSignal)
 	await build({
 		input: entry,
 		cwd: directory,
 		platform: 'node',
 		external: (id) => isBuiltin(id) || isNative(id, natives),
 		logLevel: 'warn',
+		plugins: [mounts.plugin],
 		onLog(level, log, report) {
 			// Left out, the import would only fail in the sandbox.
 			if (log.code === 'UNRESOLVED_IMPORT') throw new Error(`${log.message} Is it installed?`)
@@ -77,6 +82,7 @@ export async function buildApp(options: BuildAppOptions): Promise<AppManifest> {
 		},
 	})
 	await markAppSourceMap(path.join(out, `${builtEntry}.map`), abortSignal)
+	await writePacked(out, mounts.files(), mounts.folders(), abortSignal)
 	// Described before the sandbox's binaries are installed next to it: this machine may not run them.
 	const description = await describeBuiltApp({ bundle: path.join(out, builtEntry), directory, abortSignal })
 	const problems = options.check?.(description) ?? []

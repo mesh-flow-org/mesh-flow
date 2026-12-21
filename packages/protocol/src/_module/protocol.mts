@@ -4,7 +4,7 @@
  *
  * @module
  */
-export { AppManifest, appManifestFile, AppPlatform } from '../app-manifest.mts'
+export { AppManifest, appManifestFile, appMountsFolder, AppPlatform } from '../app-manifest.mts'
 export { appSourceMapMarker } from '../app-source-map.mts'
 export { ConnectorName } from '../connector-name.mts'
 export {

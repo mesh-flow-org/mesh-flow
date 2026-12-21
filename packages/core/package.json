@@ -18,6 +18,7 @@
 	},
 	"files": [
 		"dist",
+		"markdown.d.ts",
 		"README.md"
 	],
 	"type": "module",
@@ -27,6 +28,9 @@
 			"source": "./src/_module/core.mts",
 			"types": "./dist/core.d.mts",
 			"import": "./dist/core.mjs"
+		},
+		"./markdown": {
+			"types": "./markdown.d.ts"
 		}
 	},
 	"publishConfig": {

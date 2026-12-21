@@ -10,6 +10,7 @@ import { duration, limit, succeed, workflow } from '@mesh-flow/core'
 import { github } from '@mesh-flow/github'
 import { node } from '@mesh-flow/toolchain-node'
 import { developer, writer } from '../agents.mts'
+import fixing from '../prompts/fixing.md'
 
 /** The one repository this app works on: the form only asks for the issue number, and other repositories' webhooks are skipped. */
 const appRepository = 'Marvin-Brouwer/five-dice'
@@ -37,6 +38,7 @@ export const fixIssue = workflow('fix-issue', { issue: github.issueIn(appReposit
 
 	await developer.loop`
 		Fix ${issue} in ${repository}. Push your changes with ${github.push(repository)}, then ${succeed()}.
+		${fixing.content}
 		${dependencies}
 		${limit({ time: fixTime })}
 	`

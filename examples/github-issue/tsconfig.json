@@ -4,7 +4,9 @@
 		// Workspace packages resolve to their sources, so nothing has to be built first.
 		"customConditions": ["source"],
 		"erasableSyntaxOnly": true,
-		"lib": ["ES2024"]
+		"lib": ["ES2024"],
+		// Imported Markdown files are mounts (`MountedFile`).
+		"types": ["node", "@mesh-flow/core/markdown"]
 	},
 	"include": ["*.mts", "utils", "workflows"]
 }
