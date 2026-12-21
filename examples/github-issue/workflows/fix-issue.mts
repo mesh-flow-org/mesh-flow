@@ -8,8 +8,8 @@
  */
 import { duration, limit, succeed, workflow } from '@mesh-flow/core'
 import { github } from '@mesh-flow/github'
+import { node } from '@mesh-flow/toolchain-node'
 import { developer, writer } from '../agents.mts'
-import { installDependencies } from '../utils/npm/install-dependencies.mts'
 
 /** The one repository this app works on: the form only asks for the issue number, and other repositories' webhooks are skipped. */
 const appRepository = 'Marvin-Brouwer/five-dice'
@@ -23,7 +23,7 @@ const reviewChangesTime = duration.of('30m')
 /** How long the developer may work on fixing failed checks. */
 const checkFixTime = duration.of('20m')
 
-export const fixIssue = workflow('fix-issue', { issue: github.issueIn(appRepository) }, async ({ parameters, abortSignal }) => {
+export const fixIssue = workflow('fix-issue', { issue: github.issueIn(appRepository) }, async ({ parameters }) => {
 	const issue = await github.collect(parameters.issue)
 	const repository = await github.checkout({ repository: issue.repository, branch: `fix/${String(issue.number)}` })
 	// A run that starts over after its pull request merged, such as one whose sandbox was lost while it waited, is done.
@@ -33,7 +33,7 @@ export const fixIssue = workflow('fix-issue', { issue: github.issueIn(appReposit
 	}
 	await github.comment(issue, 'Picking this up. A pull request follows.', { key: 'status' })
 
-	const dependencies = await installDependencies(repository, { abortSignal })
+	const dependencies = await node.installDependencies(repository)
 
 	await developer.loop`
 		Fix ${issue} in ${repository}. Push your changes with ${github.push(repository)}, then ${succeed()}.

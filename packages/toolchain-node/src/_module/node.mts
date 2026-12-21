@@ -1,7 +1,9 @@
 /**
- * The Node.js toolchain, as an app uses it: the npm registry (`npmRegistry`) for the sandbox's
- * `registries`. The package ships no agents.
+ * The Node.js toolchain, as workflow code uses it: functions for code (`node.installDependencies`,
+ * `node.sdkInstalled`) and the npm registry (`npmRegistry`) for the sandbox's `registries`.
+ * Everything runs in the sandbox, with the npm of the sandbox's image; the package ships no agents.
  *
  * @module
  */
+export * as node from '../node.mts'
 export { npmRegistry } from '../npm-registry.mts'
