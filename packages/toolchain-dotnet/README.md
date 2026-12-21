@@ -27,12 +27,15 @@ import { dotnet } from '@mesh-flow/toolchain-dotnet'
 declare const developer: Agent
 
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
+	await dotnet.requireSdk()
 	const story = await jira.collect(parameters.key)
 	const repository = await gitlab.checkout({ repository: 'team/backend/api', branch: `feature/${story.key}` })
 	await dotnet.updatePackages(repository, [{ name: 'Team.Contracts', version: '2.4.0' }])
+	const dependencies = await dotnet.installDependencies(repository)
 
 	await developer.loop`
-		Implement ${story} in ${repository}. Build with ${dotnet.build} and test with ${dotnet.test} until both pass,
+		Implement ${story} in ${repository}. ${dependencies}
+		Build with ${dotnet.build} and test with ${dotnet.test} until both pass,
 		then hand in with ${verify(dotnet.testsPass(repository), dotnet.security(repository))}.
 	`
 })
@@ -56,6 +59,11 @@ await developer.loop`
 	then hand in with ${verify(dotnet.testsPass(repository, { target: 'src/Api.slnx' }))}.
 `
 ```
+
+### Before the work
+
+- `dotnet.sdkInstalled()` resolves to whether `dotnet --list-sdks` lists an SDK in the sandbox. Every tool and check needs one, so check first: on the wrong image they would only fail hours later, when a developer hands in. `dotnet.requireSdk()` fails the run when there's none, in one line.
+- `dotnet.installDependencies(repository)` restores the checkout's NuGet packages with `dotnet restore` before a developer starts, so it can build and test from its first step. It resolves to `{ state, detail }`, which renders as `detail` in a prompt: `installed`, `nothing to install` for a checkout without a solution or project at its root, or `failed`. A failed restore isn't the run's end, since a broken reference may be what the work is about: `detail` names the file the output is in, rather than holding it, so the prompt stays the same on a rerun and the loop resumes. It takes `{ target }` as the checks do, and `{ timeout }`, an hour by default, `'indefinite'` for none.
 
 ### Packages
 

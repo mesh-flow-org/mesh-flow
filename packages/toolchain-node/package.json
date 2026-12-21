@@ -1,7 +1,7 @@
 {
 	"name": "@mesh-flow/toolchain-node",
 	"version": "1.0.0-alpha.0",
-	"description": "The Node.js toolchain for mesh-flow workflows: the npm registry for the sandbox's package restores",
+	"description": "The Node.js toolchain for mesh-flow workflows: dependency installs and an npm check for code, and the npm registry for the sandbox's package restores",
 	"keywords": [
 		"agents",
 		"mesh-flow",
@@ -42,7 +42,9 @@
 		"typecheck": "tsc -p tsconfig.json"
 	},
 	"dependencies": {
-		"@mesh-flow/core": "workspace:^"
+		"@mesh-flow/core": "workspace:^",
+		"execa": "^10.2.1",
+		"zod": "^4.6.7"
 	},
 	"devDependencies": {
 		"@mesh-flow/duration": "workspace:*",
