@@ -12,14 +12,14 @@ import envPaths from 'env-paths'
 import { openConnectorSettings } from '../connectors/connector-settings.mts'
 import { loadConnectors, type LoadedConnector } from '../connectors/load-connectors.mts'
 import { controlClient, type ControlClient, type DeployedApp } from '../control/control-client.mts'
-import { controlSocketPath } from '../control/control-socket.mts'
+import { controlSocketPath, engineAnswers } from '../control/control-socket.mts'
 import { messageOf } from '../errors.mts'
 import { openEngineGatewayHome } from '../serve/engine-gateway.mts'
-import { keepAwake, type ReleasePower } from '../serve/keep-awake.mts'
+import { keepAwake } from '../serve/keep-awake.mts'
 import { defaultWebhookHost, serveEngine, type ServedEngine, type ServeEngineOptions } from '../serve/serve-engine.mts'
-import { handleShutdown } from '../shutdown/handle-shutdown.mts'
 import { WebhookName } from '../triggers/webhook-name.mts'
 import { openWebhookSecrets } from '../triggers/webhook-secrets.mts'
+import { importServeUi, type ServedUi } from '../ui/ui-host.mts'
 import { addConnectorCommands, connectorSettingsFile } from './connector-commands.mts'
 import { addCredentialCommands } from './credential-commands.mts'
 import { formatDescription } from './format-description.mts'
@@ -27,7 +27,8 @@ import { formatRun, formatRunLine } from './format-run.mts'
 import { addLoginCommand } from './login-command.mts'
 import { openBackend } from './open-backend.mts'
 import { addProviderCommands } from './provider-commands.mts'
-import { addUiCommand } from './ui-command.mts'
+import { serveInForeground, type ForegroundEngine } from './serve-in-foreground.mts'
+import { addUiCommand, anyFreePort } from './ui-command.mts'
 import { withPackedApp } from './with-packed-app.mts'
 import { watchApp } from './watch-app.mts'
 
@@ -92,42 +93,11 @@ export async function main(argv: readonly string[]): Promise<void> {
 	const gatewayHome = (abortSignal: AbortSignal) => openEngineGatewayHome(home(), abortSignal, { keychain: keychain() })
 	const client = () => controlClient(controlSocketPath(home()))
 
-	program
-		.command('serve')
-		.description('Runs the engine in the foreground. Ctrl+C pauses running sandboxes and stops it.')
-		.option('--backend <name>', 'the sandbox backend: microsandbox or gvisor (default: what this machine supports)', parseBackend)
-		.option('--runsc <command>', "how to call runsc for gVisor, such as 'sudo /usr/bin/runsc'", (value) => value.split(' ').filter(Boolean))
-		.option('--webhook-port <port>', 'takes webhook deliveries on this port (default: no webhooks)', parsePort)
-		.option('--webhook-host <host>', 'the address the webhook port listens on', defaultWebhookHost)
-		.action(async (options: { backend?: BackendName; runsc?: string[]; webhookPort?: number; webhookHost: string }) => {
-			const startup = new AbortController()
-			const { webhookPort, webhookHost, ...backendOptions } = options
-			const backend = await openBackend({ home: home(), log, ...backendOptions })
-			let served: ServedEngine | undefined
-			let releasePower: ReleasePower | undefined
-			handleShutdown({
-				log,
-				shutdown: async (deadlines) => {
-					startup.abort(new Error('The engine is shutting down.'))
-					try {
-						await (served ? served.close(deadlines) : backend.close(deadlines.backend))
-					} finally {
-						// Only once the sandboxes are paused: the machine mustn't sleep while that runs.
-						releasePower?.()
-					}
-				},
-			})
-			const webhooks = webhookPort === undefined ? {} : { webhooks: { port: webhookPort, host: webhookHost } }
-			served = await serveWithConnectors(home(), { backend, log, keychain: keychain(), abortSignal: startup.signal, ...webhooks }).catch(
-				async (error: unknown) => {
-					await backend.close(closeTimeout.toAbortSignal())
-					throw error
-				},
-			)
-			releasePower = await keepAwake({ abortSignal: startup.signal, log })
-			log(`Engine ready on ${served.socketPath}.`)
-			if (served.webhookUrl) log(`Webhooks go to ${served.webhookUrl}/webhooks/<webhook>.`)
-		})
+	addEngineOptions(
+		program.command('serve').description('Runs the engine in the foreground. Ctrl+C pauses running sandboxes and stops it.'),
+	).action(async (options: EngineOptions) => {
+		await serveInForeground({ start: (abortSignal) => startEngine(home(), keychain(), options, abortSignal), log })
+	})
 
 	addUiCommand(program, () => ({ home: home(), keychain: keychain() }), parsePort)
 
@@ -170,44 +140,68 @@ export async function main(argv: readonly string[]): Promise<void> {
 			reportMissing(deployed.missing)
 		})
 
-	program
-		.command('dev')
-		.description(
-			'Builds and deploys the app here to the engine on this machine, again on every change, so its triggers are live while you work.',
-		)
-		.addOption(directoryOption())
-		.option('--cpu <cpu>', "the sandbox's CPU: x64 or arm64", parseCpu, defaultCpu)
-		.action(async (options: { directory: string; cpu: AppPlatform['cpu'] }) => {
-			const directory = path.resolve(options.directory)
-			const out = path.join(directory, defaultOut)
-			const stopping = new AbortController()
+	addEngineOptions(
+		program
+			.command('dev')
+			.description(
+				'Builds and deploys the app here to the engine on this machine, again on every change, so its triggers are live while you work. Starts an engine in this process when none is running. Ctrl+C stops it all.',
+			)
+			.addOption(directoryOption())
+			.option('--cpu <cpu>', "the sandbox's CPU: x64 or arm64", parseCpu, defaultCpu)
+			.option('--ui', 'also serves the UI, as `mesh-flow ui` does'),
+	).action(async (options: { directory: string; cpu: AppPlatform['cpu']; ui?: boolean } & EngineOptions) => {
+		const { directory: givenDirectory, cpu, ui, ...engineOptions } = options
+		const directory = path.resolve(givenDirectory)
+		const out = path.join(directory, defaultOut)
+		// Before anything starts, so a UI that isn't installed fails at once.
+		const serveUi = ui === true ? await importServeUi(process.cwd()) : undefined
+		const stopping = new AbortController()
+		let servedUi: ServedUi | undefined
+		const stop = async () => {
+			stopping.abort(new Error('Stopped.'))
+			await servedUi?.closed
+		}
+		if (await engineAnswers(controlSocketPath(home()))) {
+			log(`Deploying to the engine that runs on ${home()}.`)
 			process.once('SIGINT', () => {
-				stopping.abort(new Error('Stopped.'))
+				void stop()
 			})
-			const buildAndDeploy = async () => {
-				try {
-					const abortSignal = AbortSignal.any([stopping.signal, buildTimeout.toAbortSignal()])
-					await buildApp({ directory, out, platform: sandboxPlatform(options.cpu), check: modelProblems, abortSignal })
-					const deployed = await withPackedApp(out, (tarball) => client().deploy(tarball, abortSignal), abortSignal)
-					log(`Deployed ${deployed.version}.`)
-					reportMissing(deployed.missing)
-				} catch (error) {
-					if (!stopping.signal.aborted) log(`Not deployed: ${messageOf(error)}`)
-				}
-			}
-			await buildAndDeploy()
-			log('Watching for changes. Ctrl+C stops.')
-			await watchApp({
-				directory,
-				changed: buildAndDeploy,
+		} else {
+			log(`No engine runs on ${home()}: starting one in this process.`)
+			await serveInForeground({
+				start: (abortSignal) => startEngine(home(), keychain(), engineOptions, abortSignal),
+				stopFirst: stop,
 				log,
-				stopped: () => {
-					process.exitCode = 1
-					stopping.abort(new Error('Stopped watching.'))
-				},
-				abortSignal: stopping.signal,
 			})
+		}
+		if (serveUi) {
+			servedUi = await serveUi({ home: home(), keychain: keychain(), port: anyFreePort, abortSignal: stopping.signal })
+			log(`The UI is on ${servedUi.url}`)
+		}
+		const buildAndDeploy = async () => {
+			try {
+				const abortSignal = AbortSignal.any([stopping.signal, buildTimeout.toAbortSignal()])
+				await buildApp({ directory, out, platform: sandboxPlatform(cpu), check: modelProblems, abortSignal })
+				const deployed = await withPackedApp(out, (tarball) => client().deploy(tarball, abortSignal), abortSignal)
+				log(`Deployed ${deployed.version}.`)
+				reportMissing(deployed.missing)
+			} catch (error) {
+				if (!stopping.signal.aborted) log(`Not deployed: ${messageOf(error)}`)
+			}
+		}
+		await buildAndDeploy()
+		log('Watching for changes. Ctrl+C stops.')
+		await watchApp({
+			directory,
+			changed: buildAndDeploy,
+			log,
+			stopped: () => {
+				process.exitCode = 1
+				stopping.abort(new Error('Stopped watching.'))
+			},
+			abortSignal: stopping.signal,
 		})
+	})
 
 	program
 		.command('trigger')
@@ -364,6 +358,50 @@ async function serveWithConnectors(home: string, options: Omit<ServeEngineOption
 		},
 		...options,
 	})
+}
+
+/** The options of an engine this process serves: `serve`'s, and `dev`'s for the engine it starts. */
+interface EngineOptions {
+	readonly backend?: BackendName
+	readonly runsc?: string[]
+	readonly webhookPort?: number
+	readonly webhookHost: string
+}
+
+/** Adds the options of {@link EngineOptions} to `command`. */
+function addEngineOptions(command: Command): Command {
+	return command
+		.option('--backend <name>', 'the sandbox backend: microsandbox or gvisor (default: what this machine supports)', parseBackend)
+		.option('--runsc <command>', "how to call runsc for gVisor, such as 'sudo /usr/bin/runsc'", (value) => value.split(' ').filter(Boolean))
+		.option('--webhook-port <port>', 'takes webhook deliveries on this port (default: no webhooks)', parsePort)
+		.option('--webhook-host <host>', 'the address the webhook port listens on', defaultWebhookHost)
+}
+
+/**
+ * Opens this machine's sandbox backend and serves an engine on it, with the connectors the user
+ * added, and keeps Windows awake while it runs. Closing it pauses the sandboxes before it gives the
+ * power request back, so the machine doesn't sleep in the middle of that.
+ */
+async function startEngine(home: string, keychain: boolean, options: EngineOptions, abortSignal: AbortSignal): Promise<ForegroundEngine> {
+	const { webhookPort, webhookHost, ...backendOptions } = options
+	const backend = await openBackend({ home, log, ...backendOptions })
+	const webhooks = webhookPort === undefined ? {} : { webhooks: { port: webhookPort, host: webhookHost } }
+	const served = await serveWithConnectors(home, { backend, log, keychain, abortSignal, ...webhooks }).catch(async (error: unknown) => {
+		await backend.close(closeTimeout.toAbortSignal())
+		throw error
+	})
+	const releasePower = await keepAwake({ abortSignal, log })
+	log(`Engine ready on ${served.socketPath}.`)
+	if (served.webhookUrl) log(`Webhooks go to ${served.webhookUrl}/webhooks/<webhook>.`)
+	return {
+		close: async (deadlines) => {
+			try {
+				await served.close(deadlines)
+			} finally {
+				releasePower()
+			}
+		},
+	}
 }
 
 function parseBackend(value: string): BackendName {
