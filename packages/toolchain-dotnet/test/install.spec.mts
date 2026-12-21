@@ -4,7 +4,7 @@ import { toPrompt } from '@mesh-flow/core'
 import { duration, sleep } from '@mesh-flow/duration'
 import { describe, expect, test, vi } from 'vitest'
 import { installDependencies } from '../src/packages/install-dependencies.mts'
-import { sdkInstalled } from '../src/sdk-installed.mts'
+import { requireSdk, sdkInstalled } from '../src/sdk-installed.mts'
 import { fakeDotnet } from './support/fake-dotnet.mts'
 import { temporaryDirectory } from './support/temporary-directory.mts'
 import { toolContext } from './support/tool-context.mts'
@@ -179,5 +179,29 @@ describe('sdkInstalled', () => {
 
 		// Assert
 		await expect(checking).rejects.toThrow('The run stopped.')
+	})
+})
+
+describe('requireSdk', () => {
+	test('resolves when there is one', async () => {
+		// Arrange
+		await fakeDotnet({ '--list-sdks': { stdout: oneSdk } })
+
+		// Act
+		const requiring = requireSdk(toolContext())
+
+		// Assert
+		await expect(requiring).resolves.toBeUndefined()
+	})
+
+	test("fails, saying so, when there's none", async () => {
+		// Arrange
+		vi.stubEnv('PATH', await temporaryDirectory())
+
+		// Act
+		const requiring = requireSdk(toolContext())
+
+		// Assert
+		await expect(requiring).rejects.toThrow('The sandbox has no')
 	})
 })

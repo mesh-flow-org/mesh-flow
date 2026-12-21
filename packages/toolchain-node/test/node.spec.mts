@@ -3,7 +3,7 @@ import path from 'node:path'
 import { duration, sleep, toPrompt } from '@mesh-flow/core'
 import { describe, expect, test } from 'vitest'
 import { installDependencies } from '../src/install-dependencies.mts'
-import { sdkInstalled } from '../src/sdk-installed.mts'
+import { requireSdk, sdkInstalled } from '../src/sdk-installed.mts'
 import { fakeNpm, noNpm } from './support/fake-npm.mts'
 import { temporaryDirectory } from './support/temporary-directory.mts'
 
@@ -196,5 +196,29 @@ describe('sdkInstalled', () => {
 
 		// Assert
 		await expect(checking).rejects.toThrow('The run stopped.')
+	})
+})
+
+describe('requireSdk', () => {
+	test('resolves when there is one', async () => {
+		// Arrange
+		await fakeNpm()
+
+		// Act
+		const requiring = requireSdk(context())
+
+		// Assert
+		await expect(requiring).resolves.toBeUndefined()
+	})
+
+	test("fails, saying so, when there's none", async () => {
+		// Arrange
+		await noNpm()
+
+		// Act
+		const requiring = requireSdk(context())
+
+		// Assert
+		await expect(requiring).rejects.toThrow('The sandbox has no')
 	})
 })

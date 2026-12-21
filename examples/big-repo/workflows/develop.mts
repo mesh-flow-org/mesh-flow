@@ -23,9 +23,8 @@ const progressComment = { key: 'progress' }
 
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
 	// Before the story is touched: on the stand-in image `main.mts` names, the tools and checks the
-	// developers hand in with would only fail hours later.
-	if (!(await dotnet.sdkInstalled()))
-		throw new Error('The sandbox has no .NET SDK: build the image the Dockerfile describes and name it in main.mts.')
+	// developers hand in with would only fail hours later. Build the image the Dockerfile describes.
+	await dotnet.requireSdk()
 	const story = await jira.collect(parameters.key)
 	await moveOn(story, 'In Progress')
 

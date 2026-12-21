@@ -28,7 +28,7 @@ import { node } from '@mesh-flow/toolchain-node'
 declare const developer: Agent
 
 export const fixIssue = workflow('fix-issue', IssueParameters, async ({ parameters }) => {
-	if (!(await node.sdkInstalled())) throw new Error('The sandbox image has no npm.')
+	await node.requireSdk()
 	const issue = await github.collect(parameters.issue)
 	const repository = await github.checkout({ repository: issue.repository, branch: `fix/${String(issue.number)}` })
 	const dependencies = await node.installDependencies(repository)
@@ -40,7 +40,7 @@ export const fixIssue = workflow('fix-issue', IssueParameters, async ({ paramete
 })
 ```
 
-- `node.sdkInstalled()` resolves to whether `npm --version` runs in the sandbox. Node.js itself always does, since workflow code runs on it, but an image can leave npm out.
+- `node.sdkInstalled()` resolves to whether `npm --version` runs in the sandbox. Node.js itself always does, since workflow code runs on it, but an image can leave npm out. `node.requireSdk()` fails the run when it doesn't, in one line.
 - `node.installDependencies(repository)` installs as the checkout's lockfile says: `npm ci` for `package-lock.json`, pnpm for `pnpm-lock.yaml` at the version `packageManager` names (through `npm exec`, since Node.js ships no corepack from v25 on), and `npm install` without writing a lockfile when there is none. A `yarn.lock` or a bun lockfile is `not handled`.
 - It resolves to `{ state, detail }`, which renders as `detail` in a prompt: `installed`, `nothing to install` without a `package.json`, `not handled` or `failed`. A failed install isn't the run's end, since a broken lockfile may be what the issue is about: `detail` names the file npm's output is in, rather than holding it, so the prompt stays the same on a rerun and the loop resumes.
 - `{ timeout }` stops an install whose lifecycle script hangs, as a failed one: an hour by default, `'indefinite'` for none. A stop, or the timeout, also stops what the install's scripts started.

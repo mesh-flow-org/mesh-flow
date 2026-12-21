@@ -32,3 +32,21 @@ const sdkInstalledTool = tool('nodeSdkInstalled', {
 export function sdkInstalled(context?: ToolContext): Promise<boolean> {
 	return sdkInstalledTool({}, context)
 }
+
+/**
+ * Fails the run when the sandbox's image has no npm, with an error that says so: the one-line
+ * form of `node.sdkInstalled` for the first line of a workflow, where the run can't go on without
+ * one. Use `node.sdkInstalled` to decide something instead.
+ *
+ * @param context - Leave it out in workflow code, where the run's signal stops the call. Pass the
+ * context a tool's action got when you call this from a tool of your own.
+ * @throws When there is none, and with the stop's reason, when the run stops.
+ *
+ * @example First in a workflow
+ * ```ts
+ * await node.requireSdk()
+ * ```
+ */
+export async function requireSdk(context?: ToolContext): Promise<void> {
+	if (!(await sdkInstalled(context))) throw new Error('The sandbox has no npm: `npm --version` fails. Use an image that has it.')
+}
