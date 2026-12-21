@@ -22,8 +22,6 @@ const fixRoundTime = duration.of('45m')
 const progressComment = { key: 'progress' }
 
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
-	// Before the story is touched: on the stand-in image `main.mts` names, the tools and checks the
-	// developers hand in with would only fail hours later. Build the image the Dockerfile describes.
 	await dotnet.requireSdk()
 	const story = await jira.collect(parameters.key)
 	await moveOn(story, 'In Progress')
