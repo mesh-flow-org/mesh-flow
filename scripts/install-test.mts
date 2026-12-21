@@ -177,9 +177,19 @@ function isPublishedSubpath(target: unknown): boolean {
 	return Object.entries(target).some(([condition, value]) => !workspaceOnlyConditions.has(condition) && isPublishedSubpath(value))
 }
 
-/** Whether a plain `import` loads the subpath: not a JSON file such as `./package.json`, which needs an import attribute. */
-function isModuleSubpath(subpath: string): boolean {
-	return !subpath.endsWith('.json')
+/**
+ * Whether a plain `import` loads the subpath: not a JSON file such as `./package.json`, which needs
+ * an import attribute, and not one with only types, such as `@mesh-flow/core/markdown`.
+ */
+function isModuleSubpath(subpath: string, target: unknown): boolean {
+	return !subpath.endsWith('.json') && hasModule(target)
+}
+
+/** Whether an exports target leads to a module, not only to types. */
+function hasModule(target: unknown): boolean {
+	if (typeof target === 'string') return true
+	if (target === null || typeof target !== 'object') return false
+	return Object.entries(target).some(([condition, value]) => condition !== 'types' && hasModule(value))
 }
 
 /** The specifier of a subpath: `@mesh-flow/github` and `./host` become `@mesh-flow/github/host`. */
@@ -191,7 +201,7 @@ function specifierOf(name: string, subpath: string): string {
 function entryPoints(manifests: readonly InstalledManifest[]): readonly string[] {
 	return manifests.flatMap(({ name, exports }) =>
 		Object.entries(exports ?? {})
-			.filter(([subpath, target]) => isModuleSubpath(subpath) && isPublishedSubpath(target))
+			.filter(([subpath, target]) => isModuleSubpath(subpath, target) && isPublishedSubpath(target))
 			.map(([subpath]) => specifierOf(name, subpath)),
 	)
 }
