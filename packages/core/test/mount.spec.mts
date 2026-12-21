@@ -18,7 +18,9 @@ const readOnly = 0o555
 const ownerAll = 0o755
 
 const helper = agent({ model: 'scripted-model' })
-const schemas = builtMount('./schemas', { kind: 'folder', location: new URL('file:///mesh-flow/app/mounts/0123456789ab/schemas/') })
+/** Where a built app's mounts are in the sandbox, as a path on this machine. */
+const mounts = path.resolve('/mesh-flow/app/mounts')
+const schemas = builtMount('./schemas', { kind: 'folder', location: pathToFileURL(path.join(mounts, '0123456789ab', 'schemas', '/')) })
 
 // Only the types are under test: these loops are never started.
 const takesPaths = () => helper.loop`Read ${schemas.path}. ${succeed()}`
@@ -45,22 +47,23 @@ describe('mount', () => {
 
 	test('is where the build packed it, a folder with a trailing slash', () => {
 		// Assert
-		expect(schemas).toMatchObject({ kind: 'folder', path: '/mesh-flow/app/mounts/0123456789ab/schemas/' })
+		expect(schemas).toMatchObject({ kind: 'folder', path: `${path.join(mounts, '0123456789ab', 'schemas')}${path.sep}` })
 	})
 
 	test("gives an imported file's content with its links pointing at their mounts", () => {
 		// Arrange
-		const linked = new URL('file:///mesh-flow/app/mounts/ba9876543210/my%20schemas/')
+		const linked = pathToFileURL(path.join(mounts, 'ba9876543210', 'my schemas', '/'))
 
 		// Act
 		const guide = builtMount('./guide.md', {
 			kind: 'file',
-			location: new URL('file:///mesh-flow/app/mounts/0123456789ab/guide.md'),
+			location: pathToFileURL(path.join(mounts, '0123456789ab', 'guide.md')),
 			content: ['See [schemas](', linked, '#tables).'],
 		})
 
 		// Assert
-		expect(guide).toMatchObject({ kind: 'file', content: 'See [schemas](/mesh-flow/app/mounts/ba9876543210/my%20schemas/#tables).' })
+		expect(guide).toMatchObject({ kind: 'file', content: `See [schemas](${linked.pathname}#tables).` })
+		expect(linked.pathname).toMatch(/\/mounts\/ba9876543210\/my%20schemas\/$/u)
 	})
 
 	test('refuses to render bare, when the compiler was talked out of it', async () => {

@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import type { WorkflowsDescription } from '@mesh-flow/protocol'
+import { appMountsFolder, type WorkflowsDescription } from '@mesh-flow/protocol'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import { buildApp } from '../src/build-app.mts'
@@ -62,20 +62,20 @@ describe('mounts', () => {
 		const printed = await printedMounts(out, z.object({ path: z.string(), content: z.string() }))
 
 		// Assert
-		const mounts = path.join(out, 'mounts')
-		expect(printed.path).toMatch(new RegExp(`^${escaped(mounts)}/[\\da-f]{12}/prompts/guide\\.md$`, 'u'))
+		expect(belowMounts(printed.path)).toMatch(/^[\da-f]{12}\/prompts\/guide\.md$/u)
 		const [schemasLink = '', styleLink = ''] = [...printed.content.matchAll(/\]\(([^)]+)\)/gu)].map((match) => match[1] ?? '')
-		expect(schemasLink).toMatch(new RegExp(`^${escaped(mounts)}/[\\da-f]{12}/schemas/#tables$`, 'u'))
-		expect(styleLink).toMatch(new RegExp(`^${escaped(mounts)}/[\\da-f]{12}/prompts/style\\.md$`, 'u'))
+		expect(schemasLink).toMatch(/\/mounts\/[\da-f]{12}\/schemas\/#tables$/u)
+		expect(styleLink).toMatch(/\/mounts\/[\da-f]{12}\/prompts\/style\.md$/u)
 		expect(printed.content).toContain('`[not a link](./missing.md)`')
 		expect(printed.content).toContain('[nor this](./missing.md)')
 		expect(printed.content).toContain('[the site](https://example.com) and [above](#guide)')
-		const schemasFolder = path.dirname(`${schemasLink.replace('#tables', '')}x`)
-		expect((await readdir(schemasFolder, { recursive: true })).toSorted()).toEqual(['nested', 'nested/view.json', 'table.json'])
+		const schemasFolder = linkedFile(schemasLink)
+		const schemasFiles = (await readdir(schemasFolder, { recursive: true })).map((name) => name.replaceAll(path.sep, '/'))
+		expect(schemasFiles.toSorted()).toEqual(['nested', 'nested/view.json', 'table.json'])
 		const packedGuide = await readFile(printed.path, 'utf8')
 		const relativeSchemas = /\[schemas\]\(([^)#]+)/u.exec(packedGuide)?.[1] ?? ''
-		expect(path.resolve(path.dirname(printed.path), relativeSchemas)).toBe(schemasFolder)
-		expect(await readFile(styleLink, 'utf8')).toBe('Tabs.\n')
+		expect(belowMounts(path.resolve(path.dirname(printed.path), relativeSchemas))).toBe(belowMounts(schemasFolder).replace(/\/$/u, ''))
+		expect(await readFile(linkedFile(styleLink), 'utf8')).toBe('Tabs.\n')
 	})
 
 	test('resolves a mount of a file or folder relative to the file that calls it', async () => {
@@ -100,7 +100,7 @@ describe('mounts', () => {
 
 		// Assert
 		expect(printed.kinds).toEqual(['folder', 'file'])
-		expect(printed.schemas).toMatch(/\/mounts\/[\da-f]{12}\/schemas\/$/u)
+		expect(belowMounts(printed.schemas)).toMatch(/^[\da-f]{12}\/schemas\/$/u)
 		expect(await readFile(path.join(printed.schemas, 'table.json'), 'utf8')).toBe('{}\n')
 		expect(await readFile(printed.config, 'utf8')).toBe('{ "strict": true }\n')
 	})
@@ -120,9 +120,7 @@ describe('mounts', () => {
 
 		// Assert
 		const Printed = z.object({ path: z.string() })
-		const paths = [(await printedMounts(before, Printed)).path, (await printedMounts(after, Printed)).path].map((mounted) =>
-			path.relative(path.dirname(path.dirname(mounted)), mounted),
-		)
+		const paths = [(await printedMounts(before, Printed)).path, (await printedMounts(after, Printed)).path].map(belowMounts)
 		expect(paths[0]).not.toBe(paths[1])
 	})
 
@@ -204,6 +202,14 @@ async function printedMounts<Printed>(out: string, schema: z.ZodType<Printed>): 
 	return schema.parse(JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null'))
 }
 
-function escaped(text: string): string {
-	return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)
+/** The part of a path below the built app's mounts folder, POSIX, such as `0123456789ab/schemas/`. */
+function belowMounts(file: string): string {
+	const posix = file.replaceAll(path.sep, '/')
+	const folder = `/${appMountsFolder}/`
+	return posix.slice(posix.lastIndexOf(folder) + folder.length)
+}
+
+/** A link in an imported file's content, an absolute path in URL form, as a path on this machine. */
+function linkedFile(link: string): string {
+	return fileURLToPath(new URL(link.split('#')[0] ?? '', 'file://'))
 }

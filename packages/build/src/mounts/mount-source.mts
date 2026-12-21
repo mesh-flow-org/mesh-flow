@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { realpath } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import { toPosix } from '../to-posix.mts'
 import type { GitFiles } from './git-files.mts'
 
@@ -20,10 +22,13 @@ export interface MountedSourceFile {
 	readonly absolute: string
 }
 
+/** Real paths as the platform has them, so Windows' short names (`RUNNER~1`) compare with the root's. */
+const nativeRealPath = promisify(realpath.native)
+
 /** Hex digits of a mount's hash: enough that two contents of one path never share a folder. */
 const hashLength = 12
 
-/** What finding a mount takes: the repository's real root, and git to ask what it ignores. */
+/** What finding a mount takes: the repository's root by native real path, and git to ask what it ignores. */
 export interface MountContext {
 	readonly root: string
 	readonly git: GitFiles
@@ -38,7 +43,7 @@ export interface MountContext {
 export async function findMountSource(specifier: string, fromFolder: string, context: MountContext): Promise<MountSource> {
 	const { root, git } = context
 	const named = path.resolve(fromFolder, specifier)
-	const real = await realpath(named).catch((error: unknown) => {
+	const real = await nativeRealPath(named).catch((error: unknown) => {
 		throw new Error(`Mounting ${specifier}: ${named} isn't there.`, { cause: error })
 	})
 	const relative = insideRoot(real, root, specifier)
@@ -52,7 +57,7 @@ export async function findMountSource(specifier: string, fromFolder: string, con
 		// Listed by git but deleted on disk since, or a submodule.
 		const found = await stat(file).catch(() => undefined)
 		if (found === undefined || !found.isFile()) continue
-		insideRoot(await realpath(file), root, specifier)
+		insideRoot(await nativeRealPath(file), root, specifier)
 		files.push({ relative: toPosix(path.relative(root, file)), absolute: file })
 	}
 	return { kind: 'folder', relative, files, hash: await hashOf(files, relative) }

@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { MagicString } from 'magic-string'
 import type { Plugin } from 'rolldown'
@@ -26,7 +27,9 @@ const markdownFile = /\.md$/u
  * app's own sources gets what it mounts written in, and an imported Markdown file becomes a module
  * that mounts it. Only files inside `root` and outside `node_modules` count as the app's own.
  */
-export function mountPlugin(root: string, abortSignal: AbortSignal): MountPlugin {
+export function mountPlugin(directory: string, abortSignal: AbortSignal): MountPlugin {
+	// By native real path on both sides, so Windows' short names (`RUNNER~1`) in one don't hide the other.
+	const root = nativeRealPath(directory)
 	const packed = new Map<string, PackedFile>()
 	const folders = new Set<string>()
 	let context: Promise<MountContext> | undefined
@@ -38,7 +41,7 @@ export function mountPlugin(root: string, abortSignal: AbortSignal): MountPlugin
 		for (const file of files) packed.set(file.to, file)
 	}
 	const isOwn = (id: string) => {
-		const relative = path.relative(root, id)
+		const relative = path.relative(root, nativeRealPath(id))
 		return relative.split(path.sep)[0] !== '..' && !path.isAbsolute(relative) && !relative.split(path.sep).includes('node_modules')
 	}
 
@@ -72,4 +75,13 @@ export function mountPlugin(root: string, abortSignal: AbortSignal): MountPlugin
 		},
 	}
 	return { plugin, files: () => [...packed.values()], folders: () => [...folders] }
+}
+
+/** A path's real path as the platform has it, or the path itself when it can't be resolved, such as a virtual module. */
+function nativeRealPath(file: string): string {
+	try {
+		return realpathSync.native(file)
+	} catch {
+		return file
+	}
 }
