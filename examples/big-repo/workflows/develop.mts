@@ -10,7 +10,6 @@ import { gitlab } from '@mesh-flow/gitlab'
 import { codeReview, deliveryOrder, deviations, Plan, planFile, Research, type Delivery } from '@mesh-flow/preset-development'
 import { dotnet } from '@mesh-flow/toolchain-dotnet'
 import { developer, planner, reviewer, writer } from '../agents.mts'
-import { requireDotnetSdk } from '../utils/dotnet/require-sdk.mts'
 import { moveOn } from '../utils/jira/story-status.mts'
 
 /** How long a developer may take for its part of the plan, waits on a person not counted. */
@@ -22,8 +21,11 @@ const fixRoundTime = duration.of('45m')
 /** The one Jira comment the run keeps up to date with how far it got. */
 const progressComment = { key: 'progress' }
 
-export const develop = workflow('develop', JiraIssueParameters, async ({ parameters, abortSignal }) => {
-	await requireDotnetSdk(abortSignal)
+export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
+	// Before the story is touched: on the stand-in image `main.mts` names, the tools and checks the
+	// developers hand in with would only fail hours later.
+	if (!(await dotnet.sdkInstalled()))
+		throw new Error('The sandbox has no .NET SDK: build the image the Dockerfile describes and name it in main.mts.')
 	const story = await jira.collect(parameters.key)
 	await moveOn(story, 'In Progress')
 
