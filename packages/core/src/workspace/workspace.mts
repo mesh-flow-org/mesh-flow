@@ -1,3 +1,4 @@
+import { copyMount } from './workspace-copy.mts'
 import { workspaceFile } from './workspace-file.mts'
 import { workspaceFolder } from './workspace-folder.mts'
 
@@ -13,8 +14,11 @@ import { workspaceFolder } from './workspace-folder.mts'
  * In a prompt, a file renders as where it is on disk and a folder as where it is and its files, such
  * as `/home/user/workspace/research/ (Research notes), with overview.md, repositories.md`. The paths
  * are absolute, so they still work once the agent has changed into a checkout.
+ *
+ * `workspace.copy(mount, target, abortSignal)` copies a read-only mount into it, for an agent to change.
  */
 export const workspace = Object.freeze({
 	file: workspaceFile,
 	folder: workspaceFolder,
+	copy: copyMount,
 })

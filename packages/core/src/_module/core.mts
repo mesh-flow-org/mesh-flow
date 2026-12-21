@@ -37,6 +37,7 @@ export { gatewayClient, GatewayCallError, type GatewayChannel, type GatewayClien
 export { definedHostTools, hostToolStub, type HostToolDefinition } from '../gateway/host-tool-stub.mts'
 export { limit, type Limit, type LimitSpecification } from '../limit/limit.mts'
 export { AgentGaveUp, ChecksFailed, ExitNotCalled, LoopFailed, LoopLimitExceeded } from '../loop/loop-errors.mts'
+export { mount, type Mount, type MountedFile } from '../mount/mount.mts'
 export { fetchPackage, type FetchedPackage, type PackageRequest } from '../packages/fetch-package.mts'
 export type { ConnectorRegistry, PackageRegistry, PublicRegistry } from '@mesh-flow/protocol'
 export { toPrompt, type RendersInPrompt } from '../render/to-prompt.mts'

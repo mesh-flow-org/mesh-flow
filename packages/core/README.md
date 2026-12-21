@@ -189,6 +189,32 @@ const findings = await research.files()
 
 A workspace file or folder can be made at module level; inside a run, `location()` says where it is on disk, for code that hands the path to something else, such as git. In a prompt it renders as that absolute path, so the agent still finds it after it has changed into a checkout.
 
+### Mounts and Markdown
+
+An app can put files and folders of its own repository in the sandbox, read only. An imported Markdown file is mounted, and its text is at hand in code; `mount` mounts any other file or folder. Add `"@mesh-flow/core/markdown"` to `types` in the app's `tsconfig.json` for the import's type, `MountedFile`.
+
+```ts
+import { mount, succeed, workspace } from '@mesh-flow/core'
+import { developer } from './agents.mts'
+import guide from './prompts/guide.md'
+
+const schemas = mount('./schemas')
+const config = mount('./tsconfig.json')
+
+await developer.loop`
+	${guide.content}
+	The schemas are in ${schemas.path}, the compiler settings in ${config.path}.
+	When you're done, ${succeed()}.
+`
+```
+
+- `.path` is where the mount is in the sandbox, absolute; a folder's ends in `/`. `.content`, on an imported file only, is its text.
+- A mount doesn't render bare: `${guide}` is a type error, so a template always says whether it means the path or the content.
+- Relative links in imported Markdown are mounts too. `[schemas](../schemas/)` in `guide.md` mounts the folder: `.content` has the absolute path in the sandbox, and the packed copy at `.path` a relative link to the folder's copy, so both work. The file previews on GitHub as it is. Linked files are packed as they are, their own links unchanged.
+- `mesh-flow build` resolves every mount: the path is relative to the file that calls `mount` and has to be a string literal. A path outside the app's repository, one git ignores, or one that isn't there fails the build, and files git ignores inside a mounted folder are left out, so a `.env` doesn't end up in the sandbox. The app has to be in a git repository.
+- The path holds a hash of the content, so a loop that names a mount starts over when what it names changes, as it does when its prompt changes.
+- A mount stays read only. For a copy the agent may change, copy it into the workspace: `const draft = await workspace.copy(schemas, workspace.folder('schemas'), abortSignal)`. Results leave the sandbox through exits and tool calls, never by writing to a mount.
+
 ### Humans
 
 `input` asks the person running the workflow and waits. The wait is engine-side, so the sandbox can pause meanwhile. The fields are a form: any zod schema, or one of the common kinds, `input.text()`, `input.yesNo()`, `input.choice(options)` and `input.choices(options)`. An answer that doesn't fit the fields is asked again.
@@ -447,6 +473,8 @@ Every tool gets an `AbortSignal`. When the run is stopped, waits end at once wit
 
 - Tools without a credential run in the workflow process, and so does the agent's shell: it isn't a separate unprivileged user yet, so it could read the runtime's gateway tokens. Rotation catches a stolen token; the separate user would prevent it.
 - A model's response comes back whole, not streamed.
+- Mounts are read only by their mode, and the agent's shell runs as the user that owns them, so it could make them writable again. The separate user above would make that impossible.
+- `mount` and Markdown imports only work in a built app, not in a workflow module run straight from source, as in a unit test.
 - The models a trigger checks are those of every agent the app's modules make, not only the started workflow's: one model nobody serves holds up every workflow of the app.
 
 ## Development
