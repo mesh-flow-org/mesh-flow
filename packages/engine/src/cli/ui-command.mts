@@ -1,8 +1,11 @@
 import type { Command } from 'commander'
 import { importServeUi } from '../ui/ui-host.mts'
 
-/** The port `mesh-flow ui` takes when `--port` doesn't say: a free one. */
-export const anyFreePort = 0
+/**
+ * The port `mesh-flow ui` tries first when `--port` doesn't say, so its address stays the same
+ * between starts. When it's taken, the UI moves on to the next free one.
+ */
+export const defaultUiPort = 4800
 
 /**
  * `mesh-flow ui`: serves the UI on 127.0.0.1 from `@mesh-flow/ui`, installed where `mesh-flow`
@@ -16,8 +19,9 @@ export function addUiCommand(
 	program
 		.command('ui')
 		.description('Serves the UI on 127.0.0.1 and prints its address. Needs @mesh-flow/ui installed here. Ctrl+C stops it.')
-		.option('--port <port>', 'the port (default: a free one)', parsePort, anyFreePort)
-		.action(async (options: { port: number }) => {
+		.option('--port <port>', 'the port it tries first, then the next free one (0: any free one)', parsePort, defaultUiPort)
+		.option('--strict-port', 'fails when the port is taken, rather than move on to the next free one')
+		.action(async (options: { port: number; strictPort?: boolean }) => {
 			const serveUi = await importServeUi(process.cwd())
 			const stopping = new AbortController()
 			process.once('SIGINT', () => {

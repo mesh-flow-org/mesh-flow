@@ -112,8 +112,7 @@ class KeyLengthError extends Error {
 }
 
 function toKey(bytes: Buffer, where: string): Buffer {
-	if (bytes.length !== storeKeyBytes)
-		throw new KeyLengthError(`The credential store's key in ${where} isn't ${String(storeKeyBytes)} bytes.`)
+	if (bytes.length !== storeKeyBytes) throw new KeyLengthError(`The key in ${where} isn't ${String(storeKeyBytes)} bytes.`)
 	return bytes
 }
 

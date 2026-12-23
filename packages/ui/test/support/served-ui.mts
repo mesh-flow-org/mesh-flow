@@ -18,12 +18,12 @@ export async function temporaryDirectory(): Promise<string> {
 export const testPage = '<!doctype html><title>test page</title>'
 
 /** A UI served on a fresh home with no engine, and a stand-in page; closed when the test ends. */
-export async function servedUi() {
-	const home = await temporaryDirectory()
+export async function servedUi(options: { readonly home?: string; readonly port?: number; readonly strictPort?: boolean } = {}) {
+	const { home = await temporaryDirectory(), ...listening } = options
 	const assets = await temporaryDirectory()
 	await writeFile(path.join(assets, 'index.html'), testPage)
 	const stopping = new AbortController()
-	const served = await serveUiFrom(assets, { home, keychain: false, port: 0, abortSignal: stopping.signal })
+	const served = await serveUiFrom(assets, { home, keychain: false, port: 0, ...listening, abortSignal: stopping.signal })
 	onTestFinished(async () => {
 		stopping.abort()
 		await served.closed

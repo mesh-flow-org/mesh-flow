@@ -12,8 +12,13 @@ export interface ServeUiOptions {
 	readonly home: string
 	/** Whether the credential store's key may be in the OS keychain, as `--no-keychain` says. */
 	readonly keychain: boolean
-	/** The port on 127.0.0.1. `0` takes a free one. */
+	/**
+	 * The port on 127.0.0.1 it tries first. When that one is taken it moves on to the next free one,
+	 * unless `strictPort` says otherwise. `0` takes any free one.
+	 */
 	readonly port: number
+	/** Fail when `port` is taken, rather than move on to the next free one. */
+	readonly strictPort?: boolean
 	/** Aborting it closes the server, even with requests still open. */
 	readonly abortSignal: AbortSignal
 }

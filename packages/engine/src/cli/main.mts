@@ -28,7 +28,7 @@ import { addLoginCommand } from './login-command.mts'
 import { openBackend } from './open-backend.mts'
 import { addProviderCommands } from './provider-commands.mts'
 import { serveInForeground, type ForegroundEngine } from './serve-in-foreground.mts'
-import { addUiCommand, anyFreePort } from './ui-command.mts'
+import { addUiCommand, defaultUiPort } from './ui-command.mts'
 import { withPackedApp } from './with-packed-app.mts'
 import { watchApp } from './watch-app.mts'
 
@@ -175,7 +175,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 			})
 		}
 		if (serveUi) {
-			servedUi = await serveUi({ home: home(), keychain: keychain(), port: anyFreePort, abortSignal: stopping.signal })
+			servedUi = await serveUi({ home: home(), keychain: keychain(), port: defaultUiPort, abortSignal: stopping.signal })
 			log(`The UI is on ${servedUi.url}`)
 		}
 		const buildAndDeploy = async () => {

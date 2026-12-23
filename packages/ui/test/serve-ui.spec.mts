@@ -10,6 +10,49 @@ const abortSignal = duration.of('20s').toAbortSignal()
 
 const json = { 'content-type': 'application/json' }
 
+/** A port on 127.0.0.1 that another server holds until the test ends. */
+async function takenPort(): Promise<number> {
+	const holder = createServer()
+	await new Promise<void>((resolve) => {
+		holder.listen(0, '127.0.0.1', resolve)
+	})
+	onTestFinished(
+		() =>
+			new Promise<void>((resolve) => {
+				holder.close(() => {
+					resolve()
+				})
+			}),
+	)
+	const address = holder.address()
+	if (address === null || typeof address === 'string') throw new Error('The holder has no TCP address.')
+	return address.port
+}
+
+describe('port', () => {
+	test('moves on to the next free port when the one it was given is taken', async () => {
+		// Arrange
+		const taken = await takenPort()
+
+		// Act
+		const { url } = await servedUi({ port: taken })
+
+		// Assert
+		expect(Number(url.port)).toBeGreaterThan(taken)
+	})
+
+	test('fails when the port is taken and it has to be that one', async () => {
+		// Arrange
+		const taken = await takenPort()
+
+		// Act
+		const served = servedUi({ port: taken, strictPort: true })
+
+		// Assert
+		await expect(served).rejects.toThrow(`Port ${String(taken)} on 127.0.0.1 is taken.`)
+	})
+})
+
 describe('access', () => {
 	test('swaps the token for a cookie and drops it from the address', async () => {
 		// Arrange
@@ -110,6 +153,21 @@ describe('access', () => {
 		// Assert
 		expect(first.cookieName).not.toBe(second.cookieName)
 		expect(refused.status).toBe(401)
+	})
+
+	test('lets the same browser in when the UI starts again on its port', async () => {
+		// Arrange
+		const first = await servedUi()
+		first.stopping.abort()
+		await first.served.closed
+
+		// Act
+		const again = await servedUi({ home: first.home, port: Number(first.url.port), strictPort: true })
+		const reopened = await send(again.url, '/api/settings/credentials', { headers: { cookie: first.cookie } })
+
+		// Assert
+		expect(again.token).not.toBe(first.token)
+		expect(reopened.status).toBe(200)
 	})
 
 	test("refuses a change that isn't JSON, as a form on another site would send it", async () => {

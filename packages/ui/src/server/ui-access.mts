@@ -23,7 +23,7 @@ const defaultHttpPort = ':80'
 /** How many random bytes a token or a session is. */
 const secretBytes = 32
 
-/** A new random secret: the token made each time the UI is served, and the session its cookie holds. */
+/** A new random secret: the token made each time the UI is served. */
 export function newSecret(): string {
 	return randomBytes(secretBytes).toString('base64url')
 }
@@ -31,6 +31,11 @@ export function newSecret(): string {
 /** What lets a request in. */
 export interface UiAccessOptions {
 	readonly token: string
+	/**
+	 * What the cookie holds once the token let a browser in. It's kept in the engine's home, so a
+	 * browser stays let in when the UI starts again on the same port.
+	 */
+	readonly session: string
 	/** The `Host` a request has to name: the address the UI listens on, such as `127.0.0.1:4800`. */
 	readonly host: string
 }
@@ -52,13 +57,12 @@ export interface UiAccessOptions {
  *
  * It's the local way in. Hosted, a sign-in per user takes its place in front of the same routes.
  */
-export function uiAccess({ token, host }: UiAccessOptions): MiddlewareHandler {
+export function uiAccess({ token, session, host }: UiAccessOptions): MiddlewareHandler {
 	const cookie = accessCookieName(host)
 	const hosts = host.endsWith(defaultHttpPort) ? [host, host.slice(0, -defaultHttpPort.length)] : [host]
 	const origins = hosts.map((name) => `http://${name}`)
 	// The cookie holds a session of its own rather than the token, since the browser sends it to
 	// every port of 127.0.0.1: another server there reads the session, never the printed token.
-	const session = newSecret()
 	return async (context, next) => {
 		if (!hosts.includes(context.req.header('host') ?? '')) return context.text('This address is not the one the UI listens on.', 403)
 		if (!fromOwnOrigin(context.req.header('sec-fetch-site'), context.req.header('origin'), origins))

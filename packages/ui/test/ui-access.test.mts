@@ -6,7 +6,7 @@ import { uiAccess } from '../src/server/ui-access.mts'
 function accessOnPort80() {
 	const token = 'the-token'
 	const app = new Hono()
-	app.use(uiAccess({ token, host: '127.0.0.1:80' }))
+	app.use(uiAccess({ token, session: 'the-session', host: '127.0.0.1:80' }))
 	app.put('/api/change', (context) => context.body(null, 204))
 	return { app, token }
 }
