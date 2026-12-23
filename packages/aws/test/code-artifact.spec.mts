@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { connectorCredentials, keyFile, openCredentialStore, openGateway, type Gateway } from '@mesh-flow/gateway'
-import type { ConnectorRegistry, RunGrant } from '@mesh-flow/protocol'
+import { ConnectorRegistry, type RunGrant } from '@mesh-flow/protocol'
 import { describe, expect, test } from 'vitest'
 import { codeArtifact } from '../src/code-artifact.mts'
 import { awsCredentialNames } from '../src/host/aws-settings.mts'
@@ -81,7 +81,7 @@ function fetcher(gateway: Gateway, grant: RunGrant, registry: ConnectorRegistry)
 }
 
 describe('codeArtifact', () => {
-	test("is the repository's registry: on its domain's host, below its npm and NuGet paths", () => {
+	test("is the repository's registry: on its domain's host, below its npm and NuGet paths, with their URLs", () => {
 		// Act
 		const registry = codeArtifact({ domain: 'example', owner: '123456789012', region: 'eu-west-1', repository: 'packages' })
 
@@ -91,8 +91,13 @@ describe('codeArtifact', () => {
 			name: 'codeartifact example/packages',
 			host: repositoryHost,
 			paths: ['/nuget/packages/', '/npm/packages/'],
+			urls: {
+				nuget: `https://${repositoryHost}/nuget/packages/v3/index.json`,
+				npm: `https://${repositoryHost}/npm/packages/`,
+			},
 			settings: { domain: 'example', owner: '123456789012', region: 'eu-west-1', repository: 'packages' },
 		})
+		expect(ConnectorRegistry.parse(registry)).toEqual(registry)
 	})
 
 	test.each([
@@ -177,7 +182,9 @@ describe('restoring from CodeArtifact', () => {
 
 	test("refuses a registry that names another host than its domain's, and sends the token nowhere", async () => {
 		// Arrange
-		const elsewhere = { ...packages, host: 'packages.evil.example' }
+		// Without its URLs, which would name the repository's own host.
+		const { urls: _urls, ...withoutUrls } = packages
+		const elsewhere = { ...withoutUrls, host: 'packages.evil.example' }
 		const { fetchPath, repository, aws } = await setUp({ registry: elsewhere })
 
 		// Act

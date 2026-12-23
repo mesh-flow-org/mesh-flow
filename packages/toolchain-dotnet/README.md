@@ -1,6 +1,6 @@
 # `@mesh-flow/toolchain-dotnet`
 
-The .NET toolchain for mesh-flow: tools an agent checks its own work with, checks for `verify` that check it again, and a function for code that moves package references. Everything runs in the sandbox with the `dotnet` of the sandbox's image, so the image needs a .NET SDK; NuGet packages come through the runtime's package proxy, when the app's `image` lists `registries: [nugetOrg]` (see [`@mesh-flow/core`](../core/README.md#packages)). The package ships no agents.
+The .NET toolchain for mesh-flow: tools an agent checks its own work with, checks for `verify` that check it again, and functions for code that set the NuGet sources and move package references. Everything runs in the sandbox with the `dotnet` of the sandbox's image, so the image needs a .NET SDK; NuGet packages come through the runtime's package proxy, when the app's `image` lists `registries: [nugetOrg]` (see [`@mesh-flow/core`](../core/README.md#packages)). The package ships no agents.
 
 ## Install
 
@@ -91,6 +91,43 @@ export default defineMeshFlow({
 ```
 
 Restore reads below `/v3/`, `/v3-flatcontainer/`, `/v3-vulnerabilities/` and `/v3-index/`; nothing else on `api.nuget.org` is reachable.
+
+### Sources outside the checkout
+
+`dotnet restore` reads the `nuget.config` files at and above the checkout, and the user-level one. A checkout whose root config doesn't name the sources it restores from, such as one whose CI passes `.nuget/nuget.config` with `--configfile`, gets nuget.org's default instead. `dotnet.configureSources` sets them in the sandbox's user-level `NuGet.Config`, so nothing of it ends up in a commit, and every restore sees it: `dotnet.installDependencies`, the implicit restore of a build or test, and an agent's own commands. Call it before the first of those.
+
+With `sources`, the config lists those registries, in order, and only them. Each needs a NuGet URL in its `urls`, as `nugetOrg` and a `codeArtifact` repository from `@mesh-flow/aws` have, and has to be in the sandbox's `registries` too. The config holds no credentials: the run's package proxy fetches the sources, and adds a connector's credential on the host.
+
+```ts
+import { codeArtifact } from '@mesh-flow/aws'
+import { workflow } from '@mesh-flow/core'
+import { dotnet, nugetOrg } from '@mesh-flow/toolchain-dotnet'
+
+const privateRegistry = codeArtifact({
+	domain: 'example',
+	owner: '123456789012',
+	region: 'eu-west-1',
+	repository: 'packages',
+})
+
+export const develop = workflow('develop', async () => {
+	await dotnet.requireSdk()
+	await dotnet.configureSources({
+		sources: [privateRegistry, nugetOrg],
+	})
+	// …
+})
+```
+
+With `configFile`, it copies a config the checkout has, such as the one its CI restores with, so its sources, source mapping and other settings apply as they do there. NuGet reads folders in a config relative to the config itself, so a local feed such as `./packages` or a `globalPackagesFolder` is made absolute in the copy:
+
+```ts
+await dotnet.configureSources({
+	configFile: path.join(repository.directory, '.nuget', 'nuget.config'),
+})
+```
+
+Either replaces the user-level config there was, and resolves to its path. A config at or above the checkout still applies on top of it, as NuGet merges them: one with `<clear />` in its `packageSources` drops these.
 
 ### Notes
 

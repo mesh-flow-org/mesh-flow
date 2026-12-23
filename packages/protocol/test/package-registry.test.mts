@@ -68,6 +68,9 @@ describe('PackageRegistry', () => {
 		['a connector registry without settings', { connector: 'cloud', name: 'cloud', host: 'packages.example.com', paths: ['/'] }],
 		['a registry with a field of its own', { ...registry, token: 'secret' }],
 		['a path with a dot segment', { ...registry, excludedPaths: ['/../'] }],
+		['a URL on another host', { ...registry, urls: { npm: 'https://elsewhere.example.com/' } }],
+		['a URL on another port', { ...registry, urls: { npm: 'https://packages.example.com:8443/' } }],
+		['a plain HTTP URL', { ...connectorRegistry, urls: { npm: 'http://packages.example.com/' } }],
 	])('refuses %s', (_what, value) => {
 		// Act
 		const parsed = PackageRegistry.safeParse(value)
@@ -82,5 +85,32 @@ describe('PackageRegistry', () => {
 
 		// Assert
 		expect(parsed).toEqual([registry, connectorRegistry])
+	})
+
+	test('takes URLs on its own host', () => {
+		// Arrange
+		const withUrls: PublicRegistry = {
+			...registry,
+			urls: { nuget: 'https://packages.example.com/feed/v3/index.json', npm: 'https://packages.example.com/' },
+		}
+
+		// Act
+		const parsed = PackageRegistry.parse(withUrls)
+
+		// Assert
+		expect(parsed).toEqual(withUrls)
+	})
+})
+
+describe('registryKey', () => {
+	test("doesn't change with a registry's URLs, which reach nothing more", () => {
+		// Arrange
+		const withUrls: PublicRegistry = { ...registry, urls: { npm: 'https://packages.example.com/' } }
+
+		// Act
+		const keys = [registryKey(registry), registryKey(withUrls)]
+
+		// Assert
+		expect(keys[0]).toBe(keys[1])
 	})
 })

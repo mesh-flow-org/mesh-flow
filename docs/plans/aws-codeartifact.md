@@ -131,6 +131,12 @@ package sources stay reachable directly" in the [gateway plan](gateway-tool-call
   with a CA made in the sandbox for that run and put in its trust store (and `NODE_EXTRA_CA_CERTS`
   for npm); the CA's key unlocks nothing outside the sandbox. It answers each request it recognizes
   with the matching tool call and refuses everything else, so there's no way out but the tools.
+- **A repository whose config doesn't name its sources** (added 2026-12-23), such as one whose CI
+  passes `.nuget/nuget.config` with `--configfile`, gets them from workflow code, outside the
+  checkout: `dotnet.configureSources` writes the sandbox's user-level `NuGet.Config`, from
+  registries or as a copy of such a config, and `node.configureRegistries` the user-level
+  `.npmrc`. A registry carries the URL each format's config points at (`urls`), so the toolchain
+  doesn't have to know a connector's URL scheme. Neither config holds credentials.
 - **Package bytes are staged, not sent back.** Up to 256 MB a fetch (`maxPackageBytes` in
   `@mesh-flow/gateway`), on a package endpoint of the run's own, with tokens of its own, so package
   fetches don't hold up model and tool calls. The engine writes each fetched package as a file

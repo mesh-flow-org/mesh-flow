@@ -14,7 +14,7 @@ packages together while on alpha: alphas may break each other. Setting up an app
 
 ## Restoring from CodeArtifact
 
-List the repository in the sandbox's `registries`. `dotnet restore` and `npm ci` in the sandbox then restore from it as the repository's own config names it, such as a `nuget.config` with the CodeArtifact URL; nothing in a checkout changes:
+List the repository in the sandbox's `registries`. `dotnet restore` and `npm ci` in the sandbox then restore from it where their config names it, such as a repository's `nuget.config` with the CodeArtifact URL; nothing in a checkout changes. For a repository whose config doesn't name it, set it outside the checkout with `dotnet.configureSources` from `@mesh-flow/toolchain-dotnet` or `node.configureRegistries` from `@mesh-flow/toolchain-node`: the registry carries its NuGet and npm URLs for them.
 
 ```ts
 import { codeArtifact } from '@mesh-flow/aws'

@@ -1,13 +1,14 @@
 import type { ConnectorRegistry } from '@mesh-flow/protocol'
 import { awsConnector } from './connector-name.mts'
-import { codeArtifactHost, codeArtifactPaths, CodeArtifactRepository } from './registries/code-artifact-repository.mts'
+import { codeArtifactHost, codeArtifactPaths, CodeArtifactRepository, codeArtifactUrls } from './registries/code-artifact-repository.mts'
 
 /**
  * A CodeArtifact repository for the sandbox's `registries`. Package managers in the sandbox, such
  * as `dotnet restore` and `npm ci`, restore from it as the repository's config names it, such as
  * a `nuget.config` with the repository's own URL: the run's proxy takes the fetch, and the host
  * fetches it with a CodeArtifact token from the AWS session. Only reads: nothing can publish
- * through it.
+ * through it. Its `urls` hold the NuGet and npm URLs, for `dotnet.configureSources` and
+ * `node.configureRegistries` to set it outside a checkout whose config doesn't name it.
  *
  * ```ts
  * import { defineMeshFlow, image, userTrigger } from '@mesh-flow/core'
@@ -53,6 +54,7 @@ export function codeArtifact(repository: CodeArtifactRepository): ConnectorRegis
 		name: `codeartifact ${domain}/${name}`,
 		host: codeArtifactHost({ domain, owner, region }),
 		paths: codeArtifactPaths({ repository: name }),
+		urls: codeArtifactUrls({ domain, owner, region, repository: name }),
 		settings: { domain, owner, region, repository: name },
 	}
 }

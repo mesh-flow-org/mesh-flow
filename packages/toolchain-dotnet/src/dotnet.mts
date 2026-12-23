@@ -5,6 +5,12 @@ export { installDependencies, type InstallOptions } from './packages/install-dep
 export { updatePackages, type PackageUpdate, type PackageVersion } from './packages/update-packages.mts'
 export { requireSdk, sdkInstalled } from './sdk-installed.mts'
 export { security } from './security/security.mts'
+export {
+	configureSources,
+	type ConfigFileOptions,
+	type ConfigureSourcesOptions,
+	type SourcesOptions,
+} from './sources/configure-sources.mts'
 export type { DotnetCheckout, DotnetTargetOptions } from './target.mts'
 export type { TestResult } from './test-run/run-tests.mts'
 export { test } from './test-run/test.mts'

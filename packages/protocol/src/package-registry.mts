@@ -30,6 +30,22 @@ const registryFields = {
 	paths: z.array(PathPrefix).min(1).readonly(),
 	/** Paths below `paths` that aren't package fetches, such as the npm registry's own API below `/-/`. */
 	excludedPaths: z.array(PathPrefix).readonly().optional(),
+	/**
+	 * Where a package manager's config points at the registry, by package format, such as `nuget`
+	 * for the v3 service index or `npm` for the registry URL. The toolchain of a format reads its
+	 * own, to configure package managers outside a checkout. Each is an `https` URL on `host`.
+	 */
+	urls: z
+		.record(z.string(), z.url({ protocol: /^https$/ }))
+		.readonly()
+		.optional(),
+}
+
+/** Refuses a registry whose `urls` are on another host than its own, which the proxy wouldn't take. */
+function urlsOnHost(registry: { host: string; urls?: Readonly<Record<string, string>> | undefined }, context: z.RefinementCtx): void {
+	for (const [format, url] of Object.entries(registry.urls ?? {}))
+		if (new URL(url).host !== registry.host)
+			context.addIssue({ code: 'custom', path: ['urls', format], message: `Use a URL on ${registry.host}.` })
 }
 
 /**
@@ -37,7 +53,7 @@ const registryFields = {
  * `nugetOrg` from `@mesh-flow/toolchain-dotnet`. The package of the registry's ecosystem defines it:
  * the app lists it in the sandbox's `registries`, and only what's listed there is reachable.
  */
-export const PublicRegistry = z.strictObject(registryFields)
+export const PublicRegistry = z.strictObject(registryFields).superRefine(urlsOnHost)
 export type PublicRegistry = z.infer<typeof PublicRegistry>
 
 /**
@@ -45,13 +61,15 @@ export type PublicRegistry = z.infer<typeof PublicRegistry>
  * CodeArtifact repository through `@mesh-flow/aws`. The proxy in the sandbox sends requests for
  * `host` below one of `paths` to it; the connector checks them again and adds the credential.
  */
-export const ConnectorRegistry = z.strictObject({
-	...registryFields,
-	/** The connector that fetches from it, such as `aws`. */
-	connector: ConnectorName,
-	/** What the connector needs to know which registry it is, such as a CodeArtifact domain and repository. */
-	settings: z.record(z.string(), z.string()),
-})
+export const ConnectorRegistry = z
+	.strictObject({
+		...registryFields,
+		/** The connector that fetches from it, such as `aws`. */
+		connector: ConnectorName,
+		/** What the connector needs to know which registry it is, such as a CodeArtifact domain and repository. */
+		settings: z.record(z.string(), z.string()),
+	})
+	.superRefine(urlsOnHost)
 export type ConnectorRegistry = z.infer<typeof ConnectorRegistry>
 
 /** A registry a run restores from: a public one or a connector's own. */

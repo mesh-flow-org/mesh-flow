@@ -25,4 +25,5 @@ export const nugetOrg: PublicRegistry = Object.freeze({
 	name: 'nuget.org',
 	host: 'api.nuget.org',
 	paths: Object.freeze(['/v3/', '/v3-flatcontainer/', '/v3-vulnerabilities/', '/v3-index/']),
+	urls: Object.freeze({ nuget: 'https://api.nuget.org/v3/index.json' }),
 })
