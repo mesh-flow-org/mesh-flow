@@ -353,6 +353,15 @@ hypervisor, gVisor locally without one (design section 3).
   `.npmrc` override in the checkout). Rejected 2026-11-16: push tools commit every change, so it
   would end up in a commit. The proxy takes the registry's own hostname instead, with a certificate
   authority made in the sandbox for that run.
+- **Configuring package managers from the registry** (`privateRegistry.configureGlobal()`, writing
+  every ecosystem's user-level config from a `codeArtifact()` registry). Rejected 2026-12-23
+  (Marvin): which file to write, and in what form, is the package manager's knowledge, so a
+  connector would need a change for every package manager added, and npm's default registry versus
+  scoped ones can't be told from a registry. The toolchains do it instead
+  (`dotnet.configureSources`, `node.configureRegistries`), reading the URL the registry carries.
+- **A config file option on `installDependencies`** (`--configfile`). Rejected 2026-12-23: the
+  implicit restore of a build or test, and an agent's own commands, wouldn't get it. The
+  user-level config every `dotnet` reads does.
 
 ## Tooling
 

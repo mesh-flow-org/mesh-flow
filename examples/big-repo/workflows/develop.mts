@@ -8,8 +8,9 @@ import { confluence, jira, JiraIssueParameters } from '@mesh-flow/atlassian'
 import { duration, fail, inDependencyOrder, limit, propose, succeed, verify, workflow } from '@mesh-flow/core'
 import { gitlab } from '@mesh-flow/gitlab'
 import { codeReview, deliveryOrder, deviations, Plan, planFile, Research, type Delivery } from '@mesh-flow/preset-development'
-import { dotnet } from '@mesh-flow/toolchain-dotnet'
+import { dotnet, nugetOrg } from '@mesh-flow/toolchain-dotnet'
 import { developer, planner, reviewer, writer } from '../agents.mts'
+import { awsCodeArtifacts } from '../artifactories/aws-codeartifact.mts'
 import { moveOn } from '../utils/jira/story-status.mts'
 
 /** How long a developer may take for its part of the plan, waits on a person not counted. */
@@ -23,6 +24,11 @@ const progressComment = { key: 'progress' }
 
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
 	await dotnet.requireSdk()
+	// Every restore in the sandbox, the agents' builds too, finds the team's packages, also in a
+	// repository whose own nuget.config doesn't name them.
+	await dotnet.configureSources({
+		sources: [awsCodeArtifacts, nugetOrg],
+	})
 	const story = await jira.collect(parameters.key)
 	await moveOn(story, 'In Progress')
 
