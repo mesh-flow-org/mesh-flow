@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
-import { mailboxEnvironmentVariable, type SandboxDescription } from '@mesh-flow/protocol'
+import { mailboxEnvironmentVariable, type SandboxDescription, type UiSettings } from '@mesh-flow/protocol'
 import { callSite } from '../run/call-site.mts'
 import { assertUniqueTriggers } from '../triggers/assert-unique-triggers.mts'
 import type { WorkflowBundle } from '../triggers/define-workflows.mts'
@@ -20,6 +20,11 @@ export interface MeshFlowOptions {
 	readonly modelProviders?: readonly (ModelProvider | ModelProviderFactory)[]
 	/** Everything that can start a run: triggers, and bundles of them from `defineWorkflows`. */
 	readonly workflows: readonly (Trigger | WorkflowBundle)[]
+	/**
+	 * Where the local UI listens: the port it tries first, and whether it fails instead of moving on
+	 * to the next free one when that's taken. Default: port 4800, then the next free one.
+	 */
+	readonly ui?: UiSettings
 }
 
 /** A mesh-flow app: its sandbox, its model providers, and everything that can start a run. */
@@ -27,6 +32,7 @@ export interface MeshFlowApp {
 	readonly sandbox: SandboxDescription
 	readonly modelProviders: readonly ModelProvider[]
 	readonly triggers: readonly Trigger[]
+	readonly ui: UiSettings
 }
 
 /**
@@ -55,6 +61,9 @@ export interface MeshFlowApp {
  * 		webhook(fixIssue, IssueLabeled.transform((event) => ({ issue: event.issue.number }))),
  * 		schedule(weeklyReport, 'weekly'),
  * 	],
+ * 	ui: {
+ * 		port: 4900,
+ * 	},
  * })
  * ```
  *
@@ -75,6 +84,7 @@ export function defineMeshFlow(options: MeshFlowOptions): MeshFlowApp {
 		sandbox: options.sandbox,
 		modelProviders: Object.freeze(modelProviders),
 		triggers: Object.freeze(triggers),
+		ui: Object.freeze({ ...options.ui }),
 	})
 	if (isEntryOfEngineRun(callSite(1)?.file)) {
 		// After the whole module has loaded, so everything the file defines is there.

@@ -25,6 +25,7 @@ function appVersion(version: string, triggers: TriggerDescription[] = [everySeco
 				tools: [],
 				providers: [],
 				models: [],
+				ui: {},
 			},
 			builtAt: '2026-11-09T09:00:00.000Z',
 		},

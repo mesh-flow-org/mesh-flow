@@ -65,6 +65,21 @@ export const SandboxDescription = z.object({
 })
 export type SandboxDescription = z.infer<typeof SandboxDescription>
 
+/** The highest TCP port there is. */
+const lastPort = 65_535
+
+/**
+ * Where the local UI (`mesh-flow ui`, `mesh-flow dev --ui`) listens for this app, as its config
+ * says. Unset, it tries port 4800 and moves on to the next free one.
+ */
+export const UiSettings = z.object({
+	/** The port on 127.0.0.1 it tries first. `0` takes any free one. */
+	port: z.int().min(0).max(lastPort).optional(),
+	/** Fail when `port` is taken, rather than move on to the next free one. */
+	strictPort: z.boolean().optional(),
+})
+export type UiSettings = z.infer<typeof UiSettings>
+
 /**
  * What an entry file declares: its sandbox, every workflow its modules define, what can start them,
  * the host tools its modules call through the gateway, which are all a run's gateway takes, and its
@@ -80,5 +95,7 @@ export const WorkflowsDescription = z.object({
 	providers: z.array(ModelProviderDescription),
 	/** The model ids of each of the app's agents, which a trigger checks against the providers before it starts a run. */
 	models: z.array(ModelConfiguration),
+	/** Where the local UI listens. Default: nothing set. */
+	ui: UiSettings.default({}),
 })
 export type WorkflowsDescription = z.infer<typeof WorkflowsDescription>

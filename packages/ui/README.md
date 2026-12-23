@@ -20,9 +20,9 @@ Install it where `mesh-flow` runs, the same as a connector, and serve it:
 
 ```bash
 pnpm add @mesh-flow/ui
-mesh-flow ui                # serves it on port 4800, or the next free one, and prints the address
-mesh-flow ui --port 5000    # tries 5000 first
-mesh-flow ui --strict-port  # fails when 4800 is taken
+mesh-flow ui                # serves it where the app's `ui` config says, else on 4800 or the next free port, and prints the address
+mesh-flow ui --port 5000    # tries 5000 first, whatever the config says
+mesh-flow ui --strict-port  # fails when the port is taken
 mesh-flow dev --ui      # in the app's repository: serves it next to the app's watch and an engine
 ```
 

@@ -26,6 +26,7 @@ const description: WorkflowsDescription = {
 	tools: [],
 	providers: [],
 	models: [],
+	ui: {},
 }
 
 const greetingPackage = { files: { 'index.js': `export const punctuation = '!'\n` } }

@@ -196,7 +196,7 @@ pnpm add @mesh-flow/ui
 mesh-flow ui
 ```
 
-`mesh-flow dev --ui` serves it too, next to the app's watch.
+`mesh-flow dev --ui` serves it too, next to the app's watch, once the first deploy is done. Both listen where the deployed app's config says (`ui` in `defineMeshFlow`, see [`@mesh-flow/core`](../core/README.md)), else on port 4800, moving on to the next free port when it's taken. `mesh-flow ui --port <port>` and `--strict-port` win over the config. The browser stays let in when the UI starts again on the same port.
 
 ### Embed the engine
 

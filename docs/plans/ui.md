@@ -28,8 +28,8 @@ A command next to `serve`, not part of it: credentials and connector settings wo
 files without a running engine, and a running one sees the change at once. (Since providers moved
 into the app's config, the providers page needs the running engine.)
 
-- Listens on `127.0.0.1`, on port 4800 or the next free one (`--port` to start elsewhere,
-  `--strict-port` to fail instead; issue #87), serves the built UI and an API
+- Listens on `127.0.0.1`, where the deployed app's `ui` config says, else on port 4800 or the next
+  free one (`--port` and `--strict-port` win over the config; issue #87), serves the built UI and an API
   under `/api`, and prints the URL, so you open it in the browser you choose.
 - **Access** is one middleware in front of `/api`:
   - the URL carries a token made at start (`/?token=...`); the first request swaps it for an

@@ -24,6 +24,7 @@ export function describeApp(app: MeshFlowApp, workflows: readonly AnyWorkflow[] 
 		triggers: app.triggers.map(describeTrigger),
 		tools: definedHostTools(),
 		models: definedModels(),
+		ui: app.ui,
 	}
 }
 

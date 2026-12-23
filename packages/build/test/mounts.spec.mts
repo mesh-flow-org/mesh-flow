@@ -27,6 +27,7 @@ const description: WorkflowsDescription = {
 	tools: [],
 	providers: [],
 	models: [],
+	ui: {},
 }
 
 describe('mounts', () => {

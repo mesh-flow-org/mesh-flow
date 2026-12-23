@@ -344,8 +344,14 @@ export default defineMeshFlow({
 		// Every Monday at midnight.
 		schedule(weeklyReport, 'weekly'),
 	],
+	// Where `mesh-flow ui` and `mesh-flow dev --ui` listen. Default: 4800, or the next free port.
+	ui: {
+		port: 4900,
+	},
 })
 ```
+
+`ui: { port?, strictPort? }` is where the local UI listens: the port it tries first, moving on to the next free one when that's taken, unless `strictPort` says to fail instead. `mesh-flow ui --port` and `--strict-port` win over it.
 
 `image({ name, cpus?, memoryMb?, registries? })` is the sandbox: an image with `node` in it, 2 CPUs and 2048 MB unless you say otherwise, and the package registries it restores from (see [Packages](#packages)). `mesh-flow build` bundles the entry file with its dependencies and writes down what it declares, so the sandbox has nothing to install and only runs `node` (see [`@mesh-flow/build`](../build/README.md)).
 

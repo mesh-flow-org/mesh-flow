@@ -98,6 +98,7 @@ export async function builtApp(workflows: Record<string, string>, options: TestA
 			tools: [...(options.tools ?? [])],
 			providers: [...(options.providers ?? [])],
 			models: (options.models ?? []).map((modelIds) => [...modelIds]),
+			ui: {},
 		},
 		builtAt: new Date().toISOString(),
 	}

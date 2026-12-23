@@ -5,7 +5,7 @@ import { text } from 'node:stream/consumers'
 import { buildApp } from '@mesh-flow/build'
 import { duration } from '@mesh-flow/duration'
 import { undeclaredModels, type CredentialStore, type MissingSetting } from '@mesh-flow/gateway'
-import { AppPlatform, TriggerKind, type WorkflowsDescription } from '@mesh-flow/protocol'
+import { AppPlatform, TriggerKind, type UiSettings, type WorkflowsDescription } from '@mesh-flow/protocol'
 import { BackendName } from '@mesh-flow/sandbox'
 import { Command, InvalidArgumentError, Option } from 'commander'
 import envPaths from 'env-paths'
@@ -28,7 +28,7 @@ import { addLoginCommand } from './login-command.mts'
 import { openBackend } from './open-backend.mts'
 import { addProviderCommands } from './provider-commands.mts'
 import { serveInForeground, type ForegroundEngine } from './serve-in-foreground.mts'
-import { addUiCommand, defaultUiPort } from './ui-command.mts'
+import { addUiCommand, uiListening } from './ui-command.mts'
 import { withPackedApp } from './with-packed-app.mts'
 import { watchApp } from './watch-app.mts'
 
@@ -92,6 +92,10 @@ export async function main(argv: readonly string[]): Promise<void> {
 	const keychain = () => program.opts<{ keychain: boolean }>().keychain
 	const gatewayHome = (abortSignal: AbortSignal) => openEngineGatewayHome(home(), abortSignal, { keychain: keychain() })
 	const client = () => controlClient(controlSocketPath(home()))
+	const configuredUi = async (abortSignal: AbortSignal): Promise<UiSettings> => {
+		if (!(await engineAnswers(controlSocketPath(home())))) return {}
+		return (await client().app(abortSignal))?.manifest.description.ui ?? {}
+	}
 
 	addEngineOptions(
 		program.command('serve').description('Runs the engine in the foreground. Ctrl+C pauses running sandboxes and stops it.'),
@@ -99,7 +103,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 		await serveInForeground({ start: (abortSignal) => startEngine(home(), keychain(), options, abortSignal), log })
 	})
 
-	addUiCommand(program, () => ({ home: home(), keychain: keychain() }), parsePort)
+	addUiCommand(program, { settings: () => ({ home: home(), keychain: keychain() }), configured: configuredUi, parsePort })
 
 	program
 		.command('build')
@@ -174,10 +178,6 @@ export async function main(argv: readonly string[]): Promise<void> {
 				log,
 			})
 		}
-		if (serveUi) {
-			servedUi = await serveUi({ home: home(), keychain: keychain(), port: defaultUiPort, abortSignal: stopping.signal })
-			log(`The UI is on ${servedUi.url}`)
-		}
 		const buildAndDeploy = async () => {
 			try {
 				const abortSignal = AbortSignal.any([stopping.signal, buildTimeout.toAbortSignal()])
@@ -190,6 +190,12 @@ export async function main(argv: readonly string[]): Promise<void> {
 			}
 		}
 		await buildAndDeploy()
+		// After the first deploy, so it listens where the app's config says.
+		if (serveUi && !stopping.signal.aborted) {
+			const listening = uiListening({}, await configuredUi(stopping.signal))
+			servedUi = await serveUi({ home: home(), keychain: keychain(), ...listening, abortSignal: stopping.signal })
+			log(`The UI is on ${servedUi.url}`)
+		}
 		log('Watching for changes. Ctrl+C stops.')
 		await watchApp({
 			directory,
