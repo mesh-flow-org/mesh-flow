@@ -1,5 +1,5 @@
 /**
- * The Node.js toolchain, as workflow code uses it: functions for code (`node.installDependencies`,
+ * The Node.js toolchain, as workflow code uses it: functions for code (`node.configureRegistries`, `node.installDependencies`,
  * `node.requireSdk`, `node.sdkInstalled`) and the npm registry (`npmRegistry`) for the sandbox's `registries`.
  * Everything runs in the sandbox, with the npm of the sandbox's image; the package ships no agents.
  *

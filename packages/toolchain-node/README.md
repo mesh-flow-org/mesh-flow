@@ -72,6 +72,38 @@ export default defineMeshFlow({
 - Only reads go through: the proxy refuses anything but a `GET`, so nothing can publish.
 - Yarn asks for `registry.yarnpkg.com` by default, and its lockfiles name it, so it isn't served by `npmRegistry`.
 
+### Registries outside the checkout
+
+A checkout whose `.npmrc` doesn't name the registry its packages come from, such as a private scope, installs them from the npm registry instead. `node.configureRegistries` sets the registries in the sandbox's user-level `.npmrc` (the one `npm_config_userconfig` names, or `~/.npmrc`), so nothing of it ends up in a commit, and npm, pnpm through it, and an agent's own commands all read it. Call it before `node.installDependencies`.
+
+```ts
+import { codeArtifact } from '@mesh-flow/aws'
+import { workflow } from '@mesh-flow/core'
+import { node, npmRegistry } from '@mesh-flow/toolchain-node'
+
+const privateRegistry = codeArtifact({
+	domain: 'example',
+	owner: '123456789012',
+	region: 'eu-west-1',
+	repository: 'packages',
+})
+
+export const fixIssue = workflow('fix-issue', async () => {
+	await node.requireSdk()
+	await node.configureRegistries({
+		default: npmRegistry,
+		scopes: {
+			'@example': privateRegistry,
+		},
+	})
+	// …
+})
+```
+
+- `default` is the registry for every package without a scope of its own, npm's own default when left out; `scopes` names one for each scope. Each needs an npm URL in its `urls`, as `npmRegistry` and a `codeArtifact` repository have, and has to be in the sandbox's `registries` too.
+- The config holds no credentials: the run's package proxy fetches the packages, and adds a connector's credential on the host.
+- It replaces the user-level `.npmrc` there was, and resolves to its path. A checkout's own `.npmrc` still wins where it names a registry too.
+
 Code fetches from it with `fetchPackage` from `@mesh-flow/core`:
 
 ```ts
