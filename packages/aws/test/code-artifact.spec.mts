@@ -218,3 +218,32 @@ describe('restoring from CodeArtifact', () => {
 		expect(none).toEqual([])
 	})
 })
+
+describe("the connector's session", () => {
+	test('is signed in after a sign-in, and needs one without it', async () => {
+		// Arrange
+		const signedIn = await setUp()
+		const signedOut = await setUp({ signedIn: false })
+
+		// Act
+		const held = await signedIn.host.session?.(signedIn.hostOptions, abortSignal)
+		const none = await signedOut.host.session?.(signedOut.hostOptions, abortSignal)
+
+		// Assert
+		expect(held).toEqual({ status: 'signed-in' })
+		expect(none).toEqual({ status: 'sign-in-needed' })
+	})
+
+	test('stops at once when aborted', async () => {
+		// Arrange
+		const { host, hostOptions } = await setUp()
+		const stop = new AbortController()
+		stop.abort(new Error('Stopped.'))
+
+		// Act
+		const checking = host.session?.(hostOptions, stop.signal)
+
+		// Assert
+		await expect(checking).rejects.toThrow('Stopped.')
+	})
+})

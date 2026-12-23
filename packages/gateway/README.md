@@ -221,17 +221,37 @@ export const connector = connectorHost('github', ({ directory }) => [commentTool
 })
 ```
 
-A connector whose service has sessions brings a `login` too, which `mesh-flow login <name>` runs, and the engine when a run waits for a sign-in. It gets the connector's own credentials to write to, and `show`, to tell the user where to approve the sign-in once the service hands out a code:
+A connector whose service has sessions brings a `signIn` too, which `mesh-flow login <name>` runs, and the engine when a run waits for a sign-in. It gets the connector's own credentials to write to, and `show`, to tell the user where to approve the sign-in once the service hands out a code:
 
 ```ts
 import { connectorHost } from '@mesh-flow/gateway'
 import { deviceSignIn } from './sign-in.mts'
 
 export const connector = connectorHost('cloud', () => [], {
-	login: async ({ credentials, show, abortSignal }) => {
+	signIn: async ({ credentials, show, abortSignal }) => {
 		const { url, code, expiresAt, approved } = await deviceSignIn(abortSignal)
 		show({ url, code, expiresAt })
 		await credentials.set('cloud/session', await approved, abortSignal)
+	},
+})
+```
+
+With a `session` next to it, the UI's connectors page shows whether the user is signed in, and until when if the connector knows. It reads the session as a tool would, and never starts a sign-in:
+
+```ts
+import { connectorHost } from '@mesh-flow/gateway'
+import { readSession } from './session.mts'
+import { signInToCloud } from './sign-in.mts'
+
+export const connector = connectorHost('cloud', () => [], {
+	signIn: signInToCloud,
+	session: async ({ credentials }, abortSignal) => {
+		const session = await readSession(credentials, abortSignal)
+		if (session === undefined) return { status: 'sign-in-needed' }
+		return {
+			status: 'signed-in',
+			expiresAt: session.endsAt,
+		}
 	},
 })
 ```
