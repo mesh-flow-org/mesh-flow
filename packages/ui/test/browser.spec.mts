@@ -207,6 +207,35 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(keyState).toBe('set')
 	})
 
+	test("shows each connector's session with the button for it, and follows the session as it changes", async () => {
+		// Arrange
+		const { page, url, engine } = await openUi({
+			connectors: [
+				{ name: 'cloud', package: '@team/cloud', signsIn: true, session: { status: 'signed-in' } },
+				{ name: 'tracker', package: 'tracker', signsIn: false },
+			],
+		})
+		const cloudRow = page.getByRole('row', { name: /cloud/ })
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		await cloudRow.getByRole('button', { name: 'Sign in again' }).waitFor()
+		const signedIn = await cloudRow.textContent()
+		const trackerButtons = await page
+			.getByRole('row', { name: /tracker/ })
+			.getByRole('button')
+			.count()
+		engine.setSession('cloud', { status: 'sign-in-needed' })
+		await cloudRow.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
+		const signedOut = await cloudRow.textContent()
+
+		// Assert
+		expect(signedIn).toContain('Signed in')
+		expect(trackerButtons).toBe(0)
+		expect(signedOut).toContain('Sign-in needed')
+	})
+
 	test('replaces and removes a credential from its row, without opening anything first', async () => {
 		// Arrange
 		const { page, url } = await openUi()

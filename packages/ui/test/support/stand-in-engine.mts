@@ -1,6 +1,14 @@
 import { createServer, type Server } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
-import { controlSocketPath, engineEventStream, openEngineGatewayHome, RunRecord, runEventStream } from '@mesh-flow/engine'
+import {
+	controlSocketPath,
+	engineEventStream,
+	openEngineGatewayHome,
+	RunRecord,
+	runEventStream,
+	type ShownConnector,
+	type ShownSession,
+} from '@mesh-flow/engine'
 import { Hono } from 'hono'
 import { onTestFinished } from 'vitest'
 import { z } from 'zod'
@@ -124,12 +132,30 @@ interface StandInRunSeed {
 export interface StandInEngine {
 	/** Changes run `id`'s status, as the engine would, and tells the UI. */
 	readonly setStatus: (id: string, status: string) => void
+	/** Changes the session of the connector `name`, as a sign-in or its end would, and tells the UI. */
+	readonly setSession: (name: string, session: ShownSession) => void
 }
 
 /** What the stand-in engine starts with besides its app. */
 export interface StandInOptions {
 	/** Runs it has already, such as a stopped one to archive. */
 	readonly runs?: readonly StandInRunSeed[]
+	/** The connectors it loaded. Default: none. */
+	readonly connectors?: readonly ShownConnector[]
+}
+
+/** Adds each listener to `added` until its abort signal aborts. */
+function listenUntilAborted<Value>(added: Set<(value: Value) => void>) {
+	return (listener: (value: Value) => void, abortSignal: AbortSignal) => {
+		added.add(listener)
+		abortSignal.addEventListener(
+			'abort',
+			() => {
+				added.delete(listener)
+			},
+			{ once: true },
+		)
+	}
 }
 
 /**
@@ -145,6 +171,8 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		}),
 	)
 	const listeners = new Set<(id: string) => void>()
+	const connectors = (options.connectors ?? []).map((connector) => ({ ...connector }))
+	const sessionListeners = new Set<(connector: string) => void>()
 	const changed = (run: StandInRun) => {
 		run.updatedAt = new Date().toISOString()
 		for (const listener of listeners) listener(run.id)
@@ -279,18 +307,12 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		return context.json(record(run))
 	})
 	api.get('/sign-ins', (context) => context.json([]))
-	api.get('/connectors', (context) => context.json([]))
-	const onRunChange = (listener: (id: string) => void, abortSignal: AbortSignal) => {
-		listeners.add(listener)
-		abortSignal.addEventListener(
-			'abort',
-			() => {
-				listeners.delete(listener)
-			},
-			{ once: true },
-		)
-	}
-	api.get('/events', engineEventStream({ onRunChange, onSignInChange: () => undefined }))
+	api.get('/connectors', (context) => context.json(connectors))
+	const onRunChange = listenUntilAborted(listeners)
+	api.get(
+		'/events',
+		engineEventStream({ onRunChange, onSignInChange: () => undefined, onSessionChange: listenUntilAborted(sessionListeners) }),
+	)
 	const followRun = runEventStream({
 		find: (id) => {
 			const run = runs.get(id)
@@ -319,6 +341,12 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 			const run = found(id)
 			run.status = status
 			changed(run)
+		},
+		setSession: (name, session) => {
+			const connector = connectors.find((candidate) => candidate.name === name)
+			if (connector === undefined) throw new Error(`The stand-in engine loaded no connector ${name}.`)
+			connector.session = session
+			for (const sessionListener of sessionListeners) sessionListener(name)
 		},
 	}
 }

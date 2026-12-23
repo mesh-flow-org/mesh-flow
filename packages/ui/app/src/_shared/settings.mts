@@ -39,8 +39,21 @@ export type ProviderModelList = z.infer<typeof ProviderModelList>
 export const ConnectorPackage = z.object({ package: z.string() })
 export type ConnectorPackage = z.infer<typeof ConnectorPackage>
 
-/** A connector the running engine loaded. */
-export const ShownConnector = z.object({ name: z.string(), package: z.string(), signsIn: z.boolean() })
+/** A connector's session: `ShownSession` in `@mesh-flow/engine`. */
+export const ShownSession = z.discriminatedUnion('status', [
+	z.object({ status: z.literal('signed-in'), expiresAt: z.iso.datetime().optional() }),
+	z.object({ status: z.literal('sign-in-needed') }),
+	z.object({ status: z.literal('failed'), reason: z.string() }),
+])
+export type ShownSession = z.infer<typeof ShownSession>
+
+/** A connector the running engine loaded, and its session where the connector can tell. */
+export const ShownConnector = z.object({
+	name: z.string(),
+	package: z.string(),
+	signsIn: z.boolean(),
+	session: ShownSession.optional(),
+})
 export type ShownConnector = z.infer<typeof ShownConnector>
 
 /** A sign-in under way: where to sign in once there is a code, or why the last try failed. */

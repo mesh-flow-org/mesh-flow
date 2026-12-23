@@ -118,7 +118,7 @@ export const RunsList = component({
 
 		const refresh = refresher(show, signal)
 		onChange((change) => {
-			if (change.kind !== 'sign-in') refresh()
+			if (change.kind === 'run' || change.kind === 'all') refresh()
 		}, signal)
 		refresh()
 	},

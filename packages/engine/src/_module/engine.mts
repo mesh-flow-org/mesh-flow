@@ -8,7 +8,7 @@
 export { openDeployment, type Deployment, type DeploymentVersion } from '../app/deployment.mts'
 export { controlClient, ControlError, DeployedApp, DeployOutcome, type ControlClient, type RunAction } from '../control/control-client.mts'
 export { AnswerBody, controlApi, engineErrorStatus, StartRunBody, type ControlApiOptions } from '../control/control-api.mts'
-export { ShownConnector } from '../control/shown-connector.mts'
+export { ShownConnector, ShownSession } from '../control/shown-connector.mts'
 export {
 	connectorSettingsFileName,
 	ConnectorSetting,

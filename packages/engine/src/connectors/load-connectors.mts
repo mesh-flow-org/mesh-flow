@@ -17,6 +17,7 @@ import {
 	connectorCredentials,
 	signInOf,
 	type ConnectorHost,
+	type ConnectorSession,
 	type ConnectorSignIn,
 	type ConnectorSignInContext,
 	type CredentialStore,
@@ -29,6 +30,7 @@ import { ConnectorName } from '@mesh-flow/protocol'
 import { resolve } from 'import-meta-resolve'
 import { z } from 'zod'
 import { messageOf } from '../errors.mts'
+import { fanOut } from '../fan-out.mts'
 import { checkedMissingSettings } from './checked-missing-settings.mts'
 import type { ConnectorSetting } from './connector-settings.mts'
 
@@ -41,6 +43,7 @@ const HostModule = z.object({
 		name: ConnectorName,
 		tools: z.custom<ConnectorHost['tools']>((value) => typeof value === 'function'),
 		signIn: z.custom<ConnectorSignIn>((value) => typeof value === 'function').optional(),
+		session: z.custom<NonNullable<ConnectorHost['session']>>((value) => typeof value === 'function').optional(),
 		registries: z.custom<NonNullable<ConnectorHost['registries']>>((value) => typeof value === 'function').optional(),
 		missingSettings: z.custom<NonNullable<ConnectorHost['missingSettings']>>((value) => typeof value === 'function').optional(),
 	}),
@@ -56,6 +59,14 @@ export interface LoadedConnector {
 	readonly tools: readonly HostTool[]
 	/** Signs the user in, for `mesh-flow login <name>` and runs that wait for it, when the connector's service has sessions. */
 	readonly signIn?: (context: SignInContext) => Promise<void>
+	/** Whether the user is signed in to the connector's service now, when the connector can tell. */
+	readonly session?: (abortSignal: AbortSignal) => Promise<ConnectorSession>
+	/**
+	 * Calls `listener` each time the connector's session may have changed, until `abortSignal`
+	 * aborts: a sign-in finished, or one of its tools or registries found the session over and asked
+	 * for a sign-in. Only for a connector with a sign-in.
+	 */
+	readonly onSessionChange?: (listener: () => void, abortSignal: AbortSignal) => void
 	/** How the gateway reaches the connector's package registries, when it has any. */
 	readonly registries?: ResolveRegistryTarget
 	/** The settings the connector still needs, each a line that says how to set it, and what sets it. */
@@ -94,13 +105,20 @@ export async function loadConnectors(options: LoadConnectorsOptions): Promise<Lo
 			}),
 		}
 		const signInCount = { finished: 0 }
-		const tools = host.tools(hostOptions).map((tool) => withOwnSignIns(host.name, tool, signInCount))
+		const sessionChanges = fanOut<undefined>()
+		const ownSignIns: OwnSignIns = {
+			count: signInCount,
+			needed: () => {
+				sessionChanges.announce(undefined)
+			},
+		}
+		const tools = host.tools(hostOptions).map((tool) => withOwnSignIns(host.name, tool, ownSignIns))
 		for (const tool of tools) {
 			const owner = owners.get(tool.name)
 			if (owner !== undefined && owner !== name) throw new Error(`Connectors ${owner} and ${name} both bring a host tool ${tool.name}.`)
 			owners.set(tool.name, name)
 		}
-		const { signIn, registries, missingSettings } = host
+		const { signIn, session, registries, missingSettings } = host
 		loaded.push({
 			package: name,
 			name: host.name,
@@ -111,9 +129,12 @@ export async function loadConnectors(options: LoadConnectorsOptions): Promise<Lo
 						signIn: async (context: SignInContext) => {
 							await signIn({ ...context, credentials })
 							signInCount.finished++
+							sessionChanges.announce(undefined)
 						},
+						onSessionChange: sessionChanges.onChange,
+						...(session === undefined ? {} : { session: (abortSignal: AbortSignal) => session(hostOptions, abortSignal) }),
 					}),
-			...(registries === undefined ? {} : { registries: withOwnRegistrySignIns(host.name, registries(hostOptions), signInCount) }),
+			...(registries === undefined ? {} : { registries: withOwnRegistrySignIns(host.name, registries(hostOptions), ownSignIns) }),
 			...(missingSettings === undefined
 				? {}
 				: {
@@ -125,23 +146,25 @@ export async function loadConnectors(options: LoadConnectorsOptions): Promise<Lo
 	return loaded
 }
 
-/** How many sign-ins to a connector have finished since the engine loaded it. */
-interface SignInCount {
-	readonly finished: number
+/** A connector's sign-ins, as its tools and registries see them. */
+interface OwnSignIns {
+	/** How many sign-ins to the connector have finished since the engine loaded it. */
+	readonly count: { readonly finished: number }
+	/** Says that the connector's work asked for a sign-in to its own service: its session is over. */
+	readonly needed: () => void
 }
 
 /** `tool`, as the engine runs it for `connector`: see {@link withOwnSignInRules}. */
-function withOwnSignIns(connector: string, tool: HostTool, signInCount: SignInCount): HostTool {
+function withOwnSignIns(connector: string, tool: HostTool, signIns: OwnSignIns): HostTool {
 	return Object.freeze<HostTool>({
 		name: tool.name,
-		run: (input, context) => withOwnSignInRules(connector, tool.name, signInCount, () => tool.run(input, context)),
+		run: (input, context) => withOwnSignInRules(connector, tool.name, signIns, () => tool.run(input, context)),
 	})
 }
 
 /** A connector's registries, under the same rules as its tools: see {@link withOwnSignInRules}. */
-function withOwnRegistrySignIns(connector: string, resolveTarget: ResolveRegistryTarget, signInCount: SignInCount): ResolveRegistryTarget {
-	return (request, abortSignal) =>
-		withOwnSignInRules(connector, request.registry.name, signInCount, () => resolveTarget(request, abortSignal))
+function withOwnRegistrySignIns(connector: string, resolveTarget: ResolveRegistryTarget, signIns: OwnSignIns): ResolveRegistryTarget {
+	return (request, abortSignal) => withOwnSignInRules(connector, request.registry.name, signIns, () => resolveTarget(request, abortSignal))
 }
 
 /**
@@ -151,19 +174,35 @@ function withOwnRegistrySignIns(connector: string, resolveTarget: ResolveRegistr
  *   a plain failure, so a connector can't make runs wait for a sign-in that isn't its own;
  * - when a sign-in to its connector finished while it ran, the work may have read the store just
  *   before the session was written: it runs once more before it asks for another sign-in. Work
- *   that asks for one has changed nothing yet, so running it again is safe.
+ *   that asks for one has changed nothing yet, so running it again is safe;
+ * - a sign-in it asks for in the end says the session is over, for views that show it.
  */
 async function withOwnSignInRules<Result>(
 	connector: string,
 	what: string,
-	signInCount: SignInCount,
+	signIns: OwnSignIns,
 	work: () => Promise<Result>,
 ): Promise<Result> {
-	const finishedBefore = signInCount.finished
+	try {
+		return await retriedAfterSignIn(connector, what, signIns, work)
+	} catch (error) {
+		if (signInOf(error) === connector) signIns.needed()
+		throw error
+	}
+}
+
+/** Runs `work`, and once more when it asked for a sign-in and one finished meanwhile. */
+async function retriedAfterSignIn<Result>(
+	connector: string,
+	what: string,
+	signIns: OwnSignIns,
+	work: () => Promise<Result>,
+): Promise<Result> {
+	const finishedBefore = signIns.count.finished
 	try {
 		return await ownSignInsOnly(connector, what, work)
 	} catch (error) {
-		if (signInOf(error) === undefined || signInCount.finished === finishedBefore) throw error
+		if (signInOf(error) === undefined || signIns.count.finished === finishedBefore) throw error
 		return ownSignInsOnly(connector, what, work)
 	}
 }
@@ -193,11 +232,12 @@ async function importHost(name: string, from: string): Promise<ConnectorHost> {
 	}
 	const parsed = HostModule.safeParse(await import(url))
 	if (!parsed.success) throw new Error(`${specifier} doesn't export a connector host: export \`connector\` made with connectorHost.`)
-	const { name: connectorName, tools, signIn, registries, missingSettings } = parsed.data.connector
+	const { name: connectorName, tools, signIn, session, registries, missingSettings } = parsed.data.connector
 	return {
 		name: connectorName,
 		tools,
 		...(signIn === undefined ? {} : { signIn }),
+		...(session === undefined ? {} : { session }),
 		...(registries === undefined ? {} : { registries }),
 		...(missingSettings === undefined ? {} : { missingSettings }),
 	}

@@ -120,13 +120,17 @@ function followedRun() {
 }
 
 describe('engineEventStream', () => {
-	test('says it is ready, then which run or sign-in changed, with a heartbeat between', async () => {
+	test("says it is ready, then which run, sign-in or connector's session changed, with a heartbeat between", async () => {
 		// Arrange
 		const runs = listeners<RunId>()
 		const signIns = listeners<string>()
+		const sessions = listeners<string>()
 		const app = new Hono().get(
 			'/events',
-			engineEventStream({ onRunChange: runs.onChange, onSignInChange: signIns.onChange }, duration.of('50ms')),
+			engineEventStream(
+				{ onRunChange: runs.onChange, onSignInChange: signIns.onChange, onSessionChange: sessions.onChange },
+				duration.of('50ms'),
+			),
 		)
 		const response = await app.request('/events')
 		const reader = readerOf(response)
@@ -135,22 +139,29 @@ describe('engineEventStream', () => {
 		const [ready] = await readEvents(reader, 1)
 		runs.call(runId)
 		signIns.call('cloud')
+		sessions.call('cloud')
 		const later = await readAllUntil(reader, (text) => text.includes('event: heartbeat'))
 		await reader.cancel()
 
 		// Assert
 		expect(response.headers.get('content-type')).toBe('text/event-stream')
 		expect(ready).toBe('event: ready\ndata: {}')
-		expect(later).toContain(`event: run\ndata: {"id":"${runId}"}\n\nevent: sign-in\ndata: {"connector":"cloud"}`)
+		expect(later).toContain(
+			`event: run\ndata: {"id":"${runId}"}\n\nevent: sign-in\ndata: {"connector":"cloud"}\n\nevent: session\ndata: {"connector":"cloud"}`,
+		)
 	})
 
 	test('stops listening when the reader goes away', async () => {
 		// Arrange
 		const runs = listeners<RunId>()
 		const signIns = listeners<string>()
+		const sessions = listeners<string>()
 		const app = new Hono().get(
 			'/events',
-			engineEventStream({ onRunChange: runs.onChange, onSignInChange: signIns.onChange }, duration.of('1h')),
+			engineEventStream(
+				{ onRunChange: runs.onChange, onSignInChange: signIns.onChange, onSessionChange: sessions.onChange },
+				duration.of('1h'),
+			),
 		)
 		const reader = readerOf(await app.request('/events'))
 		await readEvents(reader, 1)
@@ -162,6 +173,7 @@ describe('engineEventStream', () => {
 		await vi.waitFor(() => {
 			expect(runs.listening()).toBe(false)
 			expect(signIns.listening()).toBe(false)
+			expect(sessions.listening()).toBe(false)
 		})
 	})
 })
@@ -274,7 +286,10 @@ describe('eventStream', () => {
 		const signIns = listeners<string>()
 		const app = new Hono().get(
 			'/events',
-			engineEventStream({ onRunChange: runs.onChange, onSignInChange: signIns.onChange }, duration.of('1h')),
+			engineEventStream(
+				{ onRunChange: runs.onChange, onSignInChange: signIns.onChange, onSessionChange: signIns.onChange },
+				duration.of('1h'),
+			),
 		)
 		await app.request('/events')
 
