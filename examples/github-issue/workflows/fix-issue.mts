@@ -16,9 +16,6 @@ import fixing from '../prompts/fixing.md'
 /** The one repository this app works on: the form only asks for the issue number, and other repositories' webhooks are skipped. */
 const appRepository = 'Marvin-Brouwer/five-dice'
 
-/** five-dice keeps its Node.js project in `app/`, not at the root of the repository. */
-const appProject = { project: 'app' }
-
 /** How long the developer may work on the fix itself. */
 const fixTime = duration.of('30m')
 
@@ -38,11 +35,12 @@ export const fixIssue = workflow('fix-issue', { issue: github.issueIn(appReposit
 	}
 	await github.comment(issue, 'Picking this up. A pull request follows.', { key: 'status' })
 
-	const dependencies = await node.installDependencies(repository, appProject)
+	// five-dice keeps its Node.js project in `app/`, not at the root of the repository.
+	const dependencies = await node.installDependencies(repository, { project: 'app' })
 
 	await developer.loop`
 		Fix ${issue} in ${repository}. Run its tests with ${node.runScript} as you go.
-		Push your changes with ${github.push(repository)}, then hand in with ${verify(node.scriptPasses(repository, 'test', appProject))}.
+		Push your changes with ${github.push(repository)}, then hand in with ${verify(node.scriptPasses(repository, 'test', { project: 'app' }))}.
 		${fixing.content}
 		${dependencies}
 		${limit({ time: fixTime })}
@@ -65,12 +63,12 @@ export const fixIssue = workflow('fix-issue', { issue: github.issueIn(appReposit
 			const changes = await github.triage(developer, repository, { pullRequest, comments })
 			if (changes.length === 0) return
 			// A merge of main since the last round may have changed the lockfile.
-			const reinstalled = await node.installDependencies(repository, appProject)
+			const reinstalled = await node.installDependencies(repository, { project: 'app' })
 			await developer.loop`
 				Make these changes in ${repository}, as you planned them: ${changes}.
 				Run its tests with ${node.runScript} as you go.
 				Push with ${github.push(repository)}, then reply to every item with what you did, using ${github.reply(pullRequest)}.
-				When every item is done, hand in with ${verify(node.scriptPasses(repository, 'test', appProject))}.
+				When every item is done, hand in with ${verify(node.scriptPasses(repository, 'test', { project: 'app' }))}.
 				${reinstalled}
 				${limit({ time: reviewChangesTime })}
 			`
@@ -80,7 +78,7 @@ export const fixIssue = workflow('fix-issue', { issue: github.issueIn(appReposit
 			await github.updatePullRequest(pullRequest, await github.describe(writer, repository, { issue, pullRequest }))
 		},
 		async checksFailed(failed) {
-			const reinstalled = await node.installDependencies(repository, appProject)
+			const reinstalled = await node.installDependencies(repository, { project: 'app' })
 			await developer.loop`
 				The checks on ${pullRequest} failed: ${failed.failures}.
 				Fix the cause in ${repository}, push with ${github.push(repository)}, then ${succeed()}.
