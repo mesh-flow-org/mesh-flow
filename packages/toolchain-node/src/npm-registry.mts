@@ -26,4 +26,5 @@ export const npmRegistry: PublicRegistry = Object.freeze({
 	host: 'registry.npmjs.org',
 	paths: Object.freeze(['/']),
 	excludedPaths: Object.freeze(['/-/']),
+	urls: Object.freeze({ npm: 'https://registry.npmjs.org/' }),
 })

@@ -377,6 +377,8 @@ The sandbox has no network. Package managers in it still restore from the regist
 - A public one, which the package of its ecosystem defines, such as `nugetOrg` from [`@mesh-flow/toolchain-dotnet`](../toolchain-dotnet/README.md) and `npmRegistry` from [`@mesh-flow/toolchain-node`](../toolchain-node/README.md).
 - A connector's own, such as `codeArtifact(...)` from [`@mesh-flow/aws`](../aws/README.md).
 
+A registry may carry `urls`, where a package manager's config points at it, by package format: `nuget` for its v3 service index, `npm` for its registry URL. Each is an `https` URL on the registry's host. A toolchain reads its own format's to set the registry in the sandbox's user-level config, for a repository whose own config doesn't name it, such as `dotnet.configureSources` and `node.configureRegistries`.
+
 How a fetch goes:
 
 - Every run that lists registries serves a proxy on loopback, and every process the workflow and its agents start has `HTTPS_PROXY` pointing at it, so `npm ci` and `dotnet restore` go through it.

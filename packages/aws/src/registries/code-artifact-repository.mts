@@ -33,3 +33,15 @@ export function codeArtifactPath(format: CodeArtifactFormat, repository: string)
 export function codeArtifactPaths({ repository }: Pick<CodeArtifactRepository, 'repository'>): string[] {
 	return codeArtifactFormats.map((format) => codeArtifactPath(format, repository))
 }
+
+/**
+ * Where package managers point at the repository, by format, as `aws codeartifact login` sets them:
+ * the NuGet v3 service index and the npm registry URL.
+ */
+export function codeArtifactUrls(repository: CodeArtifactRepository): Record<CodeArtifactFormat, string> {
+	const origin = `https://${codeArtifactHost(repository)}`
+	return {
+		nuget: `${origin}${codeArtifactPath('nuget', repository.repository)}v3/index.json`,
+		npm: `${origin}${codeArtifactPath('npm', repository.repository)}`,
+	}
+}
