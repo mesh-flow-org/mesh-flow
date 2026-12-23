@@ -1,7 +1,7 @@
 {
 	"name": "@mesh-flow/toolchain-node",
 	"version": "1.0.0-alpha.0",
-	"description": "The Node.js toolchain for mesh-flow workflows: dependency installs and an npm check for code, and the npm registry for the sandbox's package restores",
+	"description": "The Node.js toolchain for mesh-flow workflows: package scripts for agents and verify, dependency installs and an npm check for code, and the npm registry for the sandbox's package restores",
 	"keywords": [
 		"agents",
 		"mesh-flow",

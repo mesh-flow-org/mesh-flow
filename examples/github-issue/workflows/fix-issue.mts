@@ -4,9 +4,10 @@
  * The pull request's text is written in a loop of its own, and written again when a round of review
  * or a check fix changed the code. Each round of review is sorted first: questions are answered
  * right away, and what asks for a change gets a plan as its reply before the work is done.
+ * The dependencies install before each loop, and the tests run again when the developer hands in.
  * Plain async TypeScript: every `await` is real, and the agent is a call inside it.
  */
-import { duration, limit, succeed, workflow } from '@mesh-flow/core'
+import { duration, limit, succeed, verify, workflow } from '@mesh-flow/core'
 import { github } from '@mesh-flow/github'
 import { node } from '@mesh-flow/toolchain-node'
 import { developer, writer } from '../agents.mts'
@@ -14,6 +15,9 @@ import fixing from '../prompts/fixing.md'
 
 /** The one repository this app works on: the form only asks for the issue number, and other repositories' webhooks are skipped. */
 const appRepository = 'Marvin-Brouwer/five-dice'
+
+/** five-dice keeps its Node.js project in `app/`, not at the root of the repository. */
+const appProject = { project: 'app' }
 
 /** How long the developer may work on the fix itself. */
 const fixTime = duration.of('30m')
@@ -34,14 +38,17 @@ export const fixIssue = workflow('fix-issue', { issue: github.issueIn(appReposit
 	}
 	await github.comment(issue, 'Picking this up. A pull request follows.', { key: 'status' })
 
-	const dependencies = await node.installDependencies(repository)
+	const dependencies = await node.installDependencies(repository, appProject)
 
 	await developer.loop`
-		Fix ${issue} in ${repository}. Push your changes with ${github.push(repository)}, then ${succeed()}.
+		Fix ${issue} in ${repository}. Run its tests with ${node.runScript} as you go.
+		Push your changes with ${github.push(repository)}, then hand in with ${verify(node.scriptPasses(repository, 'test', appProject))}.
 		${fixing.content}
 		${dependencies}
 		${limit({ time: fixTime })}
 	`
+	// What the agent fixed after its last push, to make the tests pass, goes up too.
+	await github.push(repository)({ message: `Fix #${String(issue.number)}` })
 
 	const pullRequest = await github.openPullRequest(repository, await github.describe(writer, repository, { issue }))
 	// A pull request closed meanwhile is given back as it is, not opened again.
@@ -57,10 +64,14 @@ export const fixIssue = workflow('fix-issue', { issue: github.issueIn(appReposit
 			// Questions are answered here; what asks for a change gets a plan as its reply, and comes back.
 			const changes = await github.triage(developer, repository, { pullRequest, comments })
 			if (changes.length === 0) return
+			// A merge of main since the last round may have changed the lockfile.
+			const reinstalled = await node.installDependencies(repository, appProject)
 			await developer.loop`
 				Make these changes in ${repository}, as you planned them: ${changes}.
+				Run its tests with ${node.runScript} as you go.
 				Push with ${github.push(repository)}, then reply to every item with what you did, using ${github.reply(pullRequest)}.
-				When every item is done, ${succeed()}.
+				When every item is done, hand in with ${verify(node.scriptPasses(repository, 'test', appProject))}.
+				${reinstalled}
 				${limit({ time: reviewChangesTime })}
 			`
 			// What the agent changed after its last push goes up too, so the text describes what reviewers see.
@@ -69,9 +80,12 @@ export const fixIssue = workflow('fix-issue', { issue: github.issueIn(appReposit
 			await github.updatePullRequest(pullRequest, await github.describe(writer, repository, { issue, pullRequest }))
 		},
 		async checksFailed(failed) {
+			const reinstalled = await node.installDependencies(repository, appProject)
 			await developer.loop`
 				The checks on ${pullRequest} failed: ${failed.failures}.
 				Fix the cause in ${repository}, push with ${github.push(repository)}, then ${succeed()}.
+				Run its scripts, such as its tests or lint, with ${node.runScript}.
+				${reinstalled}
 				${limit({ time: checkFixTime })}
 			`
 			await github.push(repository)({ message: `Check fix for #${String(issue.number)}` })

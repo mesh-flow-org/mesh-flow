@@ -1,6 +1,6 @@
 # `@mesh-flow/toolchain-node`
 
-The Node.js toolchain for mesh-flow: dependency installs and an npm check for workflow code, and the npm registry for the sandbox's `registries`, so `npm ci`, `pnpm install` and `bun install` restore in a sandbox that has no network of its own. The package ships no agents.
+The Node.js toolchain for mesh-flow: package scripts, such as the tests, for agents and for `verify`, dependency installs and an npm check for workflow code, and the npm registry for the sandbox's `registries`, so `npm ci`, `pnpm install` and `bun install` restore in a sandbox that has no network of its own. The package ships no agents.
 
 ## Install
 
@@ -45,6 +45,40 @@ export const fixIssue = workflow('fix-issue', IssueParameters, async ({ paramete
 - It resolves to `{ state, detail }`, which renders as `detail` in a prompt: `installed`, `nothing to install` without a `package.json`, `not handled` or `failed`. A failed install isn't the run's end, since a broken lockfile may be what the issue is about: `detail` names the file npm's output is in, rather than holding it, so the prompt stays the same on a rerun and the loop resumes.
 - `{ timeout }` stops an install whose lifecycle script hangs, as a failed one: an hour by default, `'indefinite'` for none. A stop, or the timeout, also stops what the install's scripts started.
 - The checkout is expected to ignore `node_modules`, since a push commits every change.
+- `{ project }` installs a `package.json` that isn't at the checkout's root, such as `{ project: 'app' }` for one in `app/`. Without it, a checkout with none at its root has `nothing to install`.
+
+### Running the tests
+
+`node.runScript` is a tool for the agent: it runs a script of a `package.json`, such as `test`, `lint` or `typecheck`, with the project's package manager, so the agent doesn't have to find pnpm itself. `node.scriptPasses` is a check for `verify`, which runs the script again when the agent hands in:
+
+```ts
+import { verify, workflow, type Agent } from '@mesh-flow/core'
+import { github, IssueParameters } from '@mesh-flow/github'
+import { node } from '@mesh-flow/toolchain-node'
+
+declare const developer: Agent
+
+export const fixIssue = workflow('fix-issue', IssueParameters, async ({ parameters }) => {
+	const issue = await github.collect(parameters.issue)
+	const repository = await github.checkout({ repository: issue.repository, branch: `fix/${String(issue.number)}` })
+	const dependencies = await node.installDependencies(repository)
+
+	await developer.loop`
+		Fix ${issue} in ${repository}. Run its tests with ${node.runScript} as you go.
+		${dependencies}
+		Hand in with ${verify(
+			node.scriptPasses(repository, 'lint'),
+			node.scriptPasses(repository, 'test'),
+		)}.
+	`
+})
+```
+
+- Both run pnpm for a pnpm lockfile, at the version `packageManager` names, through `npm exec`, and `npm run` otherwise. pnpm is on the script's `PATH` too, for a script that calls it.
+- They run with `CI=true`, so a test runner such as vitest or jest runs once rather than watching.
+- A script the project doesn't have fails, and says which scripts it does have: a check for a missing script doesn't pass.
+- The result, and a check's finding, hold the last 100 lines of the output, where test runners and linters sum up.
+- `node.scriptPasses(repository, 'test', { project: 'app' })` runs the script of a `package.json` in `app/`. The agent passes the tool the absolute path of the directory the `package.json` is in.
 
 ### Restoring from the npm registry
 
