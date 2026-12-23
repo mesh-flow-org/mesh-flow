@@ -7,6 +7,7 @@ const Answer = z.object({
 	stdout: z.string().optional(),
 	exitCode: z.number().optional(),
 	hang: z.boolean().optional(),
+	printVariable: z.string().optional(),
 })
 const Answers = z.record(z.string(), Answer)
 
@@ -24,5 +25,6 @@ const keepAliveInterval = 1000
 if (answer.hang === true) setInterval(() => undefined, keepAliveInterval)
 else {
 	process.stdout.write(answer.stdout ?? '')
+	if (answer.printVariable !== undefined) process.stdout.write(process.env[answer.printVariable] ?? '')
 	process.exitCode = answer.exitCode ?? 0
 }

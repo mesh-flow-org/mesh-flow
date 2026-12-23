@@ -1,4 +1,3 @@
-import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { duration, tool, type Duration, type ToolContext } from '@mesh-flow/core'
 import { z } from 'zod'
@@ -6,10 +5,13 @@ import { Directory } from './directory.mts'
 import { writeInstallLog } from './install-log.mts'
 import { resultOf, type InstallOutcome, type InstallResult } from './install-result.mts'
 import type { NodeCheckout } from './node-checkout.mts'
+import { exists, packageJsonOf } from './package-json.mts'
+import { pnpm, usesPnpm, type Command } from './package-manager.mts'
+import { projectOf, type NodeProjectOptions } from './project.mts'
 import { runCommand } from './run-command.mts'
 
 /** How `installDependencies` runs. */
-export interface InstallOptions {
+export interface InstallOptions extends NodeProjectOptions {
 	/**
 	 * Gives up after this long and reports the install as failed, for a lifecycle script that hangs,
 	 * such as one waiting for input. An hour when left out; `'indefinite'` sets no limit.
@@ -29,49 +31,19 @@ const DurationParts = z.object({
 	milliseconds: z.number(),
 })
 
-/** A command that installs. */
-type Installer = readonly [string, ...string[]]
-
 /** Lockfiles of package managers this doesn't run: installing with npm instead would ignore them. */
 const notHandled = ['yarn.lock', 'bun.lock', 'bun.lockb'] as const
 
 /** Without a lockfile: install, but don't write one into the checkout. */
-const withoutLockfile: Installer = ['npm', 'install', '--no-package-lock', '--no-audit', '--no-fund']
+const withoutLockfile: Command = ['npm', 'install', '--no-package-lock', '--no-audit', '--no-fund']
 
 /** `npm ci` for an npm lockfile. */
-const npmClean: Installer = ['npm', 'ci', '--no-audit', '--no-fund']
+const npmClean: Command = ['npm', 'ci', '--no-audit', '--no-fund']
 
-/** A `packageManager` field that names pnpm, such as `pnpm@10.28.0+sha512.…`: the version, without the hash. */
-const pnpmVersion = /^pnpm@([^+]+)/
-
-/** The part of `package.json` that says which pnpm a checkout wants. */
-const PackageManager = z.object({ packageManager: z.string().optional() })
-
-/**
- * pnpm for a pnpm lockfile, at the version `packageManager` names, or the latest. It comes from the
- * npm registry through `npm exec`: Node.js ships no corepack from v25 on.
- */
-async function pnpmInstaller(directory: string): Promise<Installer> {
-	const version = pnpmVersion.exec((await packageManagerOf(directory)) ?? '')?.[1]
-	const pnpm = version === undefined ? 'pnpm' : `pnpm@${version}`
-	return ['npm', 'exec', '--yes', `--package=${pnpm}`, '--', 'pnpm', 'install', '--frozen-lockfile']
-}
-
-/** The checkout's `packageManager`, if its `package.json` names one. */
-async function packageManagerOf(directory: string): Promise<string | undefined> {
-	const text = await readFile(path.join(directory, 'package.json'), 'utf8')
-	try {
-		return PackageManager.safeParse(JSON.parse(text)).data?.packageManager
-	} catch {
-		// A package.json that doesn't parse fails the install itself, which reports it.
-		return undefined
-	}
-}
-
-/** The installer the checkout's lockfile asks for, looked for in this order. */
-async function installerFor(directory: string): Promise<Installer> {
-	if (await exists(directory, 'package-lock.json')) return npmClean
-	if (await exists(directory, 'pnpm-lock.yaml')) return pnpmInstaller(directory)
+/** The installer the project's lockfile asks for, looked for in this order. */
+async function installerFor(directory: string): Promise<Command> {
+	if (await exists(path.join(directory, 'package-lock.json'))) return npmClean
+	if (await usesPnpm(directory)) return pnpm((await packageJsonOf(directory)) ?? {}, 'install', '--frozen-lockfile')
 	return withoutLockfile
 }
 
@@ -83,7 +55,7 @@ const installTool = tool('nodeInstallDependencies', {
 		timeout: z.union([z.literal('indefinite'), DurationParts]),
 	}),
 	action: async ({ directory, timeout }, { abortSignal }): Promise<InstallOutcome> => {
-		if (!(await exists(directory, 'package.json')))
+		if (!(await exists(path.join(directory, 'package.json'))))
 			return { state: 'nothing to install', detail: `${directory} has no package.json, so it has no npm dependencies.` }
 		const unhandled = await firstPresent(directory, notHandled)
 		if (unhandled !== undefined)
@@ -125,7 +97,8 @@ const installTool = tool('nodeInstallDependencies', {
  * sandbox lists, such as `npmRegistry`.
  *
  * @param checkout - The checkout to install: anything with a `directory`, such as a connector's checkout.
- * @param options - `timeout`: how long the install may take, an hour by default.
+ * @param options - `timeout`: how long the install may take, an hour by default. `project`: the
+ * directory of the `package.json`, relative to the checkout, when it isn't at its root.
  * @param context - Leave it out in workflow code, where the run's signal stops the call. Pass the
  * context a tool's action got when you call this from a tool of your own.
  * @returns How it went, which renders as a sentence that says so in a prompt.
@@ -146,18 +119,11 @@ export async function installDependencies(
 	context?: ToolContext,
 ): Promise<InstallResult> {
 	const timeout = options.timeout ?? defaultTimeout
-	return resultOf(await installTool({ directory: checkout.directory, timeout }, context))
+	return resultOf(await installTool({ directory: projectOf(checkout, options), timeout }, context))
 }
 
 /** The first of `files` that is in `directory`. */
 async function firstPresent<File extends string>(directory: string, files: readonly File[]): Promise<File | undefined> {
-	for (const file of files) if (await exists(directory, file)) return file
+	for (const file of files) if (await exists(path.join(directory, file))) return file
 	return undefined
-}
-
-function exists(directory: string, file: string): Promise<boolean> {
-	return stat(path.join(directory, file)).then(
-		() => true,
-		() => false,
-	)
 }

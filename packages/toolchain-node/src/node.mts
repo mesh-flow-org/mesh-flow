@@ -3,3 +3,7 @@ export { installDependencies, type InstallOptions } from './install-dependencies
 export type { InstallResult, InstallState } from './install-result.mts'
 export type { NodeCheckout } from './node-checkout.mts'
 export { requireSdk, sdkInstalled } from './sdk-installed.mts'
+export { runScript } from './script.mts'
+export { scriptPasses } from './script-passes.mts'
+export type { ScriptResult } from './run-script.mts'
+export type { NodeProjectOptions } from './project.mts'
