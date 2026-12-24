@@ -1,16 +1,38 @@
+import { duration, sleep } from '@mesh-flow/duration'
 import { component, optional } from '@rooted/components'
 import { z } from 'zod'
 import { Table } from '../_layout/table.mts'
 import { read, send, type Answer } from '../_shared/api.mts'
 import { errorText } from '../_shared/error-text.mts'
-import { ConnectorPackage, ShownConnector } from '../_shared/settings.mts'
+import { onChange } from '../_shared/live-events.mts'
+import { refresher } from '../_shared/refresher.mts'
+import { ConnectorPackage, ShownConnector, type ShownSession } from '../_shared/settings.mts'
 import styles from './settings.css'
 import { SettingsMenu } from './settings-menu.mts'
 import { SignInsUnderWay } from './sign-ins.mts'
 
+/** What the session column says. */
+function sessionText(session: ShownSession | undefined): string {
+	if (session === undefined) return ''
+	if (session.status === 'sign-in-needed') return 'Sign-in needed'
+	if (session.status === 'failed') return `Can't tell: ${session.reason}`
+	if (session.expiresAt === undefined) return 'Signed in'
+	return `Signed in until ${new Date(session.expiresAt).toLocaleString()}`
+}
+
+/** The first moment one of `connectors`' sessions ends, by what they say, if any says so. */
+function firstEnd(connectors: readonly ShownConnector[]): Date | undefined {
+	const ends = connectors.flatMap(({ session }) =>
+		session?.status === 'signed-in' && session.expiresAt !== undefined ? [new Date(session.expiresAt)] : [],
+	)
+	return ends.reduce<Date | undefined>((first, end) => (first === undefined || end < first ? end : first), undefined)
+}
+
 /**
- * The connector packages the engine loads, and with a running engine, the connectors it loaded and
- * their sign-ins: start one, and see where to sign in and with which code below.
+ * The connector packages the engine loads, and with a running engine, the connectors it loaded,
+ * whether each is signed in, and their sign-ins: start one, and see where to sign in and with
+ * which code below. The sessions follow the engine's changes, and a session's end where the
+ * connector says when it is.
  */
 export const ConnectorsPage = component({
 	name: 'connectors-page',
@@ -53,7 +75,7 @@ export const ConnectorsPage = component({
 			})
 		}
 
-		const loadedRow = ({ name, package: from, signsIn }: ShownConnector) =>
+		const loadedRow = ({ name, package: from, signsIn, session }: ShownConnector) =>
 			element('tr', {
 				children: [
 					element('td', {
@@ -65,11 +87,15 @@ export const ConnectorsPage = component({
 						}),
 					}),
 					element('td', {
+						classes: session?.status === 'failed' ? styles.muted : undefined,
+						textContent: sessionText(session),
+					}),
+					element('td', {
 						children: optional(
 							signsIn,
 							element('button', {
 								type: 'button',
-								textContent: 'Sign in',
+								textContent: session?.status === 'signed-in' ? 'Sign in again' : 'Sign in',
 								on: {
 									click() {
 										void signIn(name)
@@ -92,7 +118,7 @@ export const ConnectorsPage = component({
 					textContent: 'The engine loaded no connectors.',
 				})
 			return create(Table, {
-				headings: ['Name', 'Package', ''],
+				headings: ['Name', 'Package', 'Session', ''],
 				rows: connectors.value.map(loadedRow),
 			})
 		}
@@ -100,9 +126,20 @@ export const ConnectorsPage = component({
 		const showPackages = async () => {
 			packages.replaceChildren(packagesView(await read('/settings/connectors', z.array(ConnectorPackage), signal)))
 		}
-		const showLoaded = async () => {
-			loaded.replaceChildren(loadedView(await read('/engine/connectors', z.array(ShownConnector), signal)))
+		/** Stops the wait for the next session's end, once the table is drawn anew. */
+		let untilEnd: AbortController | undefined
+		const showLoaded = async (abortSignal: AbortSignal) => {
+			const connectors = await read('/engine/connectors', z.array(ShownConnector), abortSignal)
+			loaded.replaceChildren(loadedView(connectors))
+			untilEnd?.abort()
+			const end = connectors.ok ? firstEnd(connectors.value) : undefined
+			const now = new Date()
+			if (end === undefined || end < now) return
+			untilEnd = new AbortController()
+			// The engine says nothing when a session runs out on its own: look again once it should have.
+			void sleep(duration.between(now, end), AbortSignal.any([abortSignal, untilEnd.signal])).then(refreshLoaded, () => undefined)
 		}
+		const refreshLoaded = refresher(showLoaded, signal)
 
 		append(
 			create(SettingsMenu),
@@ -129,6 +166,11 @@ export const ConnectorsPage = component({
 			status,
 			create(SignInsUnderWay),
 		)
-		await Promise.all([showPackages(), showLoaded()])
+		// A sign-in that ends may have started a session; a run's own changes say nothing about one.
+		onChange((change) => {
+			if (change.kind !== 'run') refreshLoaded()
+		}, signal)
+		refreshLoaded()
+		await showPackages()
 	},
 })

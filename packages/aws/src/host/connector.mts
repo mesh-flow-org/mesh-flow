@@ -15,7 +15,8 @@ export interface AwsConnectorOptions extends SignInOptions {
 
 /**
  * The AWS connector's host half: the host tools and the CodeArtifact registries, on one session for
- * each credential store the engine gives it, and the IAM Identity Center sign-in. `options` is for
+ * each credential store the engine gives it, and the IAM Identity Center sign-in and whether it
+ * holds. Identity Center doesn't say when its session ends, so the session has no `expiresAt`. `options` is for
  * a test against fakes; the engine loads {@link connector}.
  */
 export function awsConnectorHost(options: AwsConnectorOptions = {}): ConnectorHost {
@@ -29,6 +30,7 @@ export function awsConnectorHost(options: AwsConnectorOptions = {}): ConnectorHo
 	}
 	return connectorHost(awsConnector, ({ credentials }) => awsHostTools(sessionFor(credentials)), {
 		signIn: (context) => signIn(context, options),
+		session: async ({ credentials }, abortSignal) => ({ status: await sessionFor(credentials).status(abortSignal) }),
 		registries: ({ credentials }) => codeArtifactFetch(sessionFor(credentials)),
 		missingSettings: ({ credentials }, abortSignal) => missingCredentials(credentials, awsSettingCredentials, abortSignal),
 	})

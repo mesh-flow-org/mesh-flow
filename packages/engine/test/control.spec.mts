@@ -151,10 +151,16 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 		expect(text.startsWith(`event: run\ndata: {"id":"${started.id}"`)).toBe(true)
 	})
 
-	test('lists the connectors it loaded, and which of them sign in', async () => {
+	test('lists the connectors it loaded, which of them sign in, and their sessions', async () => {
 		// Arrange
 		const { client } = await serve([
-			{ package: '@team/cloud', name: 'cloud', tools: [], signIn: () => Promise.resolve() },
+			{
+				package: '@team/cloud',
+				name: 'cloud',
+				tools: [],
+				signIn: () => Promise.resolve(),
+				session: () => Promise.resolve({ status: 'signed-in' }),
+			},
 			{ package: 'tracker', name: 'tracker', tools: [] },
 		])
 
@@ -163,7 +169,7 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 
 		// Assert
 		expect(connectors).toEqual([
-			{ name: 'cloud', package: '@team/cloud', signsIn: true },
+			{ name: 'cloud', package: '@team/cloud', signsIn: true, session: { status: 'signed-in' } },
 			{ name: 'tracker', package: 'tracker', signsIn: false },
 		])
 	})

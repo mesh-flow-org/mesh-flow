@@ -280,6 +280,62 @@ export const connector = {
 		expect(signInOf(await resolving?.catch((rejected: unknown) => rejected))).toBeUndefined()
 	})
 
+	test('asks the connector for its session with its own credentials, and says when the session may have changed', async () => {
+		// Arrange
+		const withSession = `export const connector = {
+	name: 'cloud',
+	tools: () => [{ name: 'deploy', run: async () => { throw Object.assign(new Error('Sign in to cloud.'), { signInTo: 'cloud' }) } }],
+	signIn: ({ credentials, abortSignal }) => credentials.set('cloud/session', 'signed in', abortSignal),
+	session: async ({ credentials }, abortSignal) =>
+		(await credentials.get('cloud/session', abortSignal)) === undefined ? { status: 'sign-in-needed' } : { status: 'signed-in' },
+}
+`
+		const from = await installed({ cloud: withSession })
+		const [cloud] = await loadConnectors({
+			connectors: [{ package: 'cloud' }],
+			from,
+			directory: await temporaryDirectory(),
+			credentials: await credentialStore(),
+		})
+		const changes: string[] = []
+		cloud?.onSessionChange?.(() => changes.push('changed'), abortSignal)
+		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1' }
+
+		// Act
+		const before = await cloud?.session?.(abortSignal)
+		await cloud?.signIn?.({ show: () => undefined, abortSignal })
+		const after = await cloud?.session?.(abortSignal)
+		await cloud?.tools[0]?.run({}, context).catch(() => undefined)
+
+		// Assert
+		expect(before).toEqual({ status: 'sign-in-needed' })
+		expect(after).toEqual({ status: 'signed-in' })
+		expect(changes).toEqual(['changed', 'changed'])
+	})
+
+	test("leaves the session out of a connector that doesn't sign in", async () => {
+		// Arrange
+		const noSignIn = `export const connector = {
+	name: 'tracker',
+	tools: () => [],
+	session: async () => ({ status: 'signed-in' }),
+}
+`
+		const from = await installed({ tracker: noSignIn })
+
+		// Act
+		const [tracker] = await loadConnectors({
+			connectors: [{ package: 'tracker' }],
+			from,
+			directory: await temporaryDirectory(),
+			credentials: await credentialStore(),
+		})
+
+		// Assert
+		expect(tracker?.session).toBeUndefined()
+		expect(tracker?.onSessionChange).toBeUndefined()
+	})
+
 	test('names the package that is not installed or has no host entry point', async () => {
 		// Arrange
 		const from = await installed({ 'no-host': undefined })

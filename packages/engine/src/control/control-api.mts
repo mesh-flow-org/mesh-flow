@@ -7,7 +7,6 @@ import type { Engine } from '../engine/engine.mts'
 import { EngineError, type EngineErrorCode } from '../engine/engine-error.mts'
 import { engineEventStream } from './engine-event-stream.mts'
 import { runEventStream } from './run-event-stream.mts'
-import type { ShownConnector } from './shown-connector.mts'
 
 /**
  * The body of `POST /runs`: which trigger of the app, its parameters or payload, and optionally a
@@ -33,8 +32,6 @@ export interface ControlApiOptions {
 	readonly deployment?: Deployment | undefined
 	/** Called after a version was deployed, such as to arm its schedules. */
 	readonly afterDeploy?: (() => void) | undefined
-	/** The connectors the engine loaded, for `GET /connectors`. */
-	readonly connectors?: readonly ShownConnector[] | undefined
 }
 
 /** The body of `POST /runs/:run/answers/:request`. */
@@ -59,8 +56,8 @@ export const engineErrorStatus: Record<EngineErrorCode, ContentfulStatusCode> = 
  * | `GET /runs/:run/events` | the run's event tree so far; asked for as `text/event-stream`, server-sent events: `run` with the record and `run-event` with each event, numbered for `Last-Event-ID`, first all of them and then each change, and `sign-in` as below |
  * | `POST /runs/:run/answers/:request` | answers an input request: `{ value }` |
  * | `POST /runs/:run/stop`, `/resume`, `/restart` | as the engine's methods of those names |
- * | `GET /events` | server-sent events: `run` with `{ id }` after each change to a run, `sign-in` with `{ connector }` after each change to a sign-in, and a `heartbeat` every `streamHeartbeat` |
- * | `GET /connectors` | the connectors the engine loaded, and whether each signs in |
+ * | `GET /events` | server-sent events: `run` with `{ id }` after each change to a run, `sign-in` with `{ connector }` after each change to a sign-in, `session` with `{ connector }` after its session may have changed, and a `heartbeat` every `streamHeartbeat` |
+ * | `GET /connectors` | the connectors the engine loaded, whether each signs in, and its session where the connector can tell |
  * | `GET /sign-ins` | the sign-ins under way, with where to sign in |
  * | `POST /sign-ins/:connector` | waits until the user signed in to the connector, joining the sign-in runs wait for |
  * | `GET /app` | the deployed app's current version and what it declares, or `null` before the first deploy |
@@ -69,7 +66,7 @@ export const engineErrorStatus: Record<EngineErrorCode, ContentfulStatusCode> = 
  *
  * Errors come back as `{ error }`, with 404, 409 or 400 for what the engine refused.
  */
-export function controlApi(engine: Engine, { deployment, afterDeploy = () => undefined, connectors = [] }: ControlApiOptions = {}): Hono {
+export function controlApi(engine: Engine, { deployment, afterDeploy = () => undefined }: ControlApiOptions = {}): Hono {
 	const api = new Hono()
 
 	api.get('/runs', (context) => context.json(engine.list()))
@@ -99,7 +96,7 @@ export function controlApi(engine: Engine, { deployment, afterDeploy = () => und
 		context.json(await engine.unarchive(context.req.param('run'), context.req.raw.signal)),
 	)
 	api.get('/events', engineEventStream(engine))
-	api.get('/connectors', (context) => context.json(connectors))
+	api.get('/connectors', async (context) => context.json(await engine.connectors(context.req.raw.signal)))
 	api.get('/sign-ins', (context) => context.json(engine.signIns()))
 	api.post('/sign-ins/:connector', async (context) => {
 		const connector = context.req.param('connector')

@@ -22,11 +22,13 @@ import { abortable, SandboxSpecification, type PausedSandbox, type Sandbox, type
 import { noAppMessage, type Deployment, type DeploymentVersion } from '../app/deployment.mts'
 import { messageOf } from '../errors.mts'
 import { SandboxChannel } from '../mailbox/sandbox-channel.mts'
+import type { ShownConnector } from '../control/shown-connector.mts'
 import { applyRunChange, type RunChange } from '../runs/run-change.mts'
 import { newRunId, RunId } from '../runs/run-id.mts'
 import { finishedStatuses, type RunApp, type RunRecord, type RunStatus } from '../runs/run-record.mts'
 import type { RunStore } from '../runs/run-store.mts'
 import { watchedRunStore, type RunWriteFeed } from '../runs/watched-run-store.mts'
+import type { ConnectorSessions } from './connector-sessions.mts'
 import type { ConnectorSettingsCheck } from './connector-settings-check.mts'
 import { EngineError } from './engine-error.mts'
 import { reconcile } from './reconcile.mts'
@@ -72,6 +74,8 @@ export interface EngineOptions {
 	 * it, such as the AWS start URL for an app that restores from CodeArtifact. Default: none missing.
 	 */
 	readonly connectorSettings?: ConnectorSettingsCheck
+	/** The connectors the engine loaded, with their sessions, for views that show them. Default: none. */
+	readonly connectors?: ConnectorSessions
 }
 
 /** Which trigger of the app starts a run, and with what. */
@@ -156,6 +160,7 @@ export class Engine {
 	readonly #gateway: Gateway | undefined
 	readonly #signIns: SignIns | undefined
 	readonly #connectorSettings: ConnectorSettingsCheck | undefined
+	readonly #connectors: ConnectorSessions | undefined
 	readonly #records = new Map<RunId, RunRecord>()
 	readonly #active = new Map<RunId, ActiveRun>()
 	readonly #lifetime = new AbortController()
@@ -179,6 +184,7 @@ export class Engine {
 		this.#gateway = options.gateway
 		this.#signIns = options.signIns
 		this.#connectorSettings = options.connectorSettings
+		this.#connectors = options.connectors
 	}
 
 	/** Loads the run records and reconciles them with the backend. Resumes nothing. */
@@ -235,6 +241,20 @@ export class Engine {
 	 */
 	onSignInChange(listener: (connector: string) => void, abortSignal: AbortSignal): void {
 		this.#signIns?.onChange(listener, this.#withLifetime(abortSignal))
+	}
+
+	/** The connectors the engine loaded, with each one's session where the connector can tell. */
+	async connectors(abortSignal: AbortSignal): Promise<ShownConnector[]> {
+		return (await this.#connectors?.list(this.#withLifetime(abortSignal))) ?? []
+	}
+
+	/**
+	 * Calls `listener` with a connector's name each time its session may have changed, such as when a
+	 * sign-in finished or its tools found the session over, until `abortSignal` aborts or the engine
+	 * shuts down. For views that show the sessions.
+	 */
+	onSessionChange(listener: (connector: string) => void, abortSignal: AbortSignal): void {
+		this.#connectors?.onChange(listener, this.#withLifetime(abortSignal))
 	}
 
 	/** The sign-ins under way, for runs or for `mesh-flow login`, with where to sign in. */

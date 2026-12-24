@@ -1,4 +1,11 @@
-import { ShownConnector, SignInState, type ConnectorSetting, type ListedProvider, type ProviderModelList } from '@mesh-flow/engine'
+import {
+	ShownConnector,
+	ShownSession,
+	SignInState,
+	type ConnectorSetting,
+	type ListedProvider,
+	type ProviderModelList,
+} from '@mesh-flow/engine'
 import { CredentialName, MissingSetting } from '@mesh-flow/gateway'
 import { describe, expect, expectTypeOf, test } from 'vitest'
 import { z } from 'zod'
@@ -13,6 +20,7 @@ describe("the page's copies of the engine's answers", () => {
 	test.each([
 		['MissingSetting', page.MissingSetting, MissingSetting],
 		['ShownConnector', page.ShownConnector, ShownConnector],
+		['ShownSession', page.ShownSession, ShownSession],
 		['SignInState', page.SignInState, SignInState],
 	])('%s accepts what the original does', (_name, copy, original) => {
 		// Act

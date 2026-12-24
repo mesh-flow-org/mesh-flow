@@ -8,8 +8,8 @@ import type { SandboxBackend } from '@mesh-flow/sandbox'
 import { openDeployment, type Deployment } from '../app/deployment.mts'
 import type { LoadedConnector } from '../connectors/load-connectors.mts'
 import { controlApi } from '../control/control-api.mts'
-import type { ShownConnector } from '../control/shown-connector.mts'
 import { controlSocketPath, listenOnControlSocket } from '../control/control-socket.mts'
+import { connectorSessionsOf } from '../engine/connector-sessions.mts'
 import { connectorSettingsOf } from '../engine/connector-settings-check.mts'
 import { Engine, type CloseDeadlines } from '../engine/engine.mts'
 import type { SandboxLayout } from '../engine/sandbox-layout.mts'
@@ -94,16 +94,10 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 	let engine: Engine
 	let deployment: Deployment
 	let gatewayHome: GatewayHome
-	let shownConnectors: ShownConnector[]
 	try {
 		gatewayHome = await openEngineGatewayHome(options.home, options.abortSignal, options)
 		log(`The gateway's credentials are sealed with a key in ${gatewayHome.keyLocation}.`)
 		const connectors = (await options.connectors?.(gatewayHome.credentials, options.abortSignal)) ?? []
-		shownConnectors = connectors.map((connector) => ({
-			name: connector.name,
-			package: connector.package,
-			signsIn: connector.signIn !== undefined,
-		}))
 		const gateway = openGateway({
 			home: gatewayHome.directory,
 			credentials: gatewayHome.credentials,
@@ -119,6 +113,7 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 				gateway,
 				signIns: openSignIns({ connectors, log }),
 				connectorSettings: connectorSettingsOf(connectors),
+				connectors: connectorSessionsOf(connectors),
 				...(options.layout ? { layout: options.layout } : {}),
 				log,
 			},
@@ -138,7 +133,6 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 		controlApi(engine, {
 			deployment,
 			afterDeploy: armSchedules,
-			connectors: shownConnectors,
 		}).fetch,
 	)
 	listener = (request, response) => {
