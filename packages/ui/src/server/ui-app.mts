@@ -16,6 +16,8 @@ export interface UiAppOptions {
 	/** The built page: `index.html` and its assets. */
 	readonly assets: string
 	readonly token: string
+	/** What the access cookie holds: see {@link uiAccess}. */
+	readonly session: string
 	/** The address it listens on, such as `127.0.0.1:4800`, which every request's `Host` has to name. */
 	readonly host: string
 	/** The engine's control socket. */
@@ -34,7 +36,7 @@ export interface UiAppOptions {
 export function uiApp(options: UiAppOptions): Hono {
 	const app = new Hono()
 	app.use(pageHeaders())
-	app.use(uiAccess({ token: options.token, host: options.host }))
+	app.use(uiAccess({ token: options.token, session: options.session, host: options.host }))
 	app.get('/api/engine/status', async (context) => context.json({ running: await engineAnswers(options.socketPath) }))
 	app.route('/api/engine', runsApi(options.client))
 	app.route('/api/settings', settingsApi(options))

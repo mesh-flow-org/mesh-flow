@@ -189,12 +189,13 @@ describe('defineMeshFlow', () => {
 		})
 	})
 
-	test('describes its sandbox, its model providers in order, and the workflows it is given with their parameters as JSON Schema', () => {
+	test('describes its sandbox, its model providers in order, where its UI listens, and the workflows it is given with their parameters as JSON Schema', () => {
 		// Arrange
 		const app = defineMeshFlow({
 			sandbox: image({ name: 'node:26-slim', registries: [npmRegistry] }),
 			modelProviders: [openRouter({ name: 'proxy', baseUrl: 'https://llm-proxy.example.com/api/v1' }), anthropicClaude],
 			workflows: [userTrigger(fixIssue), schedule(report, '0 7 * * 1')],
+			ui: { port: 4900, strictPort: true },
 		})
 
 		// Act
@@ -217,6 +218,7 @@ describe('defineMeshFlow', () => {
 			],
 			tools: [],
 			models: [],
+			ui: { port: 4900, strictPort: true },
 		})
 	})
 })

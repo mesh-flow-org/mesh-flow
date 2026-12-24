@@ -28,12 +28,15 @@ A command next to `serve`, not part of it: credentials and connector settings wo
 files without a running engine, and a running one sees the change at once. (Since providers moved
 into the app's config, the providers page needs the running engine.)
 
-- Listens on `127.0.0.1`, on a free port (`--port` to pick one), serves the built UI and an API
+- Listens on `127.0.0.1`, where the deployed app's `ui` config says, else on port 4800 or the next
+  free one (`--port` and `--strict-port` win over the config; issue #87), serves the built UI and an API
   under `/api`, and prints the URL, so you open it in the browser you choose.
 - **Access** is one middleware in front of `/api`:
   - the URL carries a token made at start (`/?token=...`); the first request swaps it for an
     `HttpOnly`, `SameSite=Strict` cookie, named after the port so two UIs don't overwrite each
-    other's, and redirects to drop it from the address bar; every API call needs the cookie;
+    other's, and redirects to drop it from the address bar; every API call needs the cookie. The
+    cookie holds a session kept in the home (`ui-session.key`), so a browser stays let in when the
+    UI starts again on the same port;
   - the `Host` header must be the address it listens on, against DNS rebinding;
   - browsers count every port on 127.0.0.1 as the same site, so the cookie alone doesn't keep out a
     dev server's page on another port: a request is refused unless its `Sec-Fetch-Site` is

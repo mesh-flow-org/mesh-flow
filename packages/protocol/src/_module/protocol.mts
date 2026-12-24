@@ -56,6 +56,7 @@ export {
 	SignatureScheme,
 	TriggerDescription,
 	TriggerKind,
+	UiSettings,
 	WorkflowDescription,
 	WorkflowsDescription,
 } from '../workflows-description.mts'

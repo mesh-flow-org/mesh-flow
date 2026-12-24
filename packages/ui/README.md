@@ -20,12 +20,13 @@ Install it where `mesh-flow` runs, the same as a connector, and serve it:
 
 ```bash
 pnpm add @mesh-flow/ui
-mesh-flow ui            # serves it on a free port and prints the address
-mesh-flow ui --port 4800
+mesh-flow ui                # serves it where the app's `ui` config says, else on 4800 or the next free port, and prints the address
+mesh-flow ui --port 5000    # tries 5000 first, whatever the config says
+mesh-flow ui --strict-port  # fails when the port is taken
 mesh-flow dev --ui      # in the app's repository: serves it next to the app's watch and an engine
 ```
 
-Open the address it prints in the browser you choose: its token lets one browser in. Credentials, connectors and removing a provider's key work without a running engine; the providers, setting a key, runs and triggers need `mesh-flow serve`, since the deployed app declares the providers and a key is set for where its provider sends it. Ctrl+C stops it. The page needs a current browser: Chrome 117, Firefox 119 or Safari 17.4, or later.
+Open the address it prints in the browser you choose: its token lets one browser in. That browser stays let in when the UI starts again on the same port, so open tabs and bookmarks keep working: the session its cookie holds is kept in the engine's home (`ui-session.key`). Remove that file to let every browser out. Credentials, connectors and removing a provider's key work without a running engine; the providers, setting a key, runs and triggers need `mesh-flow serve`, since the deployed app declares the providers and a key is set for where its provider sends it. Ctrl+C stops it. The page needs a current browser: Chrome 117, Firefox 119 or Safari 17.4, or later.
 
 To serve it from code of your own:
 
@@ -36,7 +37,7 @@ const stopping = new AbortController()
 const served = await serveUi({
 	home: '/home/me/.local/share/mesh-flow',
 	keychain: true,
-	port: 0,
+	port: 4800,
 	abortSignal: stopping.signal,
 })
 console.log(served.url)
@@ -53,7 +54,7 @@ The server listens on 127.0.0.1 and lets in only the browser that opened its add
 |---|---|
 | the `Host` header is the address it listens on, so a site pointing its own name at 127.0.0.1 (DNS rebinding) gets nothing | 403 |
 | the request comes from the UI's own page or from opening its address: `Sec-Fetch-Site` is `same-origin` or `none`, and `Origin`, when sent, is the UI's own. A page on another port of 127.0.0.1 counts as the same site to the browser, so the cookie alone wouldn't keep it out | 403 |
-| `?token=` is the printed token; it's swapped for an `HttpOnly`, `SameSite=Strict` cookie named after the port (`mesh-flow-ui-4800`), so two UIs keep their own, and dropped from the address bar | 401 |
+| `?token=` is the printed token; it's swapped for an `HttpOnly`, `SameSite=Strict` cookie named after the port (`mesh-flow-ui-4800`), so two UIs keep their own, and dropped from the address bar. The cookie holds a session kept in the home, never the token, so it outlives a restart on the same port | 401 |
 | every other request has that cookie | 401 |
 | a change is sent as JSON, which a form on another site can't send without asking first | 415 |
 
