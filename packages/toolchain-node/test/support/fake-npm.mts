@@ -11,6 +11,8 @@ export interface FakeAnswer {
 	readonly exitCode?: number
 	/** Never exits, as an install whose lifecycle script waits for input. */
 	readonly hang?: boolean
+	/** Writes the value of this environment variable after `stdout`, to show what the command ran with. */
+	readonly printVariable?: string
 }
 
 /** One logged call. */

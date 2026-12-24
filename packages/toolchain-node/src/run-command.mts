@@ -12,6 +12,8 @@ export interface CommandResult {
 export interface RunCommandOptions {
 	/** The directory the command runs in. */
 	readonly workingDirectory: string
+	/** Variables to set on top of the sandbox's own. */
+	readonly environment?: Readonly<Record<string, string>>
 	/** Aborting it stops the command and what it started; the call resolves once the command is gone. */
 	readonly abortSignal: AbortSignal
 }
@@ -35,6 +37,7 @@ export async function runCommand(command: readonly [string, ...string[]], option
 	const { abortSignal } = options
 	const subprocess = execa(program, commandArguments, {
 		cwd: options.workingDirectory,
+		env: options.environment ?? {},
 		stdin: 'ignore',
 		all: true,
 		maxBuffer: maxOutputBytes,

@@ -1,8 +1,10 @@
-import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { duration, sleep, toPrompt } from '@mesh-flow/core'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { duration, runCheck, sleep, toPrompt } from '@mesh-flow/core'
 import { describe, expect, test } from 'vitest'
 import { installDependencies } from '../src/install-dependencies.mts'
+import { scriptPasses } from '../src/script-passes.mts'
+import { runScript } from '../src/script.mts'
 import { requireSdk, sdkInstalled } from '../src/sdk-installed.mts'
 import { fakeNpm, noNpm } from './support/fake-npm.mts'
 import { temporaryDirectory } from './support/temporary-directory.mts'
@@ -24,6 +26,13 @@ async function checkoutWith(...files: string[]): Promise<{ directory: string }> 
 	const directory = await temporaryDirectory()
 	for (const file of files) await writeFile(path.join(directory, file), '{}')
 	return { directory }
+}
+
+/** A checkout whose `package.json` has these scripts, and these files beside it. */
+async function checkoutWithScripts(scripts: Readonly<Record<string, string>>, ...files: string[]): Promise<{ directory: string }> {
+	const checkout = await checkoutWith(...files)
+	await writeFile(path.join(checkout.directory, 'package.json'), JSON.stringify({ scripts }))
+	return checkout
 }
 
 /** The log file a failed install's result names. */
@@ -62,6 +71,24 @@ describe('installDependencies', () => {
 		// Assert
 		expect(result.state).toBe('installed')
 		expect(await cli.calls()).toEqual([['exec', '--yes', '--package=pnpm@10.28.0', '--', 'pnpm', 'install', '--frozen-lockfile']])
+	})
+
+	test('installs the project in the directory `project` names', async () => {
+		// Arrange
+		const cli = await fakeNpm()
+		const checkout = await checkoutWith()
+		const project = path.join(checkout.directory, 'app')
+		await mkdir(project)
+		await writeFile(path.join(project, 'package.json'), '{}')
+		await writeFile(path.join(project, 'package-lock.json'), '{}')
+
+		// Act
+		const result = await installDependencies(checkout, { project: 'app' }, context())
+
+		// Assert
+		expect(result.state).toBe('installed')
+		expect(result.detail).toContain(project)
+		expect(await cli.calls()).toEqual([['ci', '--no-audit', '--no-fund']])
 	})
 
 	test('renders as its sentence in a prompt', async () => {
@@ -159,6 +186,161 @@ describe('installDependencies', () => {
 		// Assert
 		await expect(installing).rejects.toThrow('The run stopped.')
 		expect(performance.now() - stoppedAt).toBeLessThan(promptly.to('ms'))
+	})
+})
+
+describe('runScript', () => {
+	test('runs the script with npm, passing its arguments after --', async () => {
+		// Arrange
+		const cli = await fakeNpm({ run: { stdout: 'all tests passed' } })
+		const checkout = await checkoutWithScripts({ test: 'vitest run' })
+
+		// Act
+		const result = await runScript({ directory: checkout.directory, script: 'test', arguments: ['game.test.ts'] }, context())
+
+		// Assert
+		expect(result).toEqual({ succeeded: true, output: 'all tests passed' })
+		expect(await cli.calls()).toEqual([['run', 'test', '--', 'game.test.ts']])
+	})
+
+	test('runs the script of a pnpm project with the pnpm that packageManager names, through npm exec', async () => {
+		// Arrange
+		const cli = await fakeNpm()
+		const checkout = await checkoutWith('pnpm-lock.yaml')
+		const packageJson = { packageManager: 'pnpm@10.28.0', scripts: { lint: 'oxlint' } }
+		await writeFile(path.join(checkout.directory, 'package.json'), JSON.stringify(packageJson))
+
+		// Act
+		const result = await runScript({ directory: checkout.directory, script: 'lint' }, context())
+
+		// Assert
+		expect(result.succeeded).toBe(true)
+		expect(await cli.calls()).toEqual([['exec', '--yes', '--package=pnpm@10.28.0', '--', 'pnpm', 'run', 'lint']])
+	})
+
+	test('runs with CI set, so a test runner runs once rather than watching', async () => {
+		// Arrange
+		await fakeNpm({ run: { printVariable: 'CI' } })
+		const checkout = await checkoutWithScripts({ test: 'vitest' })
+
+		// Act
+		const result = await runScript({ directory: checkout.directory, script: 'test' }, context())
+
+		// Assert
+		expect(result.output).toBe('true')
+	})
+
+	test('a failed script is a result with its output', async () => {
+		// Arrange
+		await fakeNpm({ run: { exitCode: 1, stdout: '1 test failed' } })
+		const checkout = await checkoutWithScripts({ test: 'vitest run' })
+
+		// Act
+		const result = await runScript({ directory: checkout.directory, script: 'test' }, context())
+
+		// Assert
+		expect(result).toEqual({ succeeded: false, output: '1 test failed' })
+	})
+
+	test("a script the project doesn't have fails, names the ones it has, and runs nothing", async () => {
+		// Arrange
+		const cli = await fakeNpm()
+		const checkout = await checkoutWithScripts({ build: 'tsc', lint: 'oxlint' })
+
+		// Act
+		const result = await runScript({ directory: checkout.directory, script: 'test' }, context())
+
+		// Assert
+		expect(result.succeeded).toBe(false)
+		expect(result.output).toContain('no "test" script. Its scripts: build, lint.')
+		expect(await cli.calls()).toEqual([])
+	})
+
+	test('fails without a package.json, and runs nothing', async () => {
+		// Arrange
+		const cli = await fakeNpm()
+		const checkout = await checkoutWith()
+
+		// Act
+		const result = await runScript({ directory: checkout.directory, script: 'test' }, context())
+
+		// Assert
+		expect(result.succeeded).toBe(false)
+		expect(result.output).toContain('has no package.json')
+		expect(await cli.calls()).toEqual([])
+	})
+
+	test('a stop settles promptly, with its reason, while the script never exits', async () => {
+		// Arrange
+		await fakeNpm({ run: { hang: true } })
+		const checkout = await checkoutWithScripts({ test: 'vitest' })
+		const controller = new AbortController()
+		const running = runScript({ directory: checkout.directory, script: 'test' }, { abortSignal: controller.signal })
+		await sleep(startedTime, neverAborted)
+		const stoppedAt = performance.now()
+
+		// Act
+		controller.abort(new Error('The run stopped.'))
+
+		// Assert
+		await expect(running).rejects.toThrow('The run stopped.')
+		expect(performance.now() - stoppedAt).toBeLessThan(promptly.to('ms'))
+	})
+})
+
+describe('scriptPasses', () => {
+	test('has no findings when the script passes', async () => {
+		// Arrange
+		await fakeNpm()
+		const checkout = await checkoutWithScripts({ test: 'vitest run' })
+
+		// Act
+		const findings = await runCheck(scriptPasses(checkout, 'test'), context())
+
+		// Assert
+		expect(findings).toEqual([])
+	})
+
+	test('a failed script is a finding with its output', async () => {
+		// Arrange
+		await fakeNpm({ run: { exitCode: 1, stdout: 'game.test.ts: expected 5 dice' } })
+		const checkout = await checkoutWithScripts({ test: 'vitest run' })
+
+		// Act
+		const findings = await runCheck(scriptPasses(checkout, 'test'), context())
+
+		// Assert
+		expect(findings).toEqual([{ source: 'test', message: 'game.test.ts: expected 5 dice' }])
+	})
+
+	test('runs the script of the project in the directory `project` names', async () => {
+		// Arrange
+		const cli = await fakeNpm()
+		const checkout = await checkoutWith()
+		await mkdir(path.join(checkout.directory, 'app'))
+		await writeFile(path.join(checkout.directory, 'app', 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }))
+
+		// Act
+		const findings = await runCheck(scriptPasses(checkout, 'test', { project: 'app' }), context())
+
+		// Assert
+		expect(findings).toEqual([])
+		expect(await cli.calls()).toEqual([['run', 'test']])
+	})
+
+	test('a stop rejects with its reason, while the script never exits', async () => {
+		// Arrange
+		await fakeNpm({ run: { hang: true } })
+		const checkout = await checkoutWithScripts({ test: 'vitest' })
+		const controller = new AbortController()
+		const checking = runCheck(scriptPasses(checkout, 'test'), { abortSignal: controller.signal })
+		await sleep(startedTime, neverAborted)
+
+		// Act
+		controller.abort(new Error('The run stopped.'))
+
+		// Assert
+		await expect(checking).rejects.toThrow('The run stopped.')
 	})
 })
 
