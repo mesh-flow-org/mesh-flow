@@ -158,7 +158,7 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		expect(rules).toEqual(abortSignalReports(1, 2, 3, 7))
 	})
 
-	test('reports methods of an object literal but not its plain keys, overloads, abstract methods and constructor types', async () => {
+	test('reports overloads, abstract methods, constructor types and methods of an object literal, but not its plain keys', async () => {
 		// Arrange
 		const source = [
 			'export const waiter = {',
@@ -226,6 +226,7 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 			'export type Flags<Keys extends string> = { [keySignal in Keys]: boolean }',
 			'export type Pair = [startSignal: AbortSignal, stop: AbortSignal]',
 			"export enum Stop { 'quoteSignal' = 1 }",
+			"export { abortSignal as 'stopSignal' }",
 			'',
 		].join('\n')
 
@@ -233,14 +234,14 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source)
 
 		// Assert
-		expect(rules).toEqual(abortSignalReports(2, 3, 4, 5, 6))
+		expect(rules).toEqual(abortSignalReports(2, 3, 4, 5, 6, 7))
 	})
 
 	test("passes a package's own export imported as it is, and a loop over a name declared elsewhere", async () => {
 		// Arrange
 		const source = [
 			"import { signal } from 'some-package'",
-			'// oxlint-disable-next-line mesh-flow/abort-signal-name -- declared where the test looks away',
+			'// oxlint-disable-next-line mesh-flow/abort-signal-name -- this test checks the loop, not the declaration',
 			'let waitSignal = signal',
 			'for ([waitSignal] of [[signal]]) void waitSignal',
 			'export { signal, waitSignal }',

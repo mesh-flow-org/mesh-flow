@@ -101,6 +101,7 @@ const declarationTypes = new Set([
 	'TSEnumDeclaration',
 	'TSEnumMember',
 	'TSModuleDeclaration',
+	'TSImportEqualsDeclaration',
 ])
 
 /** Whether `key` is the key of `member`, written as a name rather than computed. */
@@ -185,8 +186,8 @@ function declaresName(node: AstNode): boolean {
 
 /**
  * An `AbortSignal` is an `abortSignal`, in every name of ours: variables, parameters, functions,
- * types, destructured, imported and exported names, catch, type and index parameters, tuple
- * labels, members of our types, classes and enums (private ones too), methods and accessors of
+ * types, destructured, imported and exported names, catch and type parameters, index and
+ * mapped-type keys (`[key: string]`, `[key in Keys]`), tuple labels, members of our types, classes and enums (private ones too), methods and accessors of
  * object literals and file names, also as a part of a longer name (`runAbortSignal`). A process
  * signal is a `processSignal`. Only a platform or package API's own option or export keeps
  * `signal`: a plain key of an object literal (`{ signal: abortSignal }`) may be one, and so may
@@ -201,23 +202,25 @@ const abortSignalName = {
 		const report = (node: AstNode, kind: string, name: string) => {
 			context.report({
 				node,
-				message: `The ${kind} \`${name}\` says signal on its own: an AbortSignal is \`abortSignal\` (\`runAbortSignal\` in a longer name), a process signal \`processSignal\`. Only another API's own option is \`${platformOptionName}\`: pass ours as \`${platformOptionName}: abortSignal\`.`,
+				message: `The ${kind} \`${name}\` says signal on its own: an AbortSignal is \`abortSignal\` (\`runAbortSignal\` in a longer name), a process signal \`processSignal\`. Only another API's own option or export is \`${platformOptionName}\`: pass ours as \`${platformOptionName}: abortSignal\`.`,
 			})
 		}
 		const checkIdentifier = (node: AstNode) => {
 			const name = typeof node.name === 'string' ? node.name : ''
 			if (lacksQualifier(name) && declaresName(node)) report(node, 'name', name)
 		}
-		/** Checks a quoted name of ours: a member's key (`'closeSignal'() {}`) or an enum member's (`'closeSignal' = 1`). */
+		/** Checks a quoted name of ours: a member's key (`'closeSignal'() {}`), an enum member's (`'closeSignal' = 1`) or an export's (`export { value as 'closeSignal' }`). */
 		const checkLiteralKey = (node: AstNode) => {
 			const parent = node.parent
 			if (parent === undefined) return
 			const isKey =
 				(memberTypes.has(parent.type) && isMemberKey(node, parent)) ||
 				isObjectMethodKey(node, parent) ||
-				(parent.type === 'TSEnumMember' && parent.id === node)
+				(parent.type === 'TSEnumMember' && parent.id === node) ||
+				(parent.type === 'ExportSpecifier' && parent.exported === node && parent.local?.value !== node.value) ||
+				(parent.type === 'ExportAllDeclaration' && parent.exported === node)
 			if (!isKey) return
-			if (typeof node.value === 'string' && lacksQualifier(node.value)) report(node, 'member', node.value)
+			if (typeof node.value === 'string' && lacksQualifier(node.value)) report(node, 'name', node.value)
 		}
 		return {
 			Program: (node: AstNode) => {
