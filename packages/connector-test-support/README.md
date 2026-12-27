@@ -14,23 +14,24 @@ and stops the run when the test ends.
 ```ts
 import { runOnGateway, testGateway } from '@mesh-flow/connector-test-support'
 
-test('comments on the issue', async () => {
+test('opens a pull request for the branch', async () => {
 	// Arrange
 	const gateway = await testGateway(githubHostTools(hostOptions), {
 		[tokenCredential]: testToken,
 	})
 
 	// Act
-	const run = await runOnGateway(gateway, ({ abortSignal }) =>
-		github.comment({
-			issue,
-			body: 'Looking into it.',
-			abortSignal,
-		}),
-	)
+	const run = await runOnGateway(gateway, async () => {
+		const repository = await checkout({
+			repository: repositoryName,
+			branch,
+		})
+		await changeLogin(repository, 'SameSite=None\n')
+		return openPullRequest(repository, sameSite)
+	})
 
 	// Assert
-	await expect(run.result).resolves.toMatchObject({ created: true })
+	await expect(run.result).resolves.toMatchObject({ number: firstPullRequest })
 })
 ```
 
