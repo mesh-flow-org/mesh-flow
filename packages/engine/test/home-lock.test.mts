@@ -6,14 +6,14 @@ import { controlSocketPath } from '../src/control/control-socket.mts'
 import { homeLockPath, lockHome } from '../src/serve/home-lock.mts'
 import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 
-const signal = new AbortController().signal
+const abortSignal = new AbortController().signal
 const log = () => undefined
 
 describe('lockHome', () => {
 	test('refuses at once while another engine holds the lock and answers on its socket', async () => {
 		// Arrange
 		const home = await temporaryDirectory()
-		const unlock = await lockHome(home, controlSocketPath(home), log, signal)
+		const unlock = await lockHome(home, controlSocketPath(home), log, abortSignal)
 		onTestFinished(unlock)
 		const server = createServer()
 		await new Promise<void>((resolve) => {
@@ -24,7 +24,7 @@ describe('lockHome', () => {
 		})
 
 		// Act
-		const locking = lockHome(home, controlSocketPath(home), log, signal)
+		const locking = lockHome(home, controlSocketPath(home), log, abortSignal)
 
 		// Assert
 		await expect(settlesWithin(locking, duration.of('500ms'))).rejects.toThrow('already running')
@@ -56,7 +56,7 @@ describe('lockHome', () => {
 		await utimes(left, aMinuteAgo, aMinuteAgo)
 
 		// Act
-		const unlock = await lockHome(home, controlSocketPath(home), log, signal)
+		const unlock = await lockHome(home, controlSocketPath(home), log, abortSignal)
 
 		// Assert
 		await expect(unlock()).resolves.toBeUndefined()
@@ -66,7 +66,7 @@ describe('lockHome', () => {
 		// Arrange
 		const home = await temporaryDirectory()
 		const lost = vi.fn<(message: string) => void>()
-		const unlock = await lockHome(home, controlSocketPath(home), lost, signal)
+		const unlock = await lockHome(home, controlSocketPath(home), lost, abortSignal)
 		await rm(homeLockPath(home), { recursive: true })
 		await vi.waitFor(() => {
 			expect(lost).toHaveBeenCalledWith(expect.stringContaining('was lost'))
