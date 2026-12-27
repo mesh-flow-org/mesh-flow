@@ -6,6 +6,7 @@ import { read, type Answer } from '../_shared/api.mts'
 import { errorText } from '../_shared/error-text.mts'
 import { ListedProvider, providerCredential, providerKeyText } from '../_shared/settings.mts'
 import { CredentialsRoute } from './_routes.mts'
+import { MissingHere } from './missing-here.mts'
 import { ProviderModels } from './provider-models.mts'
 import styles from './settings.css'
 import { SettingsMenu } from './settings-menu.mts'
@@ -17,7 +18,7 @@ import { SettingsMenu } from './settings-menu.mts'
 export const ProvidersPage = component({
 	name: 'providers-page',
 	styles,
-	async onMount({ append, element, create, signal }) {
+	async onMount({ append, element, create, signal: abortSignal }) {
 		const list = element('div', {
 			classes: styles.section,
 		})
@@ -65,7 +66,7 @@ export const ProvidersPage = component({
 				],
 			})
 
-		const readProviders = () => read('/settings/providers', z.array(ListedProvider), signal)
+		const readProviders = () => read('/settings/providers', z.array(ListedProvider), abortSignal)
 
 		const view = (providers: Answer<ListedProvider[]>) => {
 			if (!providers.ok) return errorText(element, providers.error)
@@ -87,6 +88,9 @@ export const ProvidersPage = component({
 			create(SettingsMenu),
 			element('h1', {
 				textContent: 'Providers',
+			}),
+			create(MissingHere, {
+				page: 'providers',
 			}),
 			element('p', {
 				textContent:

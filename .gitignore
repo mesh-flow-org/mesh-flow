@@ -149,3 +149,6 @@ vite.config.ts.timestamp-*
 
 # mesh-flow builds
 .mesh-flow/
+
+# Screenshots the UI browser tests take
+test-results/

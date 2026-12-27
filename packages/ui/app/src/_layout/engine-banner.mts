@@ -6,7 +6,7 @@ import styles from './engine-banner.css'
 export const EngineBanner = component({
 	name: 'engine-banner',
 	styles,
-	onMount({ append, element, signal }) {
+	onMount({ append, element, signal: abortSignal }) {
 		const banner = (before: string, command: string, after: string) =>
 			append(
 				element('p', {
@@ -33,7 +33,7 @@ export const EngineBanner = component({
 			noAccess.hidden = status !== 'no-access'
 		}
 		show(engineStatus.value)
-		engineStatus.on('change', signal, ({ detail }) => {
+		engineStatus.on('change', abortSignal, ({ detail }) => {
 			show(detail.state)
 		})
 	},

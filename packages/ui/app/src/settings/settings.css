@@ -19,3 +19,32 @@
 .muted {
 	color: var(--color-muted);
 }
+
+/* How many settings a menu entry's page still needs. */
+.missingCount:not(:empty) {
+	margin-left: var(--space-xs);
+	padding: 0 var(--space-xs);
+	border: 1px solid var(--color-fg);
+	font-size: var(--font-size-small);
+}
+
+/* The row of a credential the app still needs before a run can start. */
+.neededRow > td:first-child {
+	border-left: var(--mark-line);
+}
+
+/* What a page says the app still needs from it. */
+.neededBox {
+	border: var(--line);
+	border-left: var(--mark-line);
+	padding: var(--space-s) var(--space-m);
+	margin-bottom: var(--space-m);
+}
+
+.neededBox > :first-child {
+	margin-top: 0;
+}
+
+.neededBox > :last-child {
+	margin-bottom: 0;
+}
