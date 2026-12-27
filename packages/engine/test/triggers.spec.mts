@@ -11,7 +11,7 @@ import { serveEngine } from '../src/serve/serve-engine.mts'
 import { openWebhookSecrets } from '../src/triggers/webhook-secrets.mts'
 import { deferred } from './support/deferred.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { neverSettles, settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { deployThroughApi } from './support/test-app.mts'
 import { triggerEntry } from './support/trigger-entry.mts'
 
@@ -283,7 +283,7 @@ describe.skipIf(process.platform !== 'linux')('webhook triggers', () => {
 				...backend,
 				create: () => {
 					creating.resolve(undefined)
-					return new Promise<never>(() => undefined)
+					return neverSettles()
 				},
 			}),
 		})
@@ -291,12 +291,10 @@ describe.skipIf(process.platform !== 'linux')('webhook triggers', () => {
 		await creating.promise
 
 		// Act
-		const started = Date.now()
-		await close(duration.of('200ms'), ampleBackend)
+		await settlesWithin(close(duration.of('200ms'), ampleBackend), duration.of('2s'))
 
 		// Assert
 		expect(delivery.status).toBe(202)
-		expect(Date.now() - started).toBeLessThan(duration.of('2s').to('ms'))
 	})
 })
 

@@ -1,6 +1,7 @@
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test, vi } from 'vitest'
 import { BackendLifetime } from '../src/backend-lifetime.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 describe('BackendLifetime', () => {
 	test('aborts the signals it handed out when it closes', async () => {
@@ -95,7 +96,7 @@ describe('BackendLifetime', () => {
 	test('stops waiting for kept work when the close signal aborts', async () => {
 		// Arrange
 		const lifetime = new BackendLifetime()
-		void lifetime.keep(new Promise<void>(() => undefined))
+		void lifetime.keep(neverSettles())
 
 		// Act
 		const closing = lifetime.close(duration.of('50ms').toAbortSignal())

@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { awsCredentialNames } from '../src/host/aws-settings.mts'
 import { AwsSignInNeededError } from '../src/host/sign-in-needed.mts'
 import { abortSignal, domain, holdRefreshes, promptly, setUp, storedSession } from './support/aws-setup.mts'
+import { neverSettles, settlesWithin } from '@mesh-flow/test-support'
 
 /** How long role credentials last in these tests. */
 const roleCredentials = duration.of('1h')
@@ -32,7 +33,7 @@ const almostOverAt = duration.of('59m45s')
 const callReaches = duration.of('100ms')
 
 /** Never settles: a request AWS never answers. */
-const never = () => new Promise<void>(() => undefined)
+const never = () => neverSettles()
 
 describe('the AWS session', () => {
 	test('needs a sign-in when there is no session', async () => {
@@ -322,12 +323,10 @@ describe('the AWS session', () => {
 		})
 
 		// Act
-		const started = Date.now()
 		stop.abort(new Error('stop'))
 
 		// Assert
-		await expect(calling).rejects.toThrow('stop')
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
+		await expect(settlesWithin(calling, promptly)).rejects.toThrow('stop')
 	})
 
 	test('settles a call waiting its turn behind one AWS never answers, when stopped', async () => {
@@ -346,11 +345,9 @@ describe('the AWS session', () => {
 		waiting.catch(() => undefined)
 
 		// Act
-		const started = Date.now()
 		stop.abort(new Error('stop'))
 
 		// Assert
-		await expect(waiting).rejects.toThrow('stop')
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
+		await expect(settlesWithin(waiting, promptly)).rejects.toThrow('stop')
 	})
 })

@@ -5,7 +5,7 @@ import { duration } from '@mesh-flow/duration'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { basicAuthHeaderEnvironment } from '../src/auth.mts'
 import { gitClient, rawGit } from '../src/client.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 
 const identity = { 'user.name': 'Test', 'user.email': 'test@example.com' }
 
@@ -191,7 +191,6 @@ describe('gitClient', () => {
 		const hanging = await hangingServer()
 		const stop = new AbortController()
 		const git = await repository(stop.signal)
-		const started = Date.now()
 
 		// Act
 		const fetching = git.fetch(`${hanging}/team/app.git`, ['main'])
@@ -200,8 +199,7 @@ describe('gitClient', () => {
 		}, stopAfter.to('ms'))
 
 		// Assert
-		await expect(fetching).rejects.toThrow('The run was stopped.')
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
+		await expect(settlesWithin(fetching, promptly)).rejects.toThrow('The run was stopped.')
 	})
 
 	test('sends a credential as a header through the environment, never in the arguments', async () => {

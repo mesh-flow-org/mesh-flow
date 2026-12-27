@@ -17,6 +17,7 @@ import { hostTool, HostToolTransientError } from '../src/tools/host-tool.mts'
 import { SignInNeededError } from '../src/tools/sign-in-needed.mts'
 import { npmRegistry, nugetOrg } from './support/registries.mts'
 import { abortSignal, callGateway, callOf, testGateway } from './support/test-gateway.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 const runId = 'run-1'
 /** A token of the right shape that the gateway never handed out. */
@@ -321,7 +322,7 @@ describe('openGateway', () => {
 
 	test('settles a call promptly when it is stopped, even if the tool never does', async () => {
 		// Arrange
-		const never = hostTool({ name: 'never', input: z.object({}) }, () => new Promise<never>(() => undefined))
+		const never = hostTool({ name: 'never', input: z.object({}) }, () => neverSettles())
 		const { gateway } = await testGateway({ tools: [never] })
 		const grant = await gateway.openRun(runId, { tools: ['never'] }, abortSignal)
 		const accepted = await gateway.accept(
@@ -895,7 +896,7 @@ async function packageRun(
 const publicRegistries = { npm: npmRegistry, nuget: nugetOrg }
 
 /** A fetch or a connector stuck on the network, which ignores its signal. */
-const never = () => new Promise<never>(() => undefined)
+const never = () => neverSettles()
 
 /** A connector's registry, as `@mesh-flow/aws` describes a CodeArtifact repository. */
 const cloudRegistry: ConnectorRegistry = {
@@ -1032,7 +1033,7 @@ describe('package calls', () => {
 
 	test('settles a package fetch when it is stopped, even if the registry never answers', async () => {
 		// Arrange
-		const sent = vi.fn<typeof fetch>(() => new Promise<never>(() => undefined))
+		const sent = vi.fn<typeof fetch>(() => neverSettles())
 		const stop = new AbortController()
 		const fetching = fetchFromPublicRegistry({ registry: npmRegistry, path: '/left-pad' }, { fetchFromHost: sent }, stop.signal)
 		await vi.waitFor(() => {

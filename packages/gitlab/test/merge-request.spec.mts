@@ -15,6 +15,7 @@ import {
 } from './support/connected-gitlab.mts'
 import { forkProjectId } from './support/fake-gitlab.mts'
 import { runOnGateway, testToken } from './support/test-run.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 /** The text after the second fix, which adds Secure to the cookie. */
 const secure = { title: 'Keep the session on Safari and Firefox', description: 'Sets SameSite and Secure.' }
@@ -161,7 +162,7 @@ describe('openMergeRequest', () => {
 		api.hold = (method, requestPath) => {
 			if (method !== 'POST' || !requestPath.endsWith('/merge_requests')) return undefined
 			resolve(undefined)
-			return new Promise(() => undefined)
+			return neverSettles()
 		}
 
 		// Act

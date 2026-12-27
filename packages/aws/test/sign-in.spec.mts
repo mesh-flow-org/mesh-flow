@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { awsCredentialNames } from '../src/host/aws-settings.mts'
 import { signIn } from '../src/host/sign-in.mts'
 import { abortSignal, promptly, setUp, storedSession } from './support/aws-setup.mts'
+import { settlesWithin } from '@mesh-flow/test-support'
 
 /** The fake's interval between looks, once and twice slowed down: RFC 8628 adds a step each time. */
 const slowedDownOnce = duration.of('6s')
@@ -94,11 +95,9 @@ describe('signing in', () => {
 		})
 
 		// Act
-		const started = Date.now()
 		stop.abort(new Error('Ctrl+C'))
 
 		// Assert
-		await expect(signingIn).rejects.toThrow('Ctrl+C')
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
+		await expect(settlesWithin(signingIn, promptly)).rejects.toThrow('Ctrl+C')
 	})
 })

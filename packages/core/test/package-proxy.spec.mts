@@ -15,7 +15,7 @@ import { startPackageAccess, type PackageEnvironment } from '../src/packages/pac
 import { gatewayChannel } from './support/gateway-channel.mts'
 import { npmRegistry, nugetOrg } from './support/registries.mts'
 import { storedZip } from './support/stored-zip.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { neverSettles, settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 
 const run = promisify(execFile)
 
@@ -571,7 +571,7 @@ describe.skipIf(onWindows)('package proxy', () => {
 		let fetchSignal: AbortSignal | undefined
 		const fetch = vi.fn<Fetch>((_request, abortSignal) => {
 			fetchSignal = abortSignal
-			return new Promise<Answered>(() => undefined)
+			return neverSettles<Answered>()
 		})
 		const { environment, stop } = await proxyWith(fetch)
 		const home = await temporaryDirectory()
@@ -582,13 +582,14 @@ describe.skipIf(onWindows)('package proxy', () => {
 		})
 
 		// Act
-		const started = Date.now()
 		stop.abort(new Error('The run stopped.'))
-		await curling.catch(() => undefined)
+		await settlesWithin(
+			curling.catch(() => undefined),
+			promptly,
+		)
 
 		// Assert
 		expect(fetchSignal?.aborted).toBe(true)
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
 	})
 })
 

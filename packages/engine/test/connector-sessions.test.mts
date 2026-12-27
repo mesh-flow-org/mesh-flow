@@ -2,6 +2,7 @@ import { duration } from '@mesh-flow/duration'
 import type { ConnectorSession } from '@mesh-flow/gateway'
 import { describe, expect, test } from 'vitest'
 import { connectorSessionsOf, type SessionConnector } from '../src/engine/connector-sessions.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 
@@ -17,7 +18,7 @@ function signingIn(name: string, session?: SessionConnector['session']): Session
 
 /** A session check that never answers, whatever its abort signal does. */
 function neverAnswers(): Promise<ConnectorSession> {
-	return new Promise(() => undefined)
+	return neverSettles()
 }
 
 describe('connectorSessionsOf', () => {

@@ -3,6 +3,7 @@ import { duration } from '@mesh-flow/duration'
 import { describe, expect, test, vi } from 'vitest'
 import type { CloseDeadlines } from '../src/engine/engine.mts'
 import { handleShutdown, type ShutdownProcess } from '../src/shutdown/handle-shutdown.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 function fakeProcess() {
 	const events = new EventEmitter()
@@ -38,7 +39,7 @@ describe('handleShutdown', () => {
 		handleShutdown({
 			shutdown: (given) => {
 				deadlines = given
-				return new Promise(() => undefined)
+				return neverSettles()
 			},
 			process: target,
 			log: vi.fn(),
@@ -56,7 +57,7 @@ describe('handleShutdown', () => {
 	test('exits right away on a third signal', () => {
 		// Arrange
 		const { events, exit, target } = fakeProcess()
-		handleShutdown({ shutdown: () => new Promise(() => undefined), process: target, log: vi.fn() })
+		handleShutdown({ shutdown: () => neverSettles(), process: target, log: vi.fn() })
 
 		// Act
 		events.emit('SIGINT')
@@ -88,7 +89,7 @@ describe('handleShutdown', () => {
 		vi.useFakeTimers()
 		const { events, exit, target } = fakeProcess()
 		handleShutdown({
-			shutdown: () => new Promise(() => undefined),
+			shutdown: () => neverSettles(),
 			process: target,
 			log: vi.fn(),
 			pauseTimeout: duration.of('100ms'),

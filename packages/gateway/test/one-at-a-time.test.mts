@@ -2,6 +2,7 @@ import { setTimeout } from 'node:timers/promises'
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test } from 'vitest'
 import { oneAtATime } from '../src/one-at-a-time.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 /** Long enough for a call that didn't wait its turn to have started. */
 const turnStarted = duration.of('20ms')
@@ -42,7 +43,7 @@ describe('oneAtATime', () => {
 		const queue = oneAtATime()
 		const stop = new AbortController()
 		let ran = false
-		void queue('a', new AbortController().signal, () => new Promise<void>(() => undefined))
+		void queue('a', new AbortController().signal, () => neverSettles())
 		const started = performance.now()
 
 		// Act

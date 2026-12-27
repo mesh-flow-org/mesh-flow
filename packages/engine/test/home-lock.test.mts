@@ -4,7 +4,7 @@ import { duration } from '@mesh-flow/duration'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { controlSocketPath } from '../src/control/control-socket.mts'
 import { homeLockPath, lockHome } from '../src/serve/home-lock.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 
 const signal = new AbortController().signal
 const log = () => undefined
@@ -22,14 +22,12 @@ describe('lockHome', () => {
 		onTestFinished(() => {
 			server.close()
 		})
-		const started = Date.now()
 
 		// Act
 		const locking = lockHome(home, controlSocketPath(home), log, signal)
 
 		// Assert
-		await expect(locking).rejects.toThrow('already running')
-		expect(Date.now() - started).toBeLessThan(duration.of('500ms').to('ms'))
+		await expect(settlesWithin(locking, duration.of('500ms'))).rejects.toThrow('already running')
 	})
 
 	test('stops waiting for a lock that is going stale when its signal aborts', async () => {

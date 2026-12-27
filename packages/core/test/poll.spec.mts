@@ -3,6 +3,7 @@ import { duration } from '@mesh-flow/duration'
 import { poll } from '../src/wait/poll.mts'
 import { wait } from '../src/wait/wait.mts'
 import { runBody } from './support/run-body.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 describe('poll', () => {
 	test('puts the look in a poll event that says what is waited for', async () => {
@@ -61,7 +62,7 @@ describe('poll', () => {
 		const run = await runBody(() =>
 			poll('merge', async () => {
 				looked.resolve(undefined)
-				return new Promise<never>(() => undefined)
+				return neverSettles()
 			}),
 		)
 		await looked.promise

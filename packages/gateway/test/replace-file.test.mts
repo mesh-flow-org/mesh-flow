@@ -3,7 +3,7 @@ import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test } from 'vitest'
 import { replaceFile, retryingBriefRefusals } from '../src/files/replace-file.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 
 /** A signal that never aborts. */
 const abortSignal = new AbortController().signal
@@ -97,14 +97,12 @@ describe('retryingBriefRefusals', () => {
 		// Arrange
 		const refused = refusedAtFirst('EPERM', Number.POSITIVE_INFINITY)
 		const stop = new AbortController()
-		const started = Date.now()
 
 		// Act
 		const replacing = retryingBriefRefusals(refused.operation, 'win32', stop.signal)
 		stop.abort(new Error('The run was stopped.'))
 
 		// Assert
-		await expect(replacing).rejects.toThrow('The run was stopped.')
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
+		await expect(settlesWithin(replacing, promptly)).rejects.toThrow('The run was stopped.')
 	})
 })

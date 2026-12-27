@@ -1,6 +1,7 @@
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test, vi } from 'vitest'
 import { providerModels } from '../src/providers/provider-models.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 
@@ -8,7 +9,7 @@ const abortSignal = new AbortController().signal
 const anthropic = { name: 'anthropic', kind: 'anthropic' }
 
 /** A provider that never answers, whatever its signal says. */
-const neverAnswers = () => new Promise<never>(() => undefined)
+const neverAnswers = () => neverSettles()
 
 describe('providerModels', () => {
 	test("says the provider didn't answer in time when it never does", async () => {

@@ -23,7 +23,7 @@ import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore } from '../src/runs/run-store.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { npmRegistry, nugetOrg } from './support/registries.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { neverSettles, settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal
@@ -41,7 +41,7 @@ const echo = hostTool({ name: 'echo', input: z.object({ text: z.string() }) }, (
 const started = vi.fn()
 const never = hostTool({ name: 'never', input: z.object({}) }, () => {
 	started()
-	return new Promise<never>(() => undefined)
+	return neverSettles()
 })
 
 /** An engine on the host backend with a gateway that has `tools`, closed when the test ends. */
@@ -217,7 +217,7 @@ mailbox.send({ type: 'succeeded' })
 			writeFile: (file, content, writeAbortSignal) => {
 				if (!file.endsWith('.body')) return sandbox.writeFile(file, content, writeAbortSignal)
 				staging()
-				return new Promise<never>(() => undefined)
+				return neverSettles()
 			},
 			pause: (pauseAbortSignal) => sandbox.pause(pauseAbortSignal),
 			destroy: (destroyAbortSignal) => sandbox.destroy(destroyAbortSignal),
@@ -239,11 +239,9 @@ await call('call-1', { type: 'package', request: { registry: ${JSON.stringify(np
 		})
 
 		// Act
-		const startedAt = Date.now()
-		await engine.close(deadlines())
+		await settlesWithin(engine.close(deadlines()), promptly)
 
 		// Assert
-		expect(Date.now() - startedAt).toBeLessThan(promptly.to('ms'))
 		expect(engine.get(run.id).status).not.toBe('running')
 	})
 
