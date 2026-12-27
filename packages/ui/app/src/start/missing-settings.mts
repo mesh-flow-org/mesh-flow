@@ -7,10 +7,10 @@ import { refresher } from '../_shared/refresher.mts'
 import { MissingSetting } from '../_shared/settings.mts'
 import { missingPath } from '../_shared/the-app.mts'
 
-/** What to do once nothing is missing. */
+/** What the wizard tells whoever shows it. */
 export interface MissingSettingsOptions {
-	/** Called once nothing is missing, at once when nothing was. Show what comes next. */
-	readonly complete: () => void
+	/** `completed` once nothing is missing, at once when nothing was: show what comes next. */
+	readonly on: { readonly completed: () => void }
 }
 
 /**
@@ -20,7 +20,7 @@ export interface MissingSettingsOptions {
 export const MissingSettings = component<MissingSettingsOptions>({
 	name: 'missing-settings',
 	onMount({ append, element, create, options, signal: abortSignal }) {
-		const { complete } = options
+		const { on } = options
 		const content = append(element('div'))
 		const show = async (): Promise<void> => {
 			const missing = await read(missingPath, z.array(MissingSetting), abortSignal)
@@ -31,7 +31,7 @@ export const MissingSettings = component<MissingSettingsOptions>({
 			}
 			if (missing.value.length === 0) {
 				content.replaceChildren()
-				complete()
+				on.completed()
 				return
 			}
 			content.replaceChildren(

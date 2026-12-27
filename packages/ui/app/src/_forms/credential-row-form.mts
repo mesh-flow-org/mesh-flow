@@ -41,7 +41,7 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 		const status = formStatus(element)
 
 		const edit = async () => {
-			const sent = new AbortController()
+			const untilSent = new AbortController()
 			await showLightbox(
 				{
 					heading: `${action} ${name}`,
@@ -51,14 +51,14 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 							stored,
 							on: {
 								completed() {
-									sent.abort()
+									untilSent.abort()
 									on?.completed?.()
 								},
 							},
 						}),
 					],
 				},
-				AbortSignal.any([abortSignal, sent.signal]),
+				AbortSignal.any([abortSignal, untilSent.signal]),
 			)
 		}
 

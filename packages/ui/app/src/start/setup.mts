@@ -26,12 +26,14 @@ export const SetupPage = component({
 		}
 		content.replaceChildren(
 			create(MissingSettings, {
-				complete() {
-					content.replaceChildren(
-						element('p', {
-							textContent: 'Nothing is missing: every run can start.',
-						}),
-					)
+				on: {
+					completed() {
+						content.replaceChildren(
+							element('p', {
+								textContent: 'Nothing is missing: every run can start.',
+							}),
+						)
+					},
 				},
 			}),
 		)

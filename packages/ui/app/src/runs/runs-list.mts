@@ -7,9 +7,10 @@ import { errorText } from '../_shared/error-text.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { RunRecord } from '../_shared/runs.mts'
+import { shownTime } from '../_shared/shown-time.mts'
 import { RunRoute } from './_routes.mts'
 import { isArchived, oneActionPerRun, runActions, type RunAction } from './run-actions.mts'
-import { inListOrder, shownTime, waitsOn } from './run-labels.mts'
+import { inListOrder, waitsOn } from './run-labels.mts'
 
 /** What a run's row lets a person do: carry it on, or put it away. Stopping is on the run's own page. */
 const rowActions: readonly RunAction[] = ['resume', 'restart', 'archive', 'unarchive']
