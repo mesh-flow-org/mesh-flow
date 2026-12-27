@@ -1,4 +1,5 @@
 import { onChange } from './live-events.mts'
+import { forgetMissing } from './missing-settings.mts'
 import { refresher } from './refresher.mts'
 
 const listeners = new Set<() => void>()
@@ -23,10 +24,17 @@ export function onSettingsChange(listener: () => void, abortSignal: AbortSignal)
 	)
 }
 
-/** Tells every listener that this page changed a setting. */
+/** Tells every listener that this page changed a setting, after which what's missing is read afresh. */
 export function settingsChanged(): void {
+	forgetMissing()
 	for (const listener of listeners) listener()
 }
+
+// An engine change makes what's missing read afresh too: this listener comes before any part of a
+// page, since this module loads before one mounts, and lives as long as the page.
+onChange((change) => {
+	if (change.kind !== 'run') forgetMissing()
+}, new AbortController().signal)
 
 /**
  * Runs `show` now and again whenever the settings may have changed, until `abortSignal` aborts: a
@@ -40,13 +48,13 @@ export function settingsChanged(): void {
  * }, abortSignal)
  * ```
  */
-export function watchSettings(show: (abortSignal: AbortSignal) => Promise<void>, abortSignal: AbortSignal): void {
-	const refresh = refresher(show, abortSignal)
+export function watchSettings(show: () => Promise<void>, abortSignal: AbortSignal): void {
+	const refresh = refresher(() => show(), abortSignal)
 	onChange((change) => {
 		if (change.kind !== 'run') refresh()
 	}, abortSignal)
 	onSettingsChange(refresh, abortSignal)
-	window.addEventListener('focus', refresh, { signal: abortSignal })
+	// Not on the window's focus too: coming back to a tab fires both, which would refresh twice.
 	document.addEventListener(
 		'visibilitychange',
 		() => {

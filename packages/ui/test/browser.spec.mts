@@ -256,7 +256,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const disabledBefore = await newRun.isDisabled()
 		await engine.setCredential('provider/anthropic', 'sk-test')
 		await engine.setCredential('github/token', 'ghp_test')
-		await page.evaluate("window.dispatchEvent(new Event('focus'))")
+		await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
 		await page.getByRole('button', { name: 'New run', disabled: false }).waitFor()
 		const barsAfter = await page.getByText('The app still needs').count()
 

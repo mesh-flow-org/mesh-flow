@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { read, type Answer } from './api.mts'
 import { MissingSetting, providerCredential } from './settings.mts'
+import { sharedRead } from './shared-read.mts'
 import { missingPath, readTheApp } from './the-app.mts'
 
 /** The settings page that sets a missing setting. */
@@ -34,9 +35,22 @@ export function firstPageOf(missing: readonly MissingSetting[]): SettingsPageKin
 }
 
 /** What the deployed app still needs before a run can start: nothing without an app. */
-export async function readMissing(abortSignal: AbortSignal): Promise<Answer<MissingSetting[]>> {
+async function readMissingOnce(abortSignal: AbortSignal): Promise<Answer<MissingSetting[]>> {
 	const theApp = await readTheApp(abortSignal)
 	if (!theApp.ok) return theApp
 	if (theApp.value === undefined) return { ok: true, value: [] }
 	return read(missingPath, z.array(MissingSetting), abortSignal)
 }
+
+// The engine asks every keyed provider for its models to answer, so the parts of a page that show
+// what's missing share one read.
+const missingRead = sharedRead(readMissingOnce)
+
+/**
+ * What the deployed app still needs before a run can start: nothing without an app. Callers that
+ * ask at the same time share one read, unless `forgetMissing` was called in between.
+ */
+export const readMissing: (abortSignal: AbortSignal) => Promise<Answer<MissingSetting[]>> = missingRead.read
+
+/** Makes the next `readMissing` read afresh: after a change a read under way may miss. */
+export const forgetMissing: () => void = missingRead.forget

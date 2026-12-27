@@ -36,11 +36,11 @@ const notSetText = 'not set'
 /** Whether the app still needs `name`, why, and the example value it gave. */
 function neededFor(name: string, missing: readonly MissingSetting[]): Pick<ShownCredential, 'needed' | 'neededBecause' | 'example'> {
 	const settings = missing.filter((candidate) => credentialOf(candidate) === name)
-	const example = settings.find((setting) => setting.fix.kind === 'credential' && setting.fix.example !== undefined)
+	const examples = settings.flatMap(({ fix }) => (fix.kind === 'credential' && fix.example !== undefined ? [fix.example] : []))
 	return {
 		needed: settings.length > 0,
 		neededBecause: settings.map(({ message }) => message).join(' '),
-		example: example?.fix.kind === 'credential' ? (example.fix.example ?? '') : '',
+		example: examples[0] ?? '',
 	}
 }
 
@@ -97,7 +97,8 @@ export function shownCredentials(
 	)
 }
 
-/** What a row shows: a row whose credential shows the same is kept as it is. */
+/** What a row shows: a row whose credential shows the same is kept as it is, with a light box it may have open. */
 export function rowKey({ name, stateText, stored, settable, needed, neededBecause, example }: ShownCredential): string {
-	return JSON.stringify([name, stateText, stored, settable, needed, neededBecause, example])
+	// Only a stored credential's row shows why it's needed, so the reason only rebuilds that row.
+	return JSON.stringify([name, stateText, stored, settable, needed, choice(stored, neededBecause, ''), example])
 }
