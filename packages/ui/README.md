@@ -108,6 +108,6 @@ pnpm --filter @mesh-flow/ui build   # the server into dist, the page into dist/a
 pnpm --filter @mesh-flow/ui test
 ```
 
-The browser test runs the built page against a stand-in engine, in Chrome, or in the Chromium at `CHROMIUM_PATH`.
+The browser test runs the built page against a stand-in engine, in Chrome, or in the Chromium at `CHROMIUM_PATH`. It saves a screenshot of each page it checks to `test-results/screenshots/` (`takeScreenshot(page, 'runs')` in `test/support/screenshot.mts`), which CI uploads as the `ui-screenshots` artifact, so a pull request can show what a change looks like.
 
 The page lives in `app/`, a rooted app laid out in vertical slices (a folder per page with its `_routes.mts`), with rooted's four CSS layers: `index.tokens.css`, `index.theme.css`, the shell's stylesheet and one per component. Its Vite config is a plain one with rooted's CSS loader and route discovery, not `rootedManifest`: the PWA, SEO and pre-rendering that brings are for public sites.

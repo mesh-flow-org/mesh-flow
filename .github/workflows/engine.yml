@@ -35,6 +35,13 @@ jobs:
       - run: pnpm --filter @mesh-flow/duration --filter @mesh-flow/protocol --filter @mesh-flow/build --filter @mesh-flow/gateway --filter @mesh-flow/engine --filter @mesh-flow/core --filter @mesh-flow/git --filter @mesh-flow/code-repository --filter @mesh-flow/github --filter @mesh-flow/gitlab --filter @mesh-flow/atlassian --filter @mesh-flow/aws --filter @mesh-flow/toolchain-dotnet --filter @mesh-flow/toolchain-node --filter @mesh-flow/preset-development --filter @mesh-flow/ui --filter @example/github-issue --filter @example/big-repo typecheck
       - run: pnpm --filter @mesh-flow/engine... --filter @mesh-flow/github... --filter @mesh-flow/gitlab... --filter @mesh-flow/atlassian... --filter @mesh-flow/aws... --filter @mesh-flow/toolchain-dotnet... --filter @mesh-flow/toolchain-node... --filter @mesh-flow/preset-development... --filter @mesh-flow/ui... build
       - run: pnpm --filter @mesh-flow/duration --filter @mesh-flow/protocol --filter @mesh-flow/build --filter @mesh-flow/gateway --filter @mesh-flow/engine --filter @mesh-flow/core --filter @mesh-flow/git --filter @mesh-flow/code-repository --filter @mesh-flow/github --filter @mesh-flow/gitlab --filter @mesh-flow/atlassian --filter @mesh-flow/aws --filter @mesh-flow/toolchain-dotnet --filter @mesh-flow/toolchain-node --filter @mesh-flow/preset-development --filter @mesh-flow/ui test
+      # What the UI's browser tests saw, for a pull request to show. Kept when a test fails too.
+      - if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: packages/ui/test-results/screenshots/
+          if-no-files-found: ignore
       # The example apps build and describe themselves with the packages just built.
       - run: pnpm --filter @example/github-issue --filter @example/big-repo build
       # The packages as npm publishes them, installed in an app outside the workspace.
