@@ -33,7 +33,7 @@ function sendValue(name: string, value: string, abortSignal: AbortSignal): Promi
 export const CredentialValueForm = component<CredentialValueFormOptions>({
 	name: 'credential-value-form',
 	styles,
-	onMount({ append, element, options, signal }) {
+	onMount({ append, element, options, signal: abortSignal }) {
 		const { name, stored, on } = options
 		const action = choice(stored, 'Replace', 'Set')
 		const status = formStatus(element)
@@ -86,8 +86,8 @@ export const CredentialValueForm = component<CredentialValueFormOptions>({
 				on: {
 					submit: submitForm({
 						status,
-						abortSignal: signal,
-						send: (sent, abortSignal) => sendValue(name, formText(sent, 'value'), abortSignal),
+						abortSignal,
+						send: (sent) => sendValue(name, formText(sent, 'value'), abortSignal),
 						completed() {
 							value.type = 'password'
 							on?.completed?.()

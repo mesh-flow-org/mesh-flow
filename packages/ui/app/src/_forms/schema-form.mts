@@ -29,7 +29,7 @@ export interface SchemaFormOptions {
 export const SchemaForm = component<SchemaFormOptions>({
 	name: 'schema-form',
 	styles,
-	onMount({ append, element, options, signal }) {
+	onMount({ append, element, options, signal: abortSignal }) {
 		const { schema, submitLabel, send, on } = options
 		const status = formStatus(element)
 		const fields = fieldsOf(schema)
@@ -75,8 +75,8 @@ export const SchemaForm = component<SchemaFormOptions>({
 				on: {
 					submit: submitForm({
 						status,
-						abortSignal: signal,
-						send: async (form, abortSignal) => {
+						abortSignal,
+						send: async (form) => {
 							const value = formValue(form)
 							if (!value.ok) return value
 							const checked = checkAgainst(schema, value.value)

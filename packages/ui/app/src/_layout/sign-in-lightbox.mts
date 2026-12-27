@@ -26,7 +26,7 @@ function isPrompted(signIn: SignInState): signIn is PromptedSignIn {
  */
 export const SignInLightbox = component({
 	name: 'sign-in-lightbox',
-	onMount({ element, signal }) {
+	onMount({ element, signal: abortSignal }) {
 		const closedByHand = new Set<string>()
 		let shown: { readonly key: string; readonly over: AbortController } | undefined
 
@@ -54,13 +54,13 @@ export const SignInLightbox = component({
 						}),
 					],
 				},
-				AbortSignal.any([signal, over.signal]),
+				AbortSignal.any([abortSignal, over.signal]),
 			)
 			if (!over.signal.aborted) closedByHand.add(key)
 			shown = undefined
 		}
 
-		const check = async (abortSignal: AbortSignal) => {
+		const check = async () => {
 			const signIns = await read('/engine/sign-ins', z.array(SignInState), abortSignal)
 			if (!signIns.ok || abortSignal.aborted) return
 			const prompted = signIns.value.filter(isPrompted)
@@ -70,10 +70,10 @@ export const SignInLightbox = component({
 			if (next !== undefined) void show(next)
 		}
 
-		const refresh = refresher(check, signal)
+		const refresh = refresher(check, abortSignal)
 		onChange((change) => {
 			if (change.kind !== 'run') refresh()
-		}, signal)
+		}, abortSignal)
 		refresh()
 	},
 })

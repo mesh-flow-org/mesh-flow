@@ -106,7 +106,7 @@ async function confirmedAction(
 /**
  * Does actions to runs as {@link confirmedAction} does, one per run at a time, so a double click
  * doesn't send a second one that's refused: a second while one is under way answers `undefined`.
- * Aborting `abortSignal`, the page's `signal`, takes an open question away and answers no.
+ * Aborting `abortSignal`, the page's, takes an open question away and answers no.
  */
 export function oneActionPerRun(
 	element: ElementFactory,
