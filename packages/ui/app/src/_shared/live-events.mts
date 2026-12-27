@@ -12,7 +12,7 @@ export type EngineChange =
 
 const listeners = new Set<(change: EngineChange) => void>()
 
-/** Calls `listener` with each change until `abortSignal` aborts, such as the component's `signal`. */
+/** Calls `listener` with each change until `abortSignal` aborts, such as the component's. */
 export function onChange(listener: (change: EngineChange) => void, abortSignal: AbortSignal): void {
 	if (abortSignal.aborted) return
 	// The same function twice is two listeners.

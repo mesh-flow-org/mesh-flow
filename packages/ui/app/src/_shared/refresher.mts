@@ -3,8 +3,8 @@
  * often it was asked. For pages that refresh on every change of the engine's, which can come in bursts.
  *
  * ```ts
- * const refresh = refresher(show, signal)
- * onChange(() => refresh(), signal)
+ * const refresh = refresher(show, abortSignal)
+ * onChange(() => refresh(), abortSignal)
  * ```
  */
 export function refresher(check: (abortSignal: AbortSignal) => Promise<void>, abortSignal: AbortSignal): () => void {

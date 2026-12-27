@@ -8,6 +8,7 @@
 
 	--font: system-ui, sans-serif;
 	--font-mono: ui-monospace, monospace;
+	--font-size-small: 0.85em;
 
 	--space-xs: 0.25rem;
 	--space-s: 0.5rem;
@@ -15,6 +16,8 @@
 	--space-l: 2rem;
 
 	--line: 1px solid var(--color-line);
+	/* The left edge of what still needs something done. */
+	--mark-line: 4px solid var(--color-fg);
 
 	--page-width: 1100px;
 	--form-width: 32rem;

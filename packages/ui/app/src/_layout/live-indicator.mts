@@ -9,7 +9,7 @@ import { pollInterval } from '../_shared/poll.mts'
  */
 export const LiveIndicator = component({
 	name: 'live-indicator',
-	onMount({ append, element, signal }) {
+	onMount({ append, element, signal: abortSignal }) {
 		const shown = append(
 			element('span', {
 				role: 'status',
@@ -24,7 +24,7 @@ export const LiveIndicator = component({
 			})
 		}
 		show()
-		liveStatus.on('change', signal, show)
-		engineStatus.on('change', signal, show)
+		liveStatus.on('change', abortSignal, show)
+		engineStatus.on('change', abortSignal, show)
 	},
 })
