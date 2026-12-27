@@ -91,9 +91,9 @@ export const CredentialsPage = component({
 			showProblems(...(providers.ok ? [] : [`Provider keys can't be set now: ${providers.error}`]))
 		}
 
-		// Only the latest refresh is shown, so a slower earlier one can't put older rows back. Answers
-		// whether this one was shown.
+		// Only the latest refresh is shown, so a slower earlier one can't put older rows back.
 		let latestRefresh = 0
+		/** Reads the credentials and shows them, unless a later refresh started. Answers whether this one was shown. */
 		async function show(): Promise<boolean> {
 			latestRefresh += 1
 			const refresh = latestRefresh
@@ -127,8 +127,9 @@ export const CredentialsPage = component({
 			editButtonOf(linked)?.click()
 		}
 
+		/** Adds a credential in a light box, then shows the credentials again if one was set. */
 		const addAndShow = async () => {
-			if (await addCredential(element, abortSignal)) await show()
+			if (await addCredential(abortSignal)) await show()
 		}
 
 		append(

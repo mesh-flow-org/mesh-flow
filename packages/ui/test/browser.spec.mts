@@ -493,33 +493,32 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Arrange
 		const { page, url, engine } = await openUi(browser)
 		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
-		const prompt = awsPrompt
 
 		// Act
 		await page.goto(url)
 		await page.getByRole('link', { name: 'New run' }).waitFor()
-		engine.setSignIns([{ connector: 'aws', prompt }])
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
 		await dialog.waitFor()
 		const shown = await dialog.textContent()
 		const link = await dialog.getByRole('link').getAttribute('href')
 		await takeScreenshot(page, 'sign-in-lightbox')
 		engine.setSignIns([])
 		await dialog.waitFor({ state: 'detached' })
-		engine.setSignIns([{ connector: 'aws', prompt }])
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
 		await dialog.waitFor()
 		await dialog.getByRole('button', { name: 'Close' }).click()
 		await dialog.waitFor({ state: 'detached' })
 		// The closed code is listed first, so the box that opens shows it stays closed.
 		engine.setSignIns([
-			{ connector: 'aws', prompt },
-			{ connector: 'tracker', prompt: { ...prompt, code: 'WXYZ-1234' } },
+			{ connector: 'aws', prompt: awsPrompt },
+			{ connector: 'tracker', prompt: { ...awsPrompt, code: 'WXYZ-1234' } },
 		])
 		await page.getByRole('dialog', { name: 'Sign in to tracker' }).waitFor()
 		const reopened = await dialog.count()
 
 		// Assert
-		expect(shown).toContain(prompt.code)
-		expect(link).toBe(prompt.url)
+		expect(shown).toContain(awsPrompt.code)
+		expect(link).toBe(awsPrompt.url)
 		expect(reopened).toBe(0)
 	})
 
@@ -527,20 +526,19 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Arrange
 		const { page, url, engine } = await openUi(browser)
 		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
-		const prompt = awsPrompt
 		const newCode = 'IJKL-MNOP'
 
 		// Act
 		await page.goto(url)
 		await page.getByRole('link', { name: 'New run' }).waitFor()
-		engine.setSignIns([{ connector: 'aws', prompt }])
-		await dialog.getByText(prompt.code).waitFor()
-		engine.setSignIns([{ connector: 'aws', prompt: { ...prompt, code: newCode } }])
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
+		await dialog.getByText(awsPrompt.code).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt: { ...awsPrompt, code: newCode } }])
 		await dialog.getByText(newCode).waitFor()
 		const shown = await dialog.textContent()
 
 		// Assert
-		expect(shown).not.toContain(prompt.code)
+		expect(shown).not.toContain(awsPrompt.code)
 	})
 
 	test('gives focus back once a light box closes, and stays open after a drag that lets go beside it', async ({ browser }) => {
