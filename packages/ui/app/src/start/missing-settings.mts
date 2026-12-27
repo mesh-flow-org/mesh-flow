@@ -7,10 +7,16 @@ import { refresher } from '../_shared/refresher.mts'
 import { MissingSetting } from '../_shared/settings.mts'
 import { missingPath } from '../_shared/the-app.mts'
 
-/** What to do once nothing is missing. */
+/** What the wizard tells whoever shows it, as an element's `on` does. */
+interface MissingSettingsEvents {
+	/** Once nothing is missing, at once when nothing was: show what comes next. */
+	readonly completed: () => void
+}
+
+/** Who hears the wizard complete. */
 export interface MissingSettingsOptions {
-	/** Called once nothing is missing, at once when nothing was. Show what comes next. */
-	readonly complete: () => void
+	/** Hears `completed` once nothing is missing. */
+	readonly on: MissingSettingsEvents
 }
 
 /**
@@ -19,10 +25,10 @@ export interface MissingSettingsOptions {
  */
 export const MissingSettings = component<MissingSettingsOptions>({
 	name: 'missing-settings',
-	onMount({ append, element, create, options, signal }) {
-		const { complete } = options
+	onMount({ append, element, create, options, signal: abortSignal }) {
+		const { on } = options
 		const content = append(element('div'))
-		const show = async (abortSignal: AbortSignal): Promise<void> => {
+		const show = async (): Promise<void> => {
 			const missing = await read(missingPath, z.array(MissingSetting), abortSignal)
 			if (abortSignal.aborted) return
 			if (!missing.ok) {
@@ -31,7 +37,7 @@ export const MissingSettings = component<MissingSettingsOptions>({
 			}
 			if (missing.value.length === 0) {
 				content.replaceChildren()
-				complete()
+				on.completed()
 				return
 			}
 			content.replaceChildren(
@@ -42,8 +48,10 @@ export const MissingSettings = component<MissingSettingsOptions>({
 					element('section', {
 						children: create(FixForm, {
 							setting,
-							done() {
-								refresh()
+							on: {
+								completed() {
+									refresh()
+								},
 							},
 						}),
 					}),
@@ -60,7 +68,7 @@ export const MissingSettings = component<MissingSettingsOptions>({
 			)
 		}
 		// A Set and a Check again close together run one after the other, so an older answer never shows last.
-		const refresh = refresher(show, signal)
+		const refresh = refresher(show, abortSignal)
 		refresh()
 	},
 })

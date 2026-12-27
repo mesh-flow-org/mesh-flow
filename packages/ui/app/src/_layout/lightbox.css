@@ -1,0 +1,36 @@
+.lightbox {
+	/* The box's own padding sits on its body: a click on the dialog itself is a click beside the box. */
+	padding: 0;
+	width: min(48rem, calc(100vw - 2 * var(--space-m)));
+	max-height: calc(100vh - 2 * var(--space-l));
+	border: var(--line);
+	background: var(--color-bg);
+	color: var(--color-fg);
+}
+
+.lightbox::backdrop {
+	background: rgb(0 0 0 / 0.45);
+}
+
+.header {
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+	padding: var(--space-s) var(--space-m);
+	border-bottom: var(--line);
+	background: var(--color-fill);
+}
+
+.heading {
+	flex: 1;
+	margin: 0;
+	font-size: 1.1rem;
+}
+
+.body {
+	padding: var(--space-m);
+}
+
+.body > :last-child {
+	margin-bottom: 0;
+}

@@ -1,0 +1,102 @@
+import { choice, component, optional } from '@rooted/components'
+import { send, type Answer } from '../_shared/api.mts'
+import { credentialPath, isWebhookCredential, NoContent, providerKeyPath, providerOfCredential } from '../_shared/settings.mts'
+import styles from './forms.css'
+import { formStatus, generateHint, submitActions, type FormEvents } from './form-parts.mts'
+import { formText } from './form-text.mts'
+import { randomSecret } from './random-secret.mts'
+import { submitForm } from './submit-form.mts'
+
+/** Which credential the form sets, and what happens after. */
+export interface CredentialValueFormOptions {
+	/** The credential to set or replace. */
+	readonly name: string
+	/** Whether it's stored now: then it's replaced rather than set. */
+	readonly stored: boolean
+	/** Hears `completed` once the value is set. */
+	readonly on?: FormEvents | undefined
+}
+
+/**
+ * Sends a credential's value. A provider's key goes through its provider, which ties it to the
+ * origin the config sends it to.
+ */
+function sendValue(name: string, value: string, abortSignal: AbortSignal): Promise<Answer<unknown>> {
+	const provider = providerOfCredential(name)
+	if (provider === undefined) return send('PUT', credentialPath(name), { value }, NoContent, abortSignal)
+	return send('PUT', providerKeyPath(provider), { key: value }, NoContent, abortSignal)
+}
+
+/**
+ * Sets or replaces the value of the credential `name`, which goes in and never comes back. A webhook
+ * secret can be generated, shown once, to copy into the webhook's settings on the other side.
+ */
+export const CredentialValueForm = component<CredentialValueFormOptions>({
+	name: 'credential-value-form',
+	styles,
+	onMount({ append, element, options, signal: abortSignal }) {
+		const { name, stored, on } = options
+		const isWebhook = isWebhookCredential(name)
+		const action = choice(stored, 'Replace', 'Set')
+		const status = formStatus(element)
+		const value = element('input', {
+			name: 'value',
+			type: 'password',
+			required: true,
+			autocomplete: 'off',
+			autofocus: true,
+			aria: {
+				label: `Value of ${name}`,
+			},
+		})
+		const generate = element('button', {
+			type: 'button',
+			textContent: 'Generate',
+			on: {
+				click() {
+					value.type = 'text'
+					value.value = randomSecret()
+				},
+			},
+		})
+		append(
+			element('form', {
+				classes: styles.form,
+				children: [
+					element('p', {
+						classes: styles.fixed,
+						children: [
+							'Credential ',
+							element('code', {
+								textContent: name,
+							}),
+						],
+					}),
+					optional(
+						isWebhook,
+						element('p', {
+							classes: styles.hint,
+							textContent: generateHint,
+						}),
+					),
+					element('label', {
+						children: [choice(stored, 'New value', 'Value'), value],
+					}),
+					submitActions(element, action, ...choice(isWebhook, [generate], [])),
+					status,
+				],
+				on: {
+					submit: submitForm({
+						status,
+						abortSignal,
+						send: (sent) => sendValue(name, formText(sent, 'value'), abortSignal),
+						completed() {
+							value.type = 'password'
+							on?.completed?.()
+						},
+					}),
+				},
+			}),
+		)
+	},
+})
