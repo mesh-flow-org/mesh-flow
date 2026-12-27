@@ -17,7 +17,9 @@ export interface CredentialFormOptions {
 	 * setting rather than a secret, so its value is shown as it's typed.
 	 */
 	readonly example?: string | undefined
-	/** `completed` once the credential is set. */
+	/** A line above the fields, such as what Generate is for. */
+	readonly hint?: string | undefined
+	/** Hears `completed` once the credential is set. */
 	readonly on?: FormEvents | undefined
 }
 
@@ -29,7 +31,7 @@ export const CredentialForm = component<CredentialFormOptions>({
 	name: 'credential-form',
 	styles,
 	onMount({ append, element, options, signal: abortSignal }) {
-		const { name, example, on } = options
+		const { name, example, hint, on } = options
 		const status = formStatus(element)
 		const valueType = choice(example === undefined, 'password', 'text')
 		const value = element('input', {
@@ -53,6 +55,12 @@ export const CredentialForm = component<CredentialFormOptions>({
 			element('form', {
 				classes: styles.form,
 				children: [
+					hint === undefined
+						? undefined
+						: element('p', {
+								classes: styles.hint,
+								textContent: hint,
+							}),
 					name === undefined
 						? element('label', {
 								children: [

@@ -2,7 +2,7 @@ import { choice, component, optional } from '@rooted/components'
 import { send, type Answer } from '../_shared/api.mts'
 import { credentialPath, isWebhookCredential, NoContent, providerKeyPath, providerOfCredential } from '../_shared/settings.mts'
 import styles from './forms.css'
-import { formStatus, submitActions, type FormEvents } from './form-parts.mts'
+import { formStatus, generateHint, submitActions, type FormEvents } from './form-parts.mts'
 import { formText } from './form-text.mts'
 import { randomSecret } from './random-secret.mts'
 import { submitForm } from './submit-form.mts'
@@ -18,7 +18,7 @@ export interface CredentialValueFormOptions {
 	 * one is a setting rather than a secret, so its value is shown as it's typed.
 	 */
 	readonly example: string
-	/** `completed` once the value is sent. */
+	/** Hears `completed` once the value is set. */
 	readonly on?: FormEvents | undefined
 }
 
@@ -42,6 +42,7 @@ export const CredentialValueForm = component<CredentialValueFormOptions>({
 	onMount({ append, element, options, signal: abortSignal }) {
 		const { name, stored, example, on } = options
 		const valueType = choice(example === '', 'password', 'text')
+		const isWebhook = isWebhookCredential(name)
 		const action = choice(stored, 'Replace', 'Set')
 		const status = formStatus(element)
 		const value = element('input', {
@@ -79,16 +80,16 @@ export const CredentialValueForm = component<CredentialValueFormOptions>({
 						],
 					}),
 					optional(
-						isWebhookCredential(name),
+						isWebhook,
 						element('p', {
 							classes: styles.hint,
-							textContent: "Generate makes one: copy it into the webhook's settings on the other side before you set it.",
+							textContent: generateHint,
 						}),
 					),
 					element('label', {
 						children: [choice(stored, 'New value', 'Value'), value],
 					}),
-					choice(isWebhookCredential(name), submitActions(element, action, generate), submitActions(element, action)),
+					submitActions(element, action, ...choice(isWebhook, [generate], [])),
 					status,
 				],
 				on: {

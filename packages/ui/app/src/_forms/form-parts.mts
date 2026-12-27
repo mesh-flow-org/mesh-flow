@@ -7,6 +7,9 @@ export interface FormEvents {
 	readonly completed?: (() => void) | undefined
 }
 
+/** What a webhook secret's form says about its Generate button. */
+export const generateHint = "Generate makes one: copy it into the webhook's settings on the other side before you set it."
+
 /** Where a form says why it was refused: hidden while it's empty, and read out when it changes. */
 export function formStatus(element: ElementFactory): HTMLParagraphElement {
 	return element('p', {

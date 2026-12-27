@@ -369,7 +369,9 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		setSignIns: (underWay) => {
 			const connectorsChanged = new Set([...signIns, ...underWay].map(({ connector }) => connector))
 			signIns = underWay
-			for (const connector of connectorsChanged) for (const signInListener of signInListeners) signInListener(connector)
+			for (const connector of connectorsChanged) {
+				for (const signInListener of signInListeners) signInListener(connector)
+			}
 		},
 	}
 }

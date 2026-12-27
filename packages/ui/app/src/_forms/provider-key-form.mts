@@ -10,7 +10,7 @@ import { submitForm } from './submit-form.mts'
 export interface ProviderKeyFormOptions {
 	/** The provider's name. */
 	readonly provider: string
-	/** `completed` once the key is set. */
+	/** Hears `completed` once the key is set. */
 	readonly on?: FormEvents | undefined
 }
 

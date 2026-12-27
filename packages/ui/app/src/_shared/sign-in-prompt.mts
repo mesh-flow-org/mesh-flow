@@ -1,5 +1,5 @@
 import type { ElementFactory } from '@rooted/components/elements'
-import type { SignInState } from './settings.mts'
+import type { SignInPrompt } from './settings.mts'
 import { shownTime } from './shown-time.mts'
 
 /** The schemes a sign-in address may have to be a link: anything else a service sends shows as text. */
@@ -22,7 +22,7 @@ export function signInLink(element: ElementFactory, url: string): HTMLAnchorElem
 }
 
 /** Where to sign in, with which code and until when: "Open <link> and enter <code>, before <time>." */
-export function signInPromptLine(element: ElementFactory, prompt: NonNullable<SignInState['prompt']>): (Node | string)[] {
+export function signInPromptLine(element: ElementFactory, prompt: SignInPrompt): (Node | string)[] {
 	return [
 		'Open ',
 		signInLink(element, prompt.url),

@@ -7,10 +7,16 @@ import { refresher } from '../_shared/refresher.mts'
 import { MissingSetting } from '../_shared/settings.mts'
 import { missingPath } from '../_shared/the-app.mts'
 
-/** What the wizard tells whoever shows it. */
+/** What the wizard tells whoever shows it, as an element's `on` does. */
+interface MissingSettingsEvents {
+	/** Once nothing is missing, at once when nothing was: show what comes next. */
+	readonly completed: () => void
+}
+
+/** Who hears the wizard complete. */
 export interface MissingSettingsOptions {
-	/** `completed` once nothing is missing, at once when nothing was: show what comes next. */
-	readonly on: { readonly completed: () => void }
+	/** Hears `completed` once nothing is missing. */
+	readonly on: MissingSettingsEvents
 }
 
 /**

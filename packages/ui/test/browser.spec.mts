@@ -65,6 +65,17 @@ async function openUi(browser: Browser, options: StandInOptions = {}): Promise<{
 	return { page, url: served.url, engine }
 }
 
+/** The accessible name of what has focus on `page` now: its `aria-label`, else its text. */
+function focusedName(page: Page): Promise<string | null> {
+	return page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? null")
+}
+
+/** The page's top left corner, which a light box in the middle never covers. */
+const besideTheBox = { x: 5, y: 5 }
+
+/** The code an AWS device sign-in hands out, and where to enter it. */
+const awsPrompt = { url: 'https://device.sso.example.com/', code: 'ABCD-EFGH', expiresAt: '2026-11-23T08:10:00.000Z' }
+
 /** As `follow-bottom.mts` has it: how close to the bottom counts as at the bottom. */
 const bottomSlackPx = 48
 
@@ -348,7 +359,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await dialog.waitFor({ state: 'detached' })
 		await setKey.click()
 		await dialog.waitFor()
-		await page.mouse.click(5, 5)
+		await page.mouse.click(besideTheBox.x, besideTheBox.y)
 		await dialog.waitFor({ state: 'detached' })
 		await setKey.click()
 		await dialog.getByRole('button', { name: 'Close' }).click()
@@ -416,6 +427,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await takeScreenshot(page, 'runs-continue-question')
 		await dialog.getByRole('button', { name: 'Cancel' }).click()
 		await dialog.waitFor({ state: 'detached' })
+		const focusedAfterCancel = await focusedName(page)
 		await continueButton.click()
 		await dialog.waitFor()
 		await page.keyboard.press('Escape')
@@ -425,6 +437,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await dialog.getByRole('button', { name: 'Continue' }).click()
 
 		// Assert
+		expect(focusedAfterCancel).toBe(`Continue ${run}`)
 		expect(question).toContain('build v0')
 		expect(question).toContain('build v1 is deployed')
 		expect(afterNo).toContain('stopped')
@@ -516,6 +529,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
 		await dialog.getByLabel('Value of provider/anthropic').fill('sk-test')
 		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await dialog.waitFor({ state: 'detached' })
 		await removeKey.click()
 		await removeKey.waitFor({ state: 'detached' })
 		const keyState = await page
@@ -532,33 +546,83 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Arrange
 		const { page, url, engine } = await openUi(browser)
 		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
-		const prompt = { url: 'https://device.sso.example.com/', code: 'ABCD-EFGH', expiresAt: '2026-11-23T08:10:00.000Z' }
 
 		// Act
 		await page.goto(url)
 		await page.getByRole('button', { name: 'New run' }).waitFor()
-		engine.setSignIns([{ connector: 'aws', prompt }])
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
 		await dialog.waitFor()
 		const shown = await dialog.textContent()
 		const link = await dialog.getByRole('link').getAttribute('href')
 		await takeScreenshot(page, 'sign-in-lightbox')
 		engine.setSignIns([])
 		await dialog.waitFor({ state: 'detached' })
-		engine.setSignIns([{ connector: 'aws', prompt }])
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
 		await dialog.waitFor()
 		await dialog.getByRole('button', { name: 'Close' }).click()
 		await dialog.waitFor({ state: 'detached' })
 		// The closed code is listed first, so the box that opens shows it stays closed.
 		engine.setSignIns([
-			{ connector: 'aws', prompt },
-			{ connector: 'tracker', prompt: { ...prompt, code: 'WXYZ-1234' } },
+			{ connector: 'aws', prompt: awsPrompt },
+			{ connector: 'tracker', prompt: { ...awsPrompt, code: 'WXYZ-1234' } },
 		])
 		await page.getByRole('dialog', { name: 'Sign in to tracker' }).waitFor()
 		const reopened = await dialog.count()
 
 		// Assert
-		expect(shown).toContain('ABCD-EFGH')
-		expect(link).toBe(prompt.url)
+		expect(shown).toContain(awsPrompt.code)
+		expect(link).toBe(awsPrompt.url)
 		expect(reopened).toBe(0)
+	})
+
+	test('shows the new code once a sign-in hands out another one', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const newCode = 'IJKL-MNOP'
+
+		// Act
+		await page.goto(url)
+		await page.getByRole('button', { name: 'New run' }).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
+		await dialog.getByText(awsPrompt.code).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt: { ...awsPrompt, code: newCode } }])
+		await dialog.getByText(newCode).waitFor()
+		const shown = await dialog.textContent()
+
+		// Assert
+		expect(shown).not.toContain(awsPrompt.code)
+	})
+
+	test('gives focus back once a light box closes, and stays open after a drag that lets go beside it', async ({ browser }) => {
+		// Arrange
+		const { page, url } = await openUi(browser)
+		const dialog = page.getByRole('dialog')
+		const value = dialog.getByLabel('Value of provider/anthropic')
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/credentials/', url).href)
+		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
+		await value.fill('sk-test')
+		await value.hover()
+		await page.mouse.down()
+		await page.mouse.move(besideTheBox.x, besideTheBox.y)
+		await page.mouse.up()
+		const openAfterDrag = await dialog.count()
+		await page.keyboard.press('Escape')
+		await dialog.waitFor({ state: 'detached' })
+		const focusedAfterEscape = await focusedName(page)
+		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
+		await value.fill('sk-test')
+		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await dialog.waitFor({ state: 'detached' })
+		await page.getByRole('button', { name: 'Replace provider/anthropic' }).waitFor()
+		const focusedAfterSet = await focusedName(page)
+
+		// Assert
+		expect(openAfterDrag).toBe(1)
+		expect(focusedAfterEscape).toBe('Set provider/anthropic')
+		expect(focusedAfterSet).toBe('Replace provider/anthropic')
 	})
 })

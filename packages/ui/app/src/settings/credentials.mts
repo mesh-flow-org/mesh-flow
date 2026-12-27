@@ -1,13 +1,13 @@
-import { component, cssClass, optional } from '@rooted/components'
+import { component } from '@rooted/components'
 import { z } from 'zod'
-import { CredentialForm } from '../_forms/credential-form.mts'
-import { CredentialRowForm } from '../_forms/credential-row-form.mts'
-import { showLightbox } from '../_layout/lightbox.mts'
+import { addCredential } from '../_forms/add-credential.mts'
+import { editButtonName } from '../_forms/credential-row-form.mts'
 import { keepRows, Table } from '../_layout/table.mts'
 import { read, type Answer } from '../_shared/api.mts'
 import { errorText } from '../_shared/error-text.mts'
 import { readMissing, settingsChanged } from '../_shared/missing-settings.mts'
 import { ListedProvider, type MissingSetting } from '../_shared/settings.mts'
+import { credentialRow } from './credential-row.mts'
 import styles from './settings.css'
 import { SettingsMenu } from './settings-menu.mts'
 import { rowKey, shownCredentials, type ShownCredential } from './shown-credentials.mts'
@@ -28,49 +28,16 @@ export const CredentialsPage = component({
 			classes: styles.section,
 		})
 
-		const changed = () => {
-			settingsChanged()
-			void show()
-		}
-
 		const newRow = (credential: ShownCredential) =>
-			element('tr', {
-				id: credential.name,
-				classes: cssClass(credential.isMissing, styles.missing),
-				children: [
-					element('td', {
-						children: [
-							element('code', {
-								textContent: credential.name,
-							}),
-							optional(
-								credential.isMissing,
-								element('div', {
-									classes: styles.muted,
-									textContent: 'Needed before a run can start',
-								}),
-							),
-						],
-					}),
-					element('td', {
-						textContent: credential.stateText,
-					}),
-					element('td', {
-						children: create(CredentialRowForm, {
-							name: credential.name,
-							stored: credential.stored,
-							settable: credential.settable,
-							example: credential.example,
-							on: {
-								completed: changed,
-							},
-						}),
-					}),
-				],
+			credentialRow(element, credential, {
+				changed() {
+					settingsChanged()
+					void showAndFocus(credential.name)
+				},
 			})
 
 		// The rows shown now, by what they show: a refresh keeps the rows that didn't change in place, so a
-		// row being typed in or sent from isn't rebuilt, and its request isn't aborted, when another one is done.
+		// row whose Remove is under way isn't rebuilt, and its request isn't aborted, when another one is done.
 		let shownRows = new Map<string, HTMLElement>()
 		const rowOf = (credential: ShownCredential) => shownRows.get(rowKey(credential)) ?? newRow(credential)
 		const body = element('tbody')
@@ -123,7 +90,8 @@ export const CredentialsPage = component({
 
 		// Only the latest refresh is shown, so a slower earlier one can't put older rows back.
 		let latestRefresh = 0
-		async function show(): Promise<void> {
+		/** Reads the credentials and shows them, unless a later refresh started. Answers whether this one was shown. */
+		async function show(): Promise<boolean> {
 			latestRefresh += 1
 			const refresh = latestRefresh
 			const [names, providers, missing] = await Promise.all([
@@ -131,44 +99,37 @@ export const CredentialsPage = component({
 				read('/settings/providers', z.array(ListedProvider), abortSignal),
 				readMissing(abortSignal),
 			])
-			if (abortSignal.aborted || refresh !== latestRefresh) return
+			if (abortSignal.aborted || refresh !== latestRefresh) return false
 			view(names, providers, missing)
+			return true
+		}
+
+		/** The Set or Replace button of the credential `name`'s row, if it has one. */
+		const editButtonOf = (name: string) =>
+			list.querySelector<HTMLButtonElement>(`tr[id="${CSS.escape(name)}"] button[name="${editButtonName}"]`)
+
+		/** Shows the credentials again, then puts focus on `name`'s row, which a change rebuilt. */
+		const showAndFocus = async (name: string) => {
+			if (await show()) editButtonOf(name)?.focus()
 		}
 
 		/**
-		 * Opens the form of the row the address links to, such as `#provider/anthropic`. The hash is
-		 * used as it is: a credential's name needs no URL decoding.
+		 * Opens the form of the row the address links to, such as `#provider/anthropic`, and takes the
+		 * hash off, so the same link opens it again. The hash is used as it is: a credential's name needs
+		 * no URL decoding.
 		 */
 		const openLinked = () => {
 			const linked = location.hash.slice(1)
-			if (linked === '') return
-			list.querySelector<HTMLButtonElement>(`tr[id="${CSS.escape(linked)}"] button[name="edit"]`)?.click()
+			if (linked === '' || abortSignal.aborted) return
+			history.replaceState(history.state, '', `${location.pathname}${location.search}`)
+			editButtonOf(linked)?.click()
 		}
 
-		/** Sets a credential that has no row yet, such as a generated webhook secret, in a light box. */
-		const addCredential = async () => {
-			const untilSent = new AbortController()
-			await showLightbox(
-				{
-					heading: 'Add a credential',
-					children: [
-						element('p', {
-							classes: styles.muted,
-							textContent:
-								"For a webhook secret, Generate makes one: copy it into the webhook's settings on the other side before you set it.",
-						}),
-						create(CredentialForm, {
-							on: {
-								completed() {
-									untilSent.abort()
-									changed()
-								},
-							},
-						}),
-					],
-				},
-				AbortSignal.any([abortSignal, untilSent.signal]),
-			)
+		/** Adds a credential in a light box, then shows the credentials again if one was set. */
+		const addAndShow = async () => {
+			if (!(await addCredential(abortSignal))) return
+			settingsChanged()
+			await show()
 		}
 
 		append(
@@ -186,7 +147,7 @@ export const CredentialsPage = component({
 				textContent: 'Add a credential',
 				on: {
 					click() {
-						void addCredential()
+						void addAndShow()
 					},
 				},
 			}),

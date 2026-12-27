@@ -12,12 +12,15 @@ export interface LightboxContent {
 
 /** What a light box tells whoever shows it, as an element's `on` does. */
 interface LightboxEvents {
-	/** Once it closed: by its Close button, Escape, a click beside it, or it leaving the page. */
+	/** Once it closed: by its Close button, Escape, a click beside it, its `until` signal, or it leaving the page. */
 	readonly closed: () => void
 }
 
-/** What a light box shows, and who hears it close. */
+/** What a light box shows, when it closes by itself, and who hears it close. */
 interface LightboxOptions extends LightboxContent {
+	/** Closes it once it aborts, as its Close button would, so focus goes back where it was. */
+	readonly until: AbortSignal
+	/** Hears `closed` once it closed, however that came about. */
 	readonly on: LightboxEvents
 }
 
@@ -26,6 +29,9 @@ const Lightbox = component<LightboxOptions>({
 	name: 'light-box',
 	styles,
 	onMount({ append, element, options, signal: abortSignal }) {
+		// A click beside the box closes it only when it also started there: a drag that selects a field's
+		// text and lets go beside the box ends in a click on the dialog too.
+		let isPressedBeside = false
 		const dialog = element('dialog', {
 			classes: styles.lightbox,
 			aria: {
@@ -35,9 +41,12 @@ const Lightbox = component<LightboxOptions>({
 				close() {
 					options.on.closed()
 				},
+				pointerdown(event) {
+					// The box's body covers all of it but its border, so this is a press beside it.
+					isPressedBeside = event.target === dialog
+				},
 				click(event) {
-					// The box's body covers all of it but its border, so this is a click beside it.
-					if (event.target === dialog) dialog.close()
+					if (isPressedBeside && event.target === dialog) dialog.close()
 				},
 			},
 			children: [
@@ -66,7 +75,7 @@ const Lightbox = component<LightboxOptions>({
 			],
 		})
 		append(dialog)
-		// Taking an open dialog off the page doesn't close it: it closes all the same.
+		// Taking an open dialog off the page doesn't close it, nor give focus back: it counts as closed.
 		abortSignal.addEventListener(
 			'abort',
 			() => {
@@ -75,6 +84,13 @@ const Lightbox = component<LightboxOptions>({
 			{ once: true },
 		)
 		dialog.showModal()
+		options.until.addEventListener(
+			'abort',
+			() => {
+				dialog.close()
+			},
+			{ once: true, signal: abortSignal },
+		)
 	},
 })
 
@@ -98,16 +114,15 @@ export async function showLightbox(content: LightboxContent, abortSignal: AbortS
 	}
 	const lightbox = createComponent(Lightbox, {
 		...content,
+		until: abortSignal,
 		on: {
 			closed,
 		},
 	})
-	abortSignal.addEventListener('abort', closed, { once: true })
 	document.body.append(lightbox)
 	try {
 		await promise
 	} finally {
-		abortSignal.removeEventListener('abort', closed)
 		lightbox.remove()
 	}
 }
