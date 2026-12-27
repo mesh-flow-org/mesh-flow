@@ -59,7 +59,6 @@ export const RunPage = component<RunPageOptions>({
 		const usage = element('section', {
 			classes: styles.section,
 		})
-		const dialogs = element('div')
 		const tailButton = element('button', {
 			type: 'button',
 			classes: styles.tail,
@@ -75,7 +74,7 @@ export const RunPage = component<RunPageOptions>({
 		const bottom = followBottom(signal, (isFollowing) => {
 			tailButton.hidden = isFollowing
 		})
-		append(heading, facts, buttons, status, input, steps, waiting, usage, tailButton, dialogs)
+		append(heading, facts, buttons, status, input, steps, waiting, usage, tailButton)
 
 		const opened = new Map<string, boolean>()
 		const open: OpenState = {
@@ -87,7 +86,7 @@ export const RunPage = component<RunPageOptions>({
 		// The request forms stay as they are while the run waits on them, so a refresh doesn't clear what's typed.
 		let shownRequests = ''
 
-		const actOneAtATime = oneActionPerRun(dialogs, signal)
+		const actOneAtATime = oneActionPerRun(element, signal)
 		const act = async (record: RunRecord, action: RunAction, label: string) => {
 			const answer = await actOneAtATime(record, action, label)
 			if (answer === undefined || signal.aborted) return

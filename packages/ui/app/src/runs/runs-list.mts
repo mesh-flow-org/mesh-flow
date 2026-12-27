@@ -40,10 +40,9 @@ export const RunsList = component({
 			}),
 		)
 		const list = append(element('div'))
-		const dialogs = element('div')
-		append(actionError, dialogs)
+		append(actionError)
 
-		const actOneAtATime = oneActionPerRun(dialogs, signal)
+		const actOneAtATime = oneActionPerRun(element, signal)
 		const act = async (record: RunRecord, action: RunAction, label: string) => {
 			const answer = await actOneAtATime(record, action, label)
 			if (answer === undefined || signal.aborted) return

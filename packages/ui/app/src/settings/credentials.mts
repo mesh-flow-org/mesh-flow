@@ -2,6 +2,7 @@ import { component } from '@rooted/components'
 import { z } from 'zod'
 import { CredentialForm } from '../_forms/credential-form.mts'
 import { CredentialRowForm } from '../_forms/credential-row-form.mts'
+import { showLightbox } from '../_layout/lightbox.mts'
 import { keepRows, Table } from '../_layout/table.mts'
 import { read, type Answer } from '../_shared/api.mts'
 import { errorText } from '../_shared/error-text.mts'
@@ -11,11 +12,10 @@ import { SettingsMenu } from './settings-menu.mts'
 import { rowKey, shownCredentials, type ShownCredential } from './shown-credentials.mts'
 
 /**
- * The credentials by name, never their values, and the keys of the app's providers: set, replace
- * or remove one in its row, or set another one, such as a generated webhook secret. A refresh keeps
- * the rows that didn't change in place, with what's typed in them. A stored provider key whose
- * provider the config doesn't declare can only be removed. A link to `#<name>` puts the cursor in
- * that credential's row.
+ * The credentials by name, never their values, and the keys of the app's providers: set or replace
+ * one from its row in a light box, remove it, or add another one, such as a generated webhook
+ * secret. A refresh keeps the rows that didn't change in place. A stored provider key whose provider
+ * the config doesn't declare can only be removed. A link to `#<name>` opens that credential's form.
  */
 export const CredentialsPage = component({
 	name: 'credentials-page',
@@ -103,14 +103,38 @@ export const CredentialsPage = component({
 			view(names, providers)
 		}
 
-		/** Puts the cursor in the row the address links to, such as `#provider/anthropic`. The hash is used as it is: a credential's name needs no URL decoding. */
-		const focusLinked = () => {
+		/**
+		 * Opens the form of the row the address links to, such as `#provider/anthropic`. The hash is
+		 * used as it is: a credential's name needs no URL decoding.
+		 */
+		const openLinked = () => {
 			const linked = location.hash.slice(1)
 			if (linked === '') return
-			list
-				.querySelector(`tr[id="${CSS.escape(linked)}"]`)
-				?.querySelector('input')
-				?.focus()
+			list.querySelector<HTMLButtonElement>(`tr[id="${CSS.escape(linked)}"] button[name="edit"]`)?.click()
+		}
+
+		/** Sets a credential that has no row yet, such as a generated webhook secret, in a light box. */
+		const addCredential = async () => {
+			const sent = new AbortController()
+			await showLightbox(
+				{
+					heading: 'Add a credential',
+					children: [
+						element('p', {
+							classes: styles.muted,
+							textContent:
+								"For a webhook secret, Generate makes one: copy it into the webhook's settings on the other side before you set it.",
+						}),
+						create(CredentialForm, {
+							done() {
+								sent.abort()
+								void show()
+							},
+						}),
+					],
+				},
+				AbortSignal.any([signal, sent.signal]),
+			)
 		}
 
 		append(
@@ -123,27 +147,18 @@ export const CredentialsPage = component({
 					"Tokens and settings connectors look up, such as github/token, webhook secrets, as webhook/<webhook>, and the keys of the app's providers, as provider/<name>. Sealed on this machine; a value never comes back.",
 			}),
 			list,
-			element('section', {
-				classes: styles.section,
-				children: [
-					element('h2', {
-						textContent: 'Set a credential',
-					}),
-					element('p', {
-						classes: styles.muted,
-						textContent:
-							"For a webhook secret, Generate makes one: copy it into the webhook's settings on the other side before you set it.",
-					}),
-					create(CredentialForm, {
-						done() {
-							void show()
-						},
-					}),
-				],
+			element('button', {
+				type: 'button',
+				textContent: 'Add a credential',
+				on: {
+					click() {
+						void addCredential()
+					},
+				},
 			}),
 		)
-		window.addEventListener('hashchange', focusLinked, { signal })
+		window.addEventListener('hashchange', openLinked, { signal })
 		await show()
-		focusLinked()
+		openLinked()
 	},
 })

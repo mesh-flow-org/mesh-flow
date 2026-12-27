@@ -1,3 +1,4 @@
+import type { ElementFactory } from '@rooted/components/elements'
 import { confirmed } from '../_layout/confirm-dialog.mts'
 import { send, type Answer } from '../_shared/api.mts'
 import { RunRecord, runPath, type RunStatus } from '../_shared/runs.mts'
@@ -85,12 +86,12 @@ async function askBefore(record: RunRecord, action: RunAction, abortSignal: Abor
 }
 
 /**
- * Does `action` to `record` once the person said yes to what {@link askBefore} asks, in a dialog
- * put in `dialogs`, labelled `label`. Answers `undefined` when they said no or `abortSignal`
+ * Does `action` to `record` once the person said yes to what {@link askBefore} asks, in a light
+ * box made with `element`, labelled `label`. Answers `undefined` when they said no or `abortSignal`
  * aborted before the action was sent.
  */
 async function confirmedAction(
-	dialogs: HTMLElement,
+	element: ElementFactory,
 	record: RunRecord,
 	action: RunAction,
 	label: string,
@@ -98,17 +99,17 @@ async function confirmedAction(
 ): Promise<Answer<RunRecord> | undefined> {
 	const question = await askBefore(record, action, abortSignal)
 	if (abortSignal.aborted) return undefined
-	if (question !== undefined && !(await confirmed(dialogs, { message: question, confirmLabel: label }, abortSignal))) return undefined
+	if (question !== undefined && !(await confirmed(element, { message: question, confirmLabel: label }, abortSignal))) return undefined
 	return actOn(record.id, action, abortSignal)
 }
 
 /**
  * Does actions to runs as {@link confirmedAction} does, one per run at a time, so a double click
  * doesn't send a second one that's refused: a second while one is under way answers `undefined`.
- * `dialogs` has to be a place the page doesn't redraw, as a question leaving the page answers no.
+ * Aborting `abortSignal`, the page's `signal`, takes an open question away and answers no.
  */
 export function oneActionPerRun(
-	dialogs: HTMLElement,
+	element: ElementFactory,
 	abortSignal: AbortSignal,
 ): (record: RunRecord, action: RunAction, label: string) => Promise<Answer<RunRecord> | undefined> {
 	const acting = new Set<string>()
@@ -116,7 +117,7 @@ export function oneActionPerRun(
 		if (acting.has(record.id)) return undefined
 		acting.add(record.id)
 		try {
-			return await confirmedAction(dialogs, record, action, label, abortSignal)
+			return await confirmedAction(element, record, action, label, abortSignal)
 		} finally {
 			acting.delete(record.id)
 		}
