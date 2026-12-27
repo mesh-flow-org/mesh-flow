@@ -60,7 +60,7 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 
 	const remove = async (id: string): Promise<void> => {
 		if (existsSync(stateFile(id))) {
-			for (const pid of (await readState(id)).pids) killProcessGroup(pid, 'SIGKILL')
+			for (const pid of (await readState(id)).pids) sendToProcessGroup(pid, 'SIGKILL')
 		}
 		// A killed process can still write a file while it goes, which fails one rm with ENOTEMPTY.
 		await rm(path.join(root, id), { recursive: true, force: true, maxRetries: 5 })
@@ -110,7 +110,7 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 			async pause(abortSignal) {
 				abortSignal.throwIfAborted()
 				const state = await readState(id)
-				for (const pid of state.pids) killProcessGroup(pid, 'SIGSTOP')
+				for (const pid of state.pids) sendToProcessGroup(pid, 'SIGSTOP')
 				await writeState(id, { ...state, state: 'paused' })
 				running.delete(id)
 				return { backend: 'gvisor', id, specification: state.specification } satisfies PausedSandbox
@@ -135,7 +135,7 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 		async resume(paused, abortSignal) {
 			abortSignal.throwIfAborted()
 			const state = await readState(paused.id)
-			for (const pid of state.pids) killProcessGroup(pid, 'SIGCONT')
+			for (const pid of state.pids) sendToProcessGroup(pid, 'SIGCONT')
 			await writeState(paused.id, { ...state, state: 'running' })
 			return open(paused.id)
 		},
@@ -167,7 +167,8 @@ export async function pidsOf(root: string, id: string): Promise<readonly number[
 	return HostSandboxState.parse(JSON.parse(await readFile(path.join(root, id, 'state.json'), 'utf8'))).pids
 }
 
-function killProcessGroup(pid: number, processSignal: NodeJS.Signals): void {
+/** Sends `processSignal` to the process group led by `pid`, if it is still there. */
+function sendToProcessGroup(pid: number, processSignal: NodeJS.Signals): void {
 	try {
 		process.kill(-pid, processSignal)
 	} catch {

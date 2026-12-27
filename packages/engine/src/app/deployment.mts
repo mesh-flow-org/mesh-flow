@@ -61,7 +61,7 @@ const removeMaxRetries = 3
 
 /**
  * The app in `root`: a folder for the current version, and a `current` file that names it. Loads
- * what's there, as long as `openSignal` allows; a current version that can't be read is reported to
+ * what's there, as long as `openAbortSignal` allows; a current version that can't be read is reported to
  * `log` and left out, so the engine still starts and a deploy fixes it. Writes go one after another.
  *
  * A deploy writes the new version's folder whole before `current` names it, then removes the other

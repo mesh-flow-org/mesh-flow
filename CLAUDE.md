@@ -8,9 +8,8 @@ TypeScript in git, not something clicked together in a UI.
 
 - `docs/design.md`: the design, the decisions behind it, and what is still open.
 - `code-style.md`: how code is written here, beyond what the formatter and linter enforce. Read its
-  Names section before writing code: `abortSignal` (never `signal`) for an `AbortSignal`, and no
-  abbreviations. Follow code-style.md over the code around you; code that breaks it is a bug, not
-  a precedent.
+  Names section before writing code (`abortSignal`, never `signal`; no abbreviations), and follow
+  it over the code around you.
 - `docs/decisions.md`: alternatives that were considered and rejected or superseded, and why.
   Don't propose these again unless something new changes the trade-off; if it does, say what
   changed.

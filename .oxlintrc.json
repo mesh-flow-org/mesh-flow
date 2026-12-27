@@ -48,12 +48,12 @@
 			"rules": {
 				"eslint/id-length": "off",
 				"unicorn-js/name-replacements": "off",
-				"mesh-flow/abort-signal-member": "off"
+				"mesh-flow/abort-signal-name": "off"
 			}
 		}
 	],
 	"rules": {
-		"mesh-flow/abort-signal-member": "error",
+		"mesh-flow/abort-signal-name": "error",
 		"typescript/no-explicit-any": "error",
 		"typescript/no-invalid-void-type": "error",
 		"typescript/no-non-null-assertion": "error",
@@ -89,14 +89,9 @@
 					"applications": false,
 					"configuration": false,
 					// id-length already reports it.
-					"e": false,
-					// An AbortSignal is an abortSignal; platform options get signal: abortSignal.
-					"signal": { "abortSignal": true }
+					"e": false
 				},
 				// Names from other packages that we have to use as they are. One of our own only once the maintainer approved it.
-				// The word signal is ours only as abortSignal (an AbortSignal) or processSignal (SIGTERM and the like).
-				// Without these, names such as runAbortSignal would be asked to say runAbortAbortSignal.
-				"ignore": ["[aA]bort-?[sS]ignal", "[pP]rocess-?[sS]ignal"],
 				"allowList": {
 					"searchParams": true
 				}

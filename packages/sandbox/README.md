@@ -56,6 +56,9 @@ const backend = e2bBackend({ apiKey, templates: { 'node:26-slim': 'mesh-flow-nod
 `sandbox.startInBackground` starts a process that outlives the call and survives a pause, such as the workflow runtime. On E2B and microsandbox it needs `setsid` (util-linux) in the image.
 
 ```ts
+import { duration } from '@mesh-flow/duration'
+
+const abortSignal = duration.of('5m').toAbortSignal()
 const sandbox = await backend.create(
 	{
 		image: 'node:26-slim',
@@ -91,7 +94,9 @@ const resumed = await backend.resume(PausedSandbox.parse(record.paused), abortSi
 On shutdown, pause what's worth keeping and close the backend. `close` aborts calls in flight, destroys every sandbox it still runs and waits for cleanup still going, so nothing is left behind. The deadline bounds all of it:
 
 ```ts
-const deadline = AbortSignal.timeout(30_000)
+import { duration } from '@mesh-flow/duration'
+
+const deadline = duration.of('30s').toAbortSignal()
 await Promise.allSettled(running.map((sandbox) => sandbox.pause(deadline)))
 await backend.close(deadline)
 ```
@@ -107,9 +112,10 @@ for (const held of await backend.list(abortSignal)) {
 `abortable` bounds work that takes no signal, or may ignore it, by a signal of yours. The work keeps going, but the caller moves on when the signal aborts. Pass `discard` to clean up a value that arrives after the abort, such as a sandbox created too late:
 
 ```ts
+import { duration } from '@mesh-flow/duration'
 import { abortable } from '@mesh-flow/sandbox'
 
-const deadline = AbortSignal.timeout(30_000)
+const deadline = duration.of('30s').toAbortSignal()
 const paused = await abortable(sandbox.pause(deadline), deadline)
 
 // `createVm` stands for any SDK call that takes no signal and makes something that mustn't leak.

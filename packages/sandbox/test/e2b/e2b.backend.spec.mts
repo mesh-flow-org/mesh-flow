@@ -1,16 +1,15 @@
 import { duration } from '@mesh-flow/duration'
+import type { SandboxOpts } from 'e2b'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
 
 const sdk = vi.hoisted(() => {
-	// oxlint-disable-next-line mesh-flow/abort-signal-member -- stands in for the E2B SDK, whose option is called signal
-	const kill = vi.fn((_options: { signal: AbortSignal }) => Promise.resolve())
+	const kill = vi.fn((_options: Pick<SandboxOpts, 'signal'>) => Promise.resolve())
 	const create = vi.fn(
-		// oxlint-disable-next-line mesh-flow/abort-signal-member -- stands in for the E2B SDK, whose option is called signal
-		(_template: string, options: { signal: AbortSignal }) =>
+		(_template: string, options: SandboxOpts) =>
 			new Promise((resolve, reject) => {
-				if (options.signal.aborted) reject(new Error('aborted'))
-				options.signal.addEventListener('abort', () => {
+				if (options.signal?.aborted === true) reject(new Error('aborted'))
+				options.signal?.addEventListener('abort', () => {
 					reject(new Error('aborted'))
 				})
 				resolve({ sandboxId: 'e2b-sandbox-1', kill })

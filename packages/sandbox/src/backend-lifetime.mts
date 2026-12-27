@@ -15,7 +15,7 @@ export class BackendLifetime {
 	readonly #starting = new Set<string>()
 	readonly #pending = new Set<Promise<unknown>>()
 	/** Set once `close` is called; the signal its cleanup runs on. */
-	#closeSignal: AbortSignal | undefined
+	#closeAbortSignal: AbortSignal | undefined
 
 	/** Aborts on close only: for shared work that no single caller should be able to stop. */
 	get closing(): AbortSignal {
@@ -24,7 +24,7 @@ export class BackendLifetime {
 
 	/** The caller's signal, aborted on close as well. Throws once the backend is closed. */
 	bind(abortSignal: AbortSignal): AbortSignal {
-		if (this.#closeSignal !== undefined) throw new Error('This sandbox backend is closed.')
+		if (this.#closeAbortSignal !== undefined) throw new Error('This sandbox backend is closed.')
 		return AbortSignal.any([abortSignal, this.#closed.signal])
 	}
 
@@ -41,8 +41,8 @@ export class BackendLifetime {
 	 * removed right away, and this throws.
 	 */
 	track(id: string, remove: Remove): void {
-		if (this.#closeSignal !== undefined) {
-			this.keep(remove(this.#closeSignal)).catch(() => undefined)
+		if (this.#closeAbortSignal !== undefined) {
+			this.keep(remove(this.#closeAbortSignal)).catch(() => undefined)
 			throw new Error('This sandbox backend is closed.')
 		}
 		this.#running.set(id, remove)
@@ -84,7 +84,7 @@ export class BackendLifetime {
 	 * together at the end.
 	 */
 	async close(abortSignal: AbortSignal): Promise<void> {
-		this.#closeSignal = abortSignal
+		this.#closeAbortSignal = abortSignal
 		this.#closed.abort(new Error('The sandbox backend was closed.'))
 		const removals = [...this.#running].map(async ([id, remove]) => {
 			await remove(abortSignal)

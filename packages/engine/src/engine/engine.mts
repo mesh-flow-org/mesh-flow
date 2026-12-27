@@ -569,7 +569,7 @@ export class Engine {
 		}
 	}
 
-	/** Resumes a run's paused sandbox and marks the run running. `runSignal` is the drive's own. */
+	/** Resumes a run's paused sandbox and marks the run running. `runAbortSignal` is the drive's own. */
 	async #reattach(
 		id: RunId,
 		paused: PausedSandbox,
@@ -695,7 +695,7 @@ export class Engine {
 	#answerCall(id: RunId, channel: SandboxChannel, call: CallMessage, accepted: AcceptedCall, abortSignal: AbortSignal): void {
 		if (accepted.compromised !== undefined) {
 			this.#log(`Run ${id}: ${accepted.compromised}`)
-			void this.#halt(id, this.#cleanupSignal())
+			void this.#halt(id, this.#cleanupAbortSignal())
 				.then(() => this.#fail(id, new Error(accepted.compromised)))
 				.catch((error: unknown) => {
 					this.#log(`Couldn't fail run ${id} after a bad token: ${messageOf(error)}`)
@@ -722,7 +722,7 @@ export class Engine {
 				if (abortSignal.aborted) return
 				// The runtime would wait for the answer, and its token, until the run ends.
 				this.#log(`Answering call ${call.id} of run ${id} failed: ${messageOf(error)}`)
-				await this.#halt(id, this.#cleanupSignal())
+				await this.#halt(id, this.#cleanupAbortSignal())
 				await this.#fail(id, new Error(`Answering gateway call ${call.id} failed: ${messageOf(error)}`))
 			})
 			.catch((error: unknown) => {
@@ -745,7 +745,7 @@ export class Engine {
 		abortSignal: AbortSignal,
 	): Promise<void> {
 		await channel.answer(requestId, { value: answer }, abortSignal)
-		await this.#gateway?.settle(id, requestId, this.#cleanupSignal())
+		await this.#gateway?.settle(id, requestId, this.#cleanupAbortSignal())
 	}
 
 	/**
@@ -802,7 +802,7 @@ export class Engine {
 	/** Closes the run's gateway endpoints and returns its usage, with that of earlier attempts. */
 	async #closeGateway(id: RunId): Promise<RunUsage | undefined> {
 		if (this.#gateway === undefined) return this.get(id).usage
-		const used = await this.#gateway.closeRun(id, this.#cleanupSignal()).catch((error: unknown) => {
+		const used = await this.#gateway.closeRun(id, this.#cleanupAbortSignal()).catch((error: unknown) => {
 			this.#log(`Closing the gateway endpoints of run ${id} failed: ${messageOf(error)}`)
 			return {}
 		})
@@ -827,7 +827,7 @@ export class Engine {
 			// Nothing would ever answer it: the run would wait until it's stopped.
 			this.#log(`Run ${id} needs a sign-in to ${request.connector}, which no connector of this engine does.`)
 			try {
-				await this.#halt(id, this.#cleanupSignal())
+				await this.#halt(id, this.#cleanupAbortSignal())
 				await this.#fail(
 					id,
 					new Error(
@@ -871,7 +871,7 @@ export class Engine {
 			// The runtime would wait for the answer until the run ends, although the user signed in.
 			this.#log(`Answering the sign-in ${request.id} of run ${id} failed: ${messageOf(error)}`)
 			try {
-				await this.#halt(id, this.#cleanupSignal())
+				await this.#halt(id, this.#cleanupAbortSignal())
 				await this.#fail(id, new Error(`Answering the sign-in ${request.id} failed: ${messageOf(error)}`))
 			} catch (failing) {
 				this.#log(`Couldn't fail run ${id} after a sign-in's answer failed: ${messageOf(failing)}`)
@@ -898,7 +898,7 @@ export class Engine {
 
 	/** Stops a run once the caller has checked it may. Bounded by the cleanup timeout, not by the caller. */
 	async #stop(id: RunId): Promise<RunRecord> {
-		await this.#halt(id, this.#cleanupSignal())
+		await this.#halt(id, this.#cleanupAbortSignal())
 		const current = this.get(id)
 		// The run may have ended while it was being halted; how it ended stands.
 		if (finishedStatuses.has(current.status)) return current
@@ -954,13 +954,13 @@ export class Engine {
 			this.#log(`Left sandbox ${sandbox.id} of run ${id} to ${sandbox.backend}; this engine runs ${this.#backend.name}.`)
 			return
 		}
-		await this.#backend.remove(sandbox.id, this.#cleanupSignal()).catch((error: unknown) => {
+		await this.#backend.remove(sandbox.id, this.#cleanupAbortSignal()).catch((error: unknown) => {
 			this.#log(`Removing sandbox ${sandbox.id} of run ${id} failed: ${messageOf(error)}`)
 		})
 	}
 
 	/** Bounds cleanup that has to finish whatever the caller does, up to a shutdown. */
-	#cleanupSignal(): AbortSignal {
+	#cleanupAbortSignal(): AbortSignal {
 		return AbortSignal.any([this.#lifetime.signal, cleanupTimeout.toAbortSignal()])
 	}
 

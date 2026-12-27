@@ -113,7 +113,7 @@ async function driveLoop({ agent, template, system, key, storeKey, scope: eventS
 	// out of time. The other loop's signal stops with the run too.
 	const stopped = eventScope.loop?.abortSignal ?? run.abortSignal
 	const abortSignal = AbortSignal.any([stopped, stopNow.signal])
-	const ended = loopEndSignals()
+	const ended = loopEndNotices()
 	let outcome: LoopOutcome | undefined
 	let stop: Stop | undefined
 	const finish = (value: LoopOutcome, how: Stop) => {
@@ -388,8 +388,8 @@ function exitNames(handIns: readonly ExitSpecification[]): string[] {
 	return handIns.length === 0 ? ['verify'] : handIns.map(exitName)
 }
 
-/** Two one-shot signals the loop waits on: an outcome was set, and the tool round after it is done. */
-function loopEndSignals(): {
+/** Two one-shot notices the loop waits on: an outcome was set, and the tool round after it is done. */
+function loopEndNotices(): {
 	readonly whenFinished: Promise<undefined>
 	readonly whenRoundDone: Promise<undefined>
 	readonly finished: () => void
