@@ -74,7 +74,7 @@ export const SettingFix = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('credential'), name: z.string(), example: z.string().optional() }),
 	z.object({ kind: z.literal('connector-for-tools'), tools: z.array(z.string()) }),
 	z.object({ kind: z.literal('connector'), connector: z.string() }),
-	z.object({ kind: z.literal('other') }),
+	z.object({ kind: z.literal('other'), connector: z.string().optional() }),
 ])
 export type SettingFix = z.infer<typeof SettingFix>
 

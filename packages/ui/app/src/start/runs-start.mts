@@ -1,9 +1,8 @@
 import { choice, component, optional } from '@rooted/components'
 import { href, Link, navigate } from '@rooted/router'
-import { onChange } from '../_shared/live-events.mts'
 import { firstPageOf, readMissing } from '../_shared/missing-settings.mts'
-import { refresher } from '../_shared/refresher.mts'
 import type { DeployedApp } from '../_shared/runs.mts'
+import { watchSettings } from '../_shared/settings-changes.mts'
 import type { MissingSetting } from '../_shared/settings.mts'
 import { readTheApp } from '../_shared/the-app.mts'
 import { settingsRoutes } from '../settings/settings-pages.mts'
@@ -71,6 +70,15 @@ export const RunsStart = component({
 			)
 		}
 
+		// The engine answers, but not what the app needs, such as when a connector's check fails: New run
+		// stays on, since the trigger checks again, and the bar says why the page can't tell.
+		const uncheckedBar = (error: string) =>
+			element('p', {
+				classes: styles.bar,
+				role: 'status',
+				textContent: `Can't tell what the app still needs: ${error}`,
+			})
+
 		const showMissing = (missing: readonly MissingSetting[]) => {
 			if (missing.length === 0) {
 				missingSlot.replaceChildren()
@@ -83,17 +91,17 @@ export const RunsStart = component({
 		const show = async () => {
 			const [theApp, missing] = await Promise.all([readTheApp(abortSignal), readMissing(abortSignal)])
 			if (abortSignal.aborted) return
-			// None while the engine can't say.
+			// None while the engine can't say: the engine banner says it's down.
 			const needed = missing.ok ? missing.value : []
 			showNewRun(theApp.ok ? theApp.value : undefined, needed)
+			if (theApp.ok && !missing.ok) {
+				missingSlot.replaceChildren(uncheckedBar(missing.error))
+				return
+			}
 			showMissing(needed)
 		}
 
-		const refresh = refresher(show, abortSignal)
-		// A run's status doesn't change what the app needs. A deploy sends no change: it shows on a reconnect or a reload.
-		onChange((change) => {
-			if (change.kind !== 'run') refresh()
-		}, abortSignal)
-		refresh()
+		// A deploy sends no change: it shows on a reconnect, a reload, or the tab coming back into view.
+		watchSettings(show, abortSignal)
 	},
 })

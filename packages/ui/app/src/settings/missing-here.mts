@@ -1,11 +1,11 @@
 import { component } from '@rooted/components'
-import { onChange } from '../_shared/live-events.mts'
-import { onSettingsChange, readMissing, settingsPageOf, type SettingsPageKind } from '../_shared/missing-settings.mts'
-import { refresher } from '../_shared/refresher.mts'
+import { readMissing, settingsPageOf, type SettingsPageKind } from '../_shared/missing-settings.mts'
+import { watchSettings } from '../_shared/settings-changes.mts'
 import styles from './settings.css'
 
-/** Which settings page this is. */
+/** What `MissingHere` lists the settings of. */
 export interface MissingHereOptions {
+	/** Which settings page this is. */
 	readonly page: SettingsPageKind
 }
 
@@ -19,7 +19,7 @@ export const MissingHere = component<MissingHereOptions>({
 	onMount({ append, element, options, signal: abortSignal }) {
 		const box = append(
 			element('section', {
-				classes: styles.needed,
+				classes: styles.neededBox,
 				role: 'status',
 				hidden: true,
 			}),
@@ -44,11 +44,6 @@ export const MissingHere = component<MissingHereOptions>({
 			)
 		}
 
-		const refresh = refresher(show, abortSignal)
-		onChange((change) => {
-			if (change.kind !== 'run') refresh()
-		}, abortSignal)
-		onSettingsChange(refresh, abortSignal)
-		refresh()
+		watchSettings(show, abortSignal)
 	},
 })

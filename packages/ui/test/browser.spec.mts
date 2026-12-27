@@ -46,7 +46,7 @@ const test = baseTest.extend('browser', { scope: 'file' }, async ({}, { onCleanu
 	return browser
 })
 
-/** The built page, served against a stand-in engine, in a new browser page. */
+/** The built page, served against a stand-in engine, in a new browser page. Opening `url` signs the page in. */
 async function openUi(browser: Browser, options: StandInOptions = {}): Promise<{ page: Page; url: string; engine: StandInEngine }> {
 	if (!existsSync(builtPage)) throw new Error('Build the page first: pnpm --filter @mesh-flow/ui build')
 	const home = await temporaryDirectory()
@@ -164,9 +164,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(await page.getByRole('row', { name: standInModel }).textContent()).toContain(String(2 * inputTokensPerRequest))
 	})
 
-	test('takes the bar straight to the credentials, with what is missing marked, then hides it and shows the triggers', async ({
-		browser,
-	}) => {
+	test('takes the bar to the credentials with what is missing marked, then shows the triggers', async ({ browser }) => {
 		// Arrange
 		const { page, url } = await openUi(browser)
 		const dialog = page.getByRole('dialog')
@@ -220,10 +218,12 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Arrange
 		const connectorMessage = 'No connector offers the tools jira.issue: add one with mesh-flow connector add.'
 		const configMessage = 'No provider in the config offers model gpt-9.'
+		const setupMessage = 'Move the old Cloud setup to the shared Cloud site.'
 		const { page, url } = await openUi(browser, {
 			missing: [
 				{ message: connectorMessage, fix: { kind: 'connector-for-tools', tools: ['jira.issue'] } },
 				{ message: configMessage, fix: { kind: 'other' } },
+				{ message: setupMessage, fix: { kind: 'other', connector: 'atlassian' } },
 			],
 		})
 		const settingsMenu = page.getByRole('navigation', { name: 'Settings' })
@@ -232,6 +232,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.goto(url)
 		await page.goto(new URL('/settings/connectors/', url).href)
 		await page.getByText(connectorMessage).waitFor()
+		const connectorsShowSetup = await page.getByText(setupMessage).count()
 		const menu = await settingsMenu.getByRole('link').allTextContents()
 		await takeScreenshot(page, 'settings-connectors-missing')
 		await settingsMenu.getByRole('link', { name: /Providers/ }).click()
@@ -239,8 +240,29 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const providersShowConnector = await page.getByText(connectorMessage).count()
 
 		// Assert
-		expect(menu).toEqual(['Credentials2 missing', 'Connectors1 missing', 'Providers1 missing'])
+		expect(menu).toEqual(['Credentials2 missing', 'Connectors2 missing', 'Providers1 missing'])
+		expect(connectorsShowSetup).toBe(1)
 		expect(providersShowConnector).toBe(0)
+	})
+
+	test('turns New run on once what was missing is set from elsewhere and the tab is back in view', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const newRun = page.getByRole('button', { name: 'New run' })
+
+		// Act
+		await page.goto(url)
+		await newRun.waitFor()
+		const disabledBefore = await newRun.isDisabled()
+		await engine.setCredential('provider/anthropic', 'sk-test')
+		await engine.setCredential('github/token', 'ghp_test')
+		await page.evaluate("window.dispatchEvent(new Event('focus'))")
+		await page.getByRole('button', { name: 'New run', disabled: false }).waitFor()
+		const barsAfter = await page.getByText('The app still needs').count()
+
+		// Assert
+		expect(disabledBefore).toBe(true)
+		expect(barsAfter).toBe(0)
 	})
 
 	test("lists the config's providers without a way to change them, and links each key to its credential", async ({ browser }) => {

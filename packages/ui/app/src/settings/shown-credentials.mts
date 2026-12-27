@@ -19,8 +19,10 @@ export interface ShownCredential {
 	readonly stored: boolean
 	/** Whether a value can be sent: a provider's key only for a provider the config declares. */
 	readonly settable: boolean
-	/** Whether the app still needs it before a run can start. */
-	readonly isMissing: boolean
+	/** Whether the app still needs it before a run can start, even when it's stored. */
+	readonly needed: boolean
+	/** What the app says about why it needs it, such as a stored key set for another origin, or `''`. */
+	readonly neededBecause: string
 	/** A value of the right shape, for a setting rather than a secret, or `''` for a secret. */
 	readonly example: string
 }
@@ -31,12 +33,15 @@ const unknownProviderText = 'set, for no provider the config declares'
 /** How a credential the app still needs, and that isn't stored, is shown. */
 const notSetText = 'not set'
 
-/** Whether the app still needs `name`, and the example value it gave. */
-function neededFor(name: string, missing: readonly MissingSetting[]): Pick<ShownCredential, 'isMissing' | 'example'> {
-	const setting = missing.find((candidate) => credentialOf(candidate) === name)
-	if (setting === undefined) return { isMissing: false, example: '' }
-	const example = setting.fix.kind === 'credential' ? (setting.fix.example ?? '') : ''
-	return { isMissing: true, example }
+/** Whether the app still needs `name`, why, and the example value it gave. */
+function neededFor(name: string, missing: readonly MissingSetting[]): Pick<ShownCredential, 'needed' | 'neededBecause' | 'example'> {
+	const settings = missing.filter((candidate) => credentialOf(candidate) === name)
+	const example = settings.find((setting) => setting.fix.kind === 'credential' && setting.fix.example !== undefined)
+	return {
+		needed: settings.length > 0,
+		neededBecause: settings.map(({ message }) => message).join(' '),
+		example: example?.fix.kind === 'credential' ? (example.fix.example ?? '') : '',
+	}
 }
 
 /**
@@ -72,25 +77,27 @@ export function shownCredentials(
 			}
 		})
 	const listed = [...keys, ...others]
-	const needed = missing
-		.flatMap((setting) => {
+	// Two settings can need the same credential, such as two connectors that read one token.
+	const notListed = new Set(
+		missing.flatMap((setting) => {
 			const name = credentialOf(setting)
 			return name === undefined || listed.some((credential) => credential.name === name) ? [] : [name]
-		})
-		.map((name) => ({
-			name,
-			stateText: notSetText,
-			stored: false,
-			// A provider's key the page doesn't know the provider of can't be tied to an origin.
-			settable: providerOfCredential(name) === undefined,
-			...neededFor(name, missing),
-		}))
-	return [...listed, ...needed].toSorted(
-		(left, right) => Number(right.isMissing) - Number(left.isMissing) || left.name.localeCompare(right.name),
+		}),
+	)
+	const notStored = [...notListed].map((name) => ({
+		name,
+		stateText: notSetText,
+		stored: false,
+		// A provider's key the page doesn't know the provider of can't be tied to an origin.
+		settable: providerOfCredential(name) === undefined,
+		...neededFor(name, missing),
+	}))
+	return [...listed, ...notStored].toSorted(
+		(left, right) => Number(right.needed) - Number(left.needed) || left.name.localeCompare(right.name),
 	)
 }
 
 /** What a row shows: a row whose credential shows the same is kept as it is. */
-export function rowKey({ name, stateText, stored, settable, isMissing, example }: ShownCredential): string {
-	return JSON.stringify([name, stateText, stored, settable, isMissing, example])
+export function rowKey({ name, stateText, stored, settable, needed, neededBecause, example }: ShownCredential): string {
+	return JSON.stringify([name, stateText, stored, settable, needed, neededBecause, example])
 }

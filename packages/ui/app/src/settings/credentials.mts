@@ -5,7 +5,8 @@ import { editButtonName } from '../_forms/credential-row-form.mts'
 import { keepRows, Table } from '../_layout/table.mts'
 import { read, type Answer } from '../_shared/api.mts'
 import { errorText } from '../_shared/error-text.mts'
-import { readMissing, settingsChanged } from '../_shared/missing-settings.mts'
+import { readMissing } from '../_shared/missing-settings.mts'
+import { settingsChanged, watchSettings } from '../_shared/settings-changes.mts'
 import { ListedProvider, type MissingSetting } from '../_shared/settings.mts'
 import { credentialRow } from './credential-row.mts'
 import styles from './settings.css'
@@ -23,16 +24,18 @@ import { rowKey, shownCredentials, type ShownCredential } from './shown-credenti
 export const CredentialsPage = component({
 	name: 'credentials-page',
 	styles,
-	async onMount({ append, element, create, signal: abortSignal }) {
+	onMount({ append, element, create, signal: abortSignal }) {
 		const list = element('div', {
 			classes: styles.section,
 		})
 
+		// The row whose change the page shows next: it's rebuilt, so focus goes back to its new button.
+		let focusedAfterShow: string | undefined
 		const newRow = (credential: ShownCredential) =>
 			credentialRow(element, credential, {
 				changed() {
+					focusedAfterShow = credential.name
 					settingsChanged()
-					void showAndFocus(credential.name)
 				},
 			})
 
@@ -56,7 +59,7 @@ export const CredentialsPage = component({
 			hidden: true,
 		})
 		const neededCount = element('p', {
-			classes: styles.needed,
+			classes: styles.neededBox,
 			role: 'status',
 			hidden: true,
 		})
@@ -67,7 +70,7 @@ export const CredentialsPage = component({
 		}
 
 		const showNeeded = (shown: readonly ShownCredential[]) => {
-			const count = shown.filter(({ isMissing }) => isMissing).length
+			const count = shown.filter(({ needed }) => needed).length
 			neededCount.hidden = count === 0
 			neededCount.textContent = `The app still needs ${String(count)} of these before a run can start: they're marked, at the top.`
 		}
@@ -88,30 +91,9 @@ export const CredentialsPage = component({
 			showProblems(...(providers.ok ? [] : [`Provider keys can't be set now: ${providers.error}`]))
 		}
 
-		// Only the latest refresh is shown, so a slower earlier one can't put older rows back.
-		let latestRefresh = 0
-		/** Reads the credentials and shows them, unless a later refresh started. Answers whether this one was shown. */
-		async function show(): Promise<boolean> {
-			latestRefresh += 1
-			const refresh = latestRefresh
-			const [names, providers, missing] = await Promise.all([
-				read('/settings/credentials', z.array(z.string()), abortSignal),
-				read('/settings/providers', z.array(ListedProvider), abortSignal),
-				readMissing(abortSignal),
-			])
-			if (abortSignal.aborted || refresh !== latestRefresh) return false
-			view(names, providers, missing)
-			return true
-		}
-
 		/** The Set or Replace button of the credential `name`'s row, if it has one. */
 		const editButtonOf = (name: string) =>
 			list.querySelector<HTMLButtonElement>(`tr[id="${CSS.escape(name)}"] button[name="${editButtonName}"]`)
-
-		/** Shows the credentials again, then puts focus on `name`'s row, which a change rebuilt. */
-		const showAndFocus = async (name: string) => {
-			if (await show()) editButtonOf(name)?.focus()
-		}
 
 		/**
 		 * Opens the form of the row the address links to, such as `#provider/anthropic`, and takes the
@@ -125,11 +107,31 @@ export const CredentialsPage = component({
 			editButtonOf(linked)?.click()
 		}
 
-		/** Adds a credential in a light box, then shows the credentials again if one was set. */
+		// Whether the rows were shown once, after which a link to a row can open it.
+		let isShown = false
+		/**
+		 * Reads the credentials and shows them, then puts focus on the row a change rebuilt, and the
+		 * first time, opens the row the address links to. `watchSettings` runs one at a time.
+		 */
+		const show = async () => {
+			// A change while this one reads is shown, and focused, by the next.
+			const focused = focusedAfterShow
+			focusedAfterShow = undefined
+			const [names, providers, missing] = await Promise.all([
+				read('/settings/credentials', z.array(z.string()), abortSignal),
+				read('/settings/providers', z.array(ListedProvider), abortSignal),
+				readMissing(abortSignal),
+			])
+			if (abortSignal.aborted) return
+			view(names, providers, missing)
+			if (focused !== undefined) editButtonOf(focused)?.focus()
+			if (!isShown) openLinked()
+			isShown = true
+		}
+
+		/** Adds a credential in a light box, then tells the page, which shows it, if one was set. */
 		const addAndShow = async () => {
-			if (!(await addCredential(abortSignal))) return
-			settingsChanged()
-			await show()
+			if (await addCredential(abortSignal)) settingsChanged()
 		}
 
 		append(
@@ -153,7 +155,6 @@ export const CredentialsPage = component({
 			}),
 		)
 		window.addEventListener('hashchange', openLinked, { signal: abortSignal })
-		await show()
-		openLinked()
+		watchSettings(show, abortSignal)
 	},
 })

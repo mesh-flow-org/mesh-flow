@@ -1,4 +1,4 @@
-import { cssClass, optional } from '@rooted/components'
+import { choice, cssClass, optional } from '@rooted/components'
 import { createComponent, type ElementFactory } from '@rooted/components/elements'
 import { CredentialRowForm } from '../_forms/credential-row-form.mts'
 import styles from './settings.css'
@@ -11,13 +11,14 @@ export interface CredentialRowEvents {
 }
 
 /**
- * The table row of one credential: its name, marked when the app still needs it, its state, and its
- * buttons. The row's `id` is the credential's name, so a link to `#<name>` finds it.
+ * The table row of one credential: its name, marked when the app still needs it, with why when it's
+ * stored, its state, and its buttons. The row's `id` is the credential's name, so a link to
+ * `#<name>` finds it.
  */
 export function credentialRow(element: ElementFactory, credential: ShownCredential, on: CredentialRowEvents): HTMLTableRowElement {
 	return element('tr', {
 		id: credential.name,
-		classes: cssClass(credential.isMissing, styles.missing),
+		classes: cssClass(credential.needed, styles.neededRow),
 		children: [
 			element('td', {
 				children: [
@@ -25,10 +26,10 @@ export function credentialRow(element: ElementFactory, credential: ShownCredenti
 						textContent: credential.name,
 					}),
 					optional(
-						credential.isMissing,
+						credential.needed,
 						element('div', {
 							classes: styles.muted,
-							textContent: 'Needed before a run can start',
+							textContent: choice(credential.stored, credential.neededBecause, 'Needed before a run can start'),
 						}),
 					),
 				],
