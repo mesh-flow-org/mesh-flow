@@ -15,14 +15,19 @@ const oxlintTimeoutMs = 30_000
 const testTimeoutMs = 45_000
 /** oxlint's exit codes for "nothing to report" and "reported something". Anything else means it didn't lint. */
 const lintedExitCodes = new Set([0, 1])
-/** A report in oxlint's unix format ends with the rule, as `[Error/plugin(rule)]`. */
-const reportedRule = /\[Error\/([\w-]+\([\w-]+\))\]/g
+/** A report in oxlint's unix format: `file:line:column: message [Error/plugin(rule)]`. */
+const report = /^.+?:(\d+):\d+: .* \[Error\/([\w-]+\([\w-]+\))\]$/gm
 const abortSignalRule = 'mesh-flow(abort-signal-name)'
 
-/** Runs `program` and gives what it wrote to stdout. Rejects when it exits with a code oxlint doesn't lint with, or takes too long. */
-function outputOf(program: string, programArguments: readonly string[]): Promise<string> {
+/** What {@link brokenRules} gives for this rule's reports on `lines`. */
+function abortSignalReports(...lines: number[]): string[] {
+	return lines.map((line) => `${line} ${abortSignalRule}`)
+}
+
+/** Runs oxlint and gives what it wrote to stdout. Rejects when it exits with a code it doesn't lint with, or takes too long. */
+function oxlintOutput(oxlintArguments: readonly string[]): Promise<string> {
 	return new Promise((resolve, reject) => {
-		const child = spawn(program, programArguments, {
+		const child = spawn(process.execPath, [oxlint, ...oxlintArguments], {
 			stdio: ['ignore', 'pipe', 'pipe'],
 			signal: AbortSignal.timeout(oxlintTimeoutMs),
 		})
@@ -44,14 +49,14 @@ function outputOf(program: string, programArguments: readonly string[]): Promise
 	})
 }
 
-/** Lints `source` with the repository's config, as a file of its own, and gives the rules it broke. */
+/** Lints `source` with the repository's config, as a file of its own, and gives the rules it broke with their lines, as `3 plugin(rule)`. */
 async function brokenRules(source: string, fileName = 'example.mts'): Promise<string[]> {
 	const directory = await mkdtemp(path.join(tmpdir(), 'abort-signal-names-'))
 	onTestFinished(() => rm(directory, { recursive: true, force: true }))
 	const file = path.join(directory, fileName)
 	await writeFile(file, source)
-	const output = await outputOf(process.execPath, [oxlint, '--config', configFile, '--format', 'unix', file])
-	return [...output.matchAll(reportedRule)].map((match) => match[1] ?? '')
+	const output = await oxlintOutput(['--config', configFile, '--format', 'unix', file])
+	return [...output.matchAll(report)].map((match) => `${match[1] ?? ''} ${match[2] ?? ''}`)
 }
 
 describe('abortSignal names', { timeout: testTimeoutMs }, () => {
@@ -63,7 +68,7 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source)
 
 		// Assert
-		expect(rules).toEqual([abortSignalRule])
+		expect(rules).toEqual(abortSignalReports(1))
 	})
 
 	test('reports signal as a part of a longer name', async () => {
@@ -74,7 +79,7 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source)
 
 		// Assert
-		expect(rules).toEqual([abortSignalRule])
+		expect(rules).toEqual(abortSignalReports(1))
 	})
 
 	test('reports signal destructured under its own name', async () => {
@@ -86,7 +91,7 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source)
 
 		// Assert
-		expect(rules).toEqual([abortSignalRule, abortSignalRule])
+		expect(rules).toEqual(abortSignalReports(1, 1))
 	})
 
 	test('reports a member named signal in a type of ours', async () => {
@@ -97,7 +102,7 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source)
 
 		// Assert
-		expect(rules).toEqual([abortSignalRule])
+		expect(rules).toEqual(abortSignalReports(2))
 	})
 
 	test('reports a private member and a method of a class of ours', async () => {
@@ -116,7 +121,7 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source)
 
 		// Assert
-		expect(rules).toEqual([abortSignalRule, abortSignalRule])
+		expect(rules).toEqual(abortSignalReports(2, 3))
 	})
 
 	test('reports a file named after a signal', async () => {
@@ -127,7 +132,7 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source, 'timeout-signal.mts')
 
 		// Assert
-		expect(rules).toEqual([abortSignalRule])
+		expect(rules).toEqual(abortSignalReports(1))
 	})
 
 	test('reports names of ours that import, catch, type parameters and enums declare', async () => {
@@ -150,13 +155,14 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source)
 
 		// Assert
-		expect(rules).toEqual([abortSignalRule, abortSignalRule, abortSignalRule, abortSignalRule])
+		expect(rules).toEqual(abortSignalReports(1, 2, 3, 7))
 	})
 
-	test('reports methods of an object literal, overloads, abstract methods and constructor types', async () => {
+	test('reports methods of an object literal but not its plain keys, overloads, abstract methods and constructor types', async () => {
 		// Arrange
 		const source = [
 			'export const waiter = {',
+			// A plain key may be another API's option, so it isn't reported.
 			'\tcleanupSignal: () => undefined,',
 			'\tcloseSignal() {',
 			'\t\treturn undefined',
@@ -180,7 +186,7 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source)
 
 		// Assert
-		expect(rules).toEqual([abortSignalRule, abortSignalRule, abortSignalRule, abortSignalRule, abortSignalRule])
+		expect(rules).toEqual(abortSignalReports(3, 6, 11, 12, 17))
 	})
 
 	test('reports signal before a digit and in a dotted file name', async () => {
@@ -191,7 +197,7 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source, 'run.signal.test.mts')
 
 		// Assert
-		expect(rules).toEqual([abortSignalRule, abortSignalRule])
+		expect(rules).toEqual(abortSignalReports(1, 1))
 	})
 
 	test('reports an assignment to a destructured name only where the name is declared', async () => {
@@ -208,7 +214,44 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source)
 
 		// Assert
-		expect(rules).toEqual([abortSignalRule])
+		expect(rules).toEqual(abortSignalReports(1))
+	})
+
+	test('reports names of ours in exports, index signatures, mapped types, tuples and quoted enum members', async () => {
+		// Arrange
+		const source = [
+			'const abortSignal = new AbortController().signal',
+			'export { abortSignal as closeSignal }',
+			'export type Waits = { readonly [waitSignal: string]: number }',
+			'export type Flags<Keys extends string> = { [keySignal in Keys]: boolean }',
+			'export type Pair = [startSignal: AbortSignal, stop: AbortSignal]',
+			"export enum Stop { 'quoteSignal' = 1 }",
+			'',
+		].join('\n')
+
+		// Act
+		const rules = await brokenRules(source)
+
+		// Assert
+		expect(rules).toEqual(abortSignalReports(2, 3, 4, 5, 6))
+	})
+
+	test("passes a package's own export imported as it is, and a loop over a name declared elsewhere", async () => {
+		// Arrange
+		const source = [
+			"import { signal } from 'some-package'",
+			'// oxlint-disable-next-line mesh-flow/abort-signal-name -- declared where the test looks away',
+			'let waitSignal = signal',
+			'for ([waitSignal] of [[signal]]) void waitSignal',
+			'export { signal, waitSignal }',
+			'',
+		].join('\n')
+
+		// Act
+		const rules = await brokenRules(source)
+
+		// Assert
+		expect(rules).toEqual([])
 	})
 
 	test("passes abortSignal on to a platform API's own signal option", async () => {
@@ -249,6 +292,6 @@ describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 		const rules = await brokenRules(source)
 
 		// Assert
-		expect(rules).toEqual(['unicorn-js(name-replacements)'])
+		expect(rules).toEqual(['1 unicorn-js(name-replacements)'])
 	})
 })

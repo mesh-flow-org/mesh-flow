@@ -19,8 +19,10 @@ interface AstNode {
 	readonly id?: AstNode
 	readonly key?: AstNode
 	readonly computed?: boolean
-	readonly shorthand?: boolean
 	readonly params?: readonly AstNode[]
+	readonly parameters?: readonly AstNode[]
+	readonly label?: AstNode
+	readonly exported?: AstNode
 	readonly left?: AstNode
 	readonly parameter?: AstNode
 	readonly param?: AstNode
@@ -115,6 +117,12 @@ function isObjectMethodKey(key: AstNode, property: AstNode): boolean {
 	)
 }
 
+/** Nodes a destructuring pattern is built from. */
+const patternTypes = new Set(['ArrayPattern', 'ObjectPattern', 'Property', 'RestElement', 'AssignmentPattern'])
+
+/** Statements and expressions whose left side can assign to names declared elsewhere. */
+const assignmentTypes = new Set(['AssignmentExpression', 'ForOfStatement', 'ForInStatement'])
+
 /**
  * Whether `node`, in a destructuring pattern, is the target of an assignment to names declared
  * elsewhere (`[a, b] = pair`), which reads those names rather than declaring them.
@@ -122,13 +130,12 @@ function isObjectMethodKey(key: AstNode, property: AstNode): boolean {
 function isAssignmentTarget(node: AstNode): boolean {
 	let child = node
 	let parent = node.parent
-	while (parent !== undefined && ['ArrayPattern', 'ObjectPattern', 'Property', 'RestElement', 'AssignmentPattern'].includes(parent.type)) {
+	while (parent !== undefined && patternTypes.has(parent.type)) {
 		child = parent
 		parent = parent.parent
 	}
 	if (parent === undefined) return false
-	const isAssignment = parent.type === 'AssignmentExpression' || parent.type === 'ForOfStatement' || parent.type === 'ForInStatement'
-	return isAssignment && parent.left === child
+	return assignmentTypes.has(parent.type) && parent.left === child
 }
 
 /** Whether `node`, an identifier, declares a name of ours rather than reading one. */
@@ -145,7 +152,18 @@ function declaresName(node: AstNode): boolean {
 		case 'RestElement':
 			return !isAssignmentTarget(node)
 		case 'TSParameterProperty':
-			return true
+			return parent.parameter === node
+		case 'TSIndexSignature':
+			return parent.parameters?.includes(node) ?? false
+		case 'TSMappedType':
+			return parent.key === node
+		case 'TSNamedTupleMember':
+			return parent.label === node
+		case 'ExportSpecifier':
+			// `export { abortSignal as signal }` publishes a name of ours; `export { signal } from 'x'` passes another package's on.
+			return parent.exported === node && parent.local?.name !== node.name
+		case 'ExportAllDeclaration':
+			return parent.exported === node
 		case 'CatchClause':
 			return parent.param === node
 		case 'TSTypeParameter':
@@ -167,11 +185,12 @@ function declaresName(node: AstNode): boolean {
 
 /**
  * An `AbortSignal` is an `abortSignal`, in every name of ours: variables, parameters, functions,
- * types, destructured and imported names, catch and type parameters, members of our types, classes
- * and enums (private ones too), methods of object literals and file names, also as a part of a
- * longer name (`runAbortSignal`). A process signal is a `processSignal`. Only a platform
- * or package API's own option keeps `signal`; an object literal that passes ours on to it as
- * `{ signal: abortSignal }` isn't a name of ours, so this doesn't check it.
+ * types, destructured, imported and exported names, catch, type and index parameters, tuple
+ * labels, members of our types, classes and enums (private ones too), methods and accessors of
+ * object literals and file names, also as a part of a longer name (`runAbortSignal`). A process
+ * signal is a `processSignal`. Only a platform or package API's own option or export keeps
+ * `signal`: a plain key of an object literal (`{ signal: abortSignal }`) may be one, and so may
+ * `import { signal }`, so this doesn't check those.
  */
 const abortSignalName = {
 	meta: {
@@ -189,10 +208,14 @@ const abortSignalName = {
 			const name = typeof node.name === 'string' ? node.name : ''
 			if (lacksQualifier(name) && declaresName(node)) report(node, 'name', name)
 		}
+		/** Checks a quoted name of ours: a member's key (`'closeSignal'() {}`) or an enum member's (`'closeSignal' = 1`). */
 		const checkLiteralKey = (node: AstNode) => {
 			const parent = node.parent
 			if (parent === undefined) return
-			const isKey = (memberTypes.has(parent.type) && isMemberKey(node, parent)) || isObjectMethodKey(node, parent)
+			const isKey =
+				(memberTypes.has(parent.type) && isMemberKey(node, parent)) ||
+				isObjectMethodKey(node, parent) ||
+				(parent.type === 'TSEnumMember' && parent.id === node)
 			if (!isKey) return
 			if (typeof node.value === 'string' && lacksQualifier(node.value)) report(node, 'member', node.value)
 		}
