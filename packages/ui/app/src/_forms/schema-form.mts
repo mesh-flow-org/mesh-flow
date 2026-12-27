@@ -82,7 +82,7 @@ export const SchemaForm = component<SchemaFormOptions>({
 							const checked = checkAgainst(schema, value.value)
 							return checked.ok ? send(checked.value, abortSignal) : checked
 						},
-						done: on?.completed,
+						completed: on?.completed,
 					}),
 				},
 			}),

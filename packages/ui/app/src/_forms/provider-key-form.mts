@@ -44,7 +44,7 @@ export const ProviderKeyForm = component<ProviderKeyFormOptions>({
 						status,
 						abortSignal: signal,
 						send: (form, abortSignal) => send('PUT', providerKeyPath(provider), { key: formText(form, 'key') }, NoContent, abortSignal),
-						done: on?.completed,
+						completed: on?.completed,
 					}),
 				},
 			}),
