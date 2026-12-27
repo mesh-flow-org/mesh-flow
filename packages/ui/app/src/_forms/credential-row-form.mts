@@ -17,6 +17,8 @@ export interface CredentialRowFormOptions {
 	 * which would have no origin to tie it to. Such a key can still be removed.
 	 */
 	readonly settable: boolean
+	/** A value of the right shape, for a setting rather than a secret, or `''` for a secret: see `CredentialValueForm`. */
+	readonly example: string
 	/** Called once the credential is set, replaced or removed. */
 	readonly done?: (() => void) | undefined
 }
@@ -36,7 +38,7 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 	name: 'credential-row-form',
 	styles,
 	onMount({ append, element, create, options, signal }) {
-		const { name, stored, settable, done } = options
+		const { name, stored, settable, example, done } = options
 		const action = choice(stored, 'Replace', 'Set')
 		const status = formStatus(element)
 
@@ -49,6 +51,7 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 						create(CredentialValueForm, {
 							name,
 							stored,
+							example,
 							done() {
 								sent.abort()
 								done?.()

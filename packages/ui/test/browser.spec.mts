@@ -146,20 +146,31 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(await page.getByRole('row', { name: standInModel }).textContent()).toContain(String(2 * inputTokensPerRequest))
 	})
 
-	test('sets up what is missing, then hides the bar and shows the triggers', async () => {
+	test('takes the bar straight to the credentials, with what is missing marked, then hides it and shows the triggers', async () => {
 		// Arrange
 		const { page, url } = await openUi()
+		const dialog = page.getByRole('dialog')
+		const markedRows = page.locator('main tr', { hasText: 'Needed before a run can start' })
 
 		// Act
 		await page.goto(url)
 		await page.getByRole('link', { name: 'Set them up' }).click()
-		await page.getByLabel('API key of anthropic').fill('sk-test')
-		await page.getByRole('button', { name: 'Set key' }).click()
-		await page.getByLabel('API key of anthropic').waitFor({ state: 'detached' })
-		await page.getByLabel('Value').fill('ghp_test')
-		await page.getByRole('button', { name: 'Set' }).click()
-		await page.getByText('Nothing is missing: every run can start.').waitFor()
-		await takeScreenshot(page, 'setup-nothing-missing')
+		await page.getByText('The app still needs 2 of these before a run can start').waitFor()
+		const landedOn = new URL(page.url()).pathname
+		const menuCount = await page
+			.getByRole('navigation', { name: 'Settings' })
+			.getByRole('link', { name: /Credentials/ })
+			.textContent()
+		const marked = await markedRows.locator('code').allTextContents()
+		await takeScreenshot(page, 'settings-credentials-missing')
+		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
+		await dialog.getByLabel('Value of provider/anthropic').fill('sk-test')
+		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await page.getByRole('button', { name: 'Set github/token' }).click()
+		await dialog.getByLabel('Value of github/token').fill('ghp_test')
+		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await expect.poll(() => markedRows.count()).toBe(0)
+		await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Credentials', exact: true }).waitFor()
 		await page.getByRole('link', { name: 'Runs' }).click()
 		await page.getByRole('link', { name: 'New run' }).waitFor()
 		const barCount = await page.getByText('The app still needs').count()
@@ -170,9 +181,39 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const webhookDetail = await page.getByRole('row', { name: /issue-opened/ }).textContent()
 
 		// Assert
+		expect(landedOn).toBe('/settings/credentials/')
+		expect(menuCount).toBe('Credentials2 missing')
+		expect(marked).toEqual(['github/token', 'provider/anthropic'])
 		expect(barCount).toBe(0)
 		expect(startLinks).toBe(2)
 		expect(webhookDetail).toContain('No secret: set webhook/issue-opened under credentials')
+	})
+
+	test('marks what the app needs on the page that sets it, and counts it in the settings menu', async () => {
+		// Arrange
+		const connectorMessage = 'No connector offers the tools jira.issue: add one with mesh-flow connector add.'
+		const configMessage = 'No provider in the config offers model gpt-9.'
+		const { page, url } = await openUi({
+			missing: [
+				{ message: connectorMessage, fix: { kind: 'connector-for-tools', tools: ['jira.issue'] } },
+				{ message: configMessage, fix: { kind: 'other' } },
+			],
+		})
+		const settingsMenu = page.getByRole('navigation', { name: 'Settings' })
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		await page.getByText(connectorMessage).waitFor()
+		const menu = await settingsMenu.getByRole('link').allTextContents()
+		await takeScreenshot(page, 'settings-connectors-missing')
+		await settingsMenu.getByRole('link', { name: /Providers/ }).click()
+		await page.getByText(configMessage).waitFor()
+		const providersShowConnector = await page.getByText(connectorMessage).count()
+
+		// Assert
+		expect(menu).toEqual(['Credentials2 missing', 'Connectors1 missing', 'Providers1 missing'])
+		expect(providersShowConnector).toBe(0)
 	})
 
 	test("lists the config's providers without a way to change them, and links each key to its credential", async () => {
@@ -257,23 +298,23 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.goto(new URL('/settings/credentials/', url).href)
 		const fieldsOnPage = await page.locator('main input').count()
 		await page.getByRole('button', { name: 'Add a credential' }).click()
-		await dialog.getByLabel('Name').fill('github/token')
-		await dialog.getByLabel('Value', { exact: true }).fill('ghp_first')
+		await dialog.getByLabel('Name').fill('jira/token')
+		await dialog.getByLabel('Value', { exact: true }).fill('jira_first')
 		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
 		await dialog.waitFor({ state: 'detached' })
-		await page.getByRole('button', { name: 'Replace github/token' }).click()
-		await dialog.getByLabel('Value of github/token').fill('ghp_second')
+		await page.getByRole('button', { name: 'Replace jira/token' }).click()
+		await dialog.getByLabel('Value of jira/token').fill('jira_second')
 		await takeScreenshot(page, 'settings-credentials')
 		await dialog.getByRole('button', { name: 'Replace', exact: true }).click()
 		await dialog.waitFor({ state: 'detached' })
-		await page.getByRole('button', { name: 'Remove github/token' }).click()
-		await page.getByRole('button', { name: 'Remove github/token' }).waitFor({ state: 'detached' })
+		await page.getByRole('button', { name: 'Remove jira/token' }).click()
+		await page.getByRole('button', { name: 'Remove jira/token' }).waitFor({ state: 'detached' })
 		const shown = await page.locator('main table').textContent()
 
 		// Assert
 		expect(fieldsOnPage).toBe(0)
-		expect(shown).not.toContain('github/token')
-		expect(shown).not.toContain('ghp_')
+		expect(shown).not.toContain('jira/token')
+		expect(shown).not.toContain('jira_')
 	})
 
 	test('closes a light box with Escape or a click beside it, and sends nothing', async () => {

@@ -1,4 +1,4 @@
-import { component } from '@rooted/components'
+import { component, cssClass, optional } from '@rooted/components'
 import { z } from 'zod'
 import { CredentialForm } from '../_forms/credential-form.mts'
 import { CredentialRowForm } from '../_forms/credential-row-form.mts'
@@ -6,7 +6,8 @@ import { showLightbox } from '../_layout/lightbox.mts'
 import { keepRows, Table } from '../_layout/table.mts'
 import { read, type Answer } from '../_shared/api.mts'
 import { errorText } from '../_shared/error-text.mts'
-import { ListedProvider } from '../_shared/settings.mts'
+import { readMissing, settingsChanged } from '../_shared/missing-settings.mts'
+import { ListedProvider, type MissingSetting } from '../_shared/settings.mts'
 import styles from './settings.css'
 import { SettingsMenu } from './settings-menu.mts'
 import { rowKey, shownCredentials, type ShownCredential } from './shown-credentials.mts'
@@ -14,8 +15,10 @@ import { rowKey, shownCredentials, type ShownCredential } from './shown-credenti
 /**
  * The credentials by name, never their values, and the keys of the app's providers: set or replace
  * one from its row in a light box, remove it, or add another one, such as a generated webhook
- * secret. A refresh keeps the rows that didn't change in place. A stored provider key whose provider
- * the config doesn't declare can only be removed. A link to `#<name>` opens that credential's form.
+ * secret. What the app still needs before a run can start is marked, at the top, with rows for
+ * those not set yet. A refresh keeps the rows that didn't change in place. A stored provider key
+ * whose provider the config doesn't declare can only be removed. A link to `#<name>` opens that
+ * credential's form.
  */
 export const CredentialsPage = component({
 	name: 'credentials-page',
@@ -25,26 +28,40 @@ export const CredentialsPage = component({
 			classes: styles.section,
 		})
 
-		const newRow = ({ name, stateText, stored, settable }: ShownCredential) =>
+		const changed = () => {
+			settingsChanged()
+			void show()
+		}
+
+		const newRow = (credential: ShownCredential) =>
 			element('tr', {
-				id: name,
+				id: credential.name,
+				classes: cssClass(credential.isMissing, styles.missing),
 				children: [
 					element('td', {
-						children: element('code', {
-							textContent: name,
-						}),
+						children: [
+							element('code', {
+								textContent: credential.name,
+							}),
+							optional(
+								credential.isMissing,
+								element('div', {
+									classes: styles.muted,
+									textContent: 'Needed before a run can start',
+								}),
+							),
+						],
 					}),
 					element('td', {
-						textContent: stateText,
+						textContent: credential.stateText,
 					}),
 					element('td', {
 						children: create(CredentialRowForm, {
-							name,
-							stored,
-							settable,
-							done() {
-								void show()
-							},
+							name: credential.name,
+							stored: credential.stored,
+							settable: credential.settable,
+							example: credential.example,
+							done: changed,
 						}),
 					}),
 				],
@@ -69,20 +86,32 @@ export const CredentialsPage = component({
 			textContent: 'No credentials yet.',
 			hidden: true,
 		})
-		list.replaceChildren(problems, empty, tableBox)
+		const neededCount = element('p', {
+			classes: styles.needed,
+			role: 'status',
+			hidden: true,
+		})
+		list.replaceChildren(problems, neededCount, empty, tableBox)
 
 		const showProblems = (...messages: string[]) => {
 			problems.replaceChildren(...messages.map((message) => errorText(element, message)))
 		}
 
-		const view = (names: Answer<string[]>, providers: Answer<ListedProvider[]>) => {
+		const showNeeded = (shown: readonly ShownCredential[]) => {
+			const count = shown.filter(({ isMissing }) => isMissing).length
+			neededCount.hidden = count === 0
+			neededCount.textContent = `The app still needs ${String(count)} of these before a run can start: they're marked, at the top.`
+		}
+
+		const view = (names: Answer<string[]>, providers: Answer<ListedProvider[]>, missing: Answer<MissingSetting[]>) => {
 			if (!names.ok) {
 				showProblems(names.error)
 				tableBox.hidden = shownRows.size === 0
 				return
 			}
 			// Without the running engine there are no declared providers: the stored credentials still show.
-			const shown = shownCredentials(names.value, providers.ok ? providers.value : [])
+			const shown = shownCredentials(names.value, providers.ok ? providers.value : [], missing.ok ? missing.value : [])
+			showNeeded(shown)
 			shownRows = new Map(shown.map((credential) => [rowKey(credential), rowOf(credential)]))
 			keepRows(body, [...shownRows.values()])
 			empty.hidden = shown.length > 0
@@ -95,12 +124,13 @@ export const CredentialsPage = component({
 		async function show(): Promise<void> {
 			latestRefresh += 1
 			const refresh = latestRefresh
-			const [names, providers] = await Promise.all([
+			const [names, providers, missing] = await Promise.all([
 				read('/settings/credentials', z.array(z.string()), signal),
 				read('/settings/providers', z.array(ListedProvider), signal),
+				readMissing(signal),
 			])
 			if (signal.aborted || refresh !== latestRefresh) return
-			view(names, providers)
+			view(names, providers, missing)
 		}
 
 		/**
@@ -128,7 +158,7 @@ export const CredentialsPage = component({
 						create(CredentialForm, {
 							done() {
 								sent.abort()
-								void show()
+								changed()
 							},
 						}),
 					],

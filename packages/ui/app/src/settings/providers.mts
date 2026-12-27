@@ -8,6 +8,7 @@ import { ListedProvider, providerCredential, providerKeyText } from '../_shared/
 import { CredentialsRoute } from './_routes.mts'
 import { ProviderModels } from './provider-models.mts'
 import styles from './settings.css'
+import { MissingHere } from './missing-here.mts'
 import { SettingsMenu } from './settings-menu.mts'
 
 /**
@@ -87,6 +88,9 @@ export const ProvidersPage = component({
 			create(SettingsMenu),
 			element('h1', {
 				textContent: 'Providers',
+			}),
+			create(MissingHere, {
+				page: 'providers',
 			}),
 			element('p', {
 				textContent:

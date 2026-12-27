@@ -8,6 +8,7 @@ import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { ConnectorPackage, ShownConnector, type ShownSession } from '../_shared/settings.mts'
 import styles from './settings.css'
+import { MissingHere } from './missing-here.mts'
 import { SettingsMenu } from './settings-menu.mts'
 import { SignInsUnderWay } from './sign-ins.mts'
 
@@ -145,6 +146,9 @@ export const ConnectorsPage = component({
 			create(SettingsMenu),
 			element('h1', {
 				textContent: 'Connectors',
+			}),
+			create(MissingHere, {
+				page: 'connectors',
 			}),
 			element('p', {
 				children: [

@@ -13,6 +13,11 @@ export interface CredentialValueFormOptions {
 	readonly name: string
 	/** Whether it's stored now: then it's replaced rather than set. */
 	readonly stored: boolean
+	/**
+	 * A value of the right shape, such as `https://example.atlassian.net`, or `''`. A credential with
+	 * one is a setting rather than a secret, so its value is shown as it's typed.
+	 */
+	readonly example: string
 	/** Called once the value is sent. */
 	readonly done?: (() => void) | undefined
 }
@@ -35,15 +40,17 @@ export const CredentialValueForm = component<CredentialValueFormOptions>({
 	name: 'credential-value-form',
 	styles,
 	onMount({ append, element, options, signal }) {
-		const { name, stored, done } = options
+		const { name, stored, example, done } = options
+		const valueType = choice(example === '', 'password', 'text')
 		const action = choice(stored, 'Replace', 'Set')
 		const status = formStatus(element)
 		const value = element('input', {
 			name: 'value',
-			type: 'password',
+			type: valueType,
 			required: true,
 			autocomplete: 'off',
 			autofocus: true,
+			placeholder: example,
 			aria: {
 				label: `Value of ${name}`,
 			},
@@ -90,7 +97,7 @@ export const CredentialValueForm = component<CredentialValueFormOptions>({
 						abortSignal: signal,
 						send: (sent, abortSignal) => sendValue(name, formText(sent, 'value'), abortSignal),
 						done() {
-							value.type = 'password'
+							value.type = valueType
 							done?.()
 						},
 					}),

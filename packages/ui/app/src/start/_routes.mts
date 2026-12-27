@@ -17,11 +17,3 @@ export const StartRoute = route`/${NewRunRoute}/${token('trigger', String)}/`({
 		})
 	},
 })
-
-/** What the app still needs before a run can start, each with the form that sets it. */
-export const SetupRoute = route`/setup/`({
-	async resolve({ create }) {
-		const { SetupPage } = await import('./setup.mts')
-		return create(SetupPage)
-	},
-})

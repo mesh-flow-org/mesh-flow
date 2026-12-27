@@ -9,6 +9,7 @@ import {
 	type ShownConnector,
 	type ShownSession,
 } from '@mesh-flow/engine'
+import type { MissingSetting } from '@mesh-flow/gateway'
 import { Hono } from 'hono'
 import { onTestFinished } from 'vitest'
 import { z } from 'zod'
@@ -150,6 +151,8 @@ export interface StandInOptions {
 	readonly runs?: readonly StandInRunSeed[]
 	/** The connectors it loaded. Default: none. */
 	readonly connectors?: readonly ShownConnector[]
+	/** What the app still needs besides the anthropic key and github/token until they're set, such as a connector. */
+	readonly missing?: readonly MissingSetting[]
 }
 
 /** Adds each listener to `added` until its abort signal aborts. */
@@ -235,6 +238,7 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		return context.json([
 			...(names.includes('provider/anthropic') ? [] : [providerKey]),
 			...(names.includes('github/token') ? [] : [githubToken]),
+			...(options.missing ?? []),
 		])
 	})
 	api.post('/runs', async (context) => {

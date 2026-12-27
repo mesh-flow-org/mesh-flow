@@ -1,19 +1,19 @@
 import { choice, component } from '@rooted/components'
 import { href, Link } from '@rooted/router'
-import { z } from 'zod'
-import { read } from '../_shared/api.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import type { DeployedApp } from '../_shared/runs.mts'
-import { MissingSetting } from '../_shared/settings.mts'
-import { missingPath, readTheApp } from '../_shared/the-app.mts'
-import { NewRunRoute, SetupRoute, StartRoute } from './_routes.mts'
+import { firstPageOf, readMissing } from '../_shared/missing-settings.mts'
+import type { MissingSetting } from '../_shared/settings.mts'
+import { readTheApp } from '../_shared/the-app.mts'
+import { settingsRoutes } from '../settings/settings-pages.mts'
+import { NewRunRoute, StartRoute } from './_routes.mts'
 import styles from './runs-start.css'
 import { userTriggersOf } from './user-triggers.mts'
 
 /**
- * Above the runs: a bar when the app still needs settings before a run can start, and a link to
- * start a new run when the app has a trigger a person starts. Nothing while the engine is down.
+ * Above the runs: a bar when the app still needs settings before a run can start, which links to
+ * the settings page of the first of them, and a link to start a new run when the app has a trigger a person starts. Nothing while the engine is down.
  */
 export const RunsStart = component({
 	name: 'runs-start',
@@ -22,14 +22,14 @@ export const RunsStart = component({
 		const missingSlot = append(element('div'))
 		const newRunSlot = append(element('div'))
 
-		const missingBar = (count: number) =>
+		const missingBar = (missing: readonly MissingSetting[]) =>
 			element('p', {
 				classes: styles.bar,
 				role: 'status',
 				children: [
-					`The app still needs ${count} ${choice(count === 1, 'setting', 'settings')} before a run can start. `,
+					`The app still needs ${String(missing.length)} ${choice(missing.length === 1, 'setting', 'settings')} before a run can start. `,
 					create(Link, {
-						href: href.for(SetupRoute),
+						href: href.for(settingsRoutes[firstPageOf(missing)]),
 						children: 'Set them up',
 					}),
 				],
@@ -51,22 +51,21 @@ export const RunsStart = component({
 			)
 		}
 
-		const showMissing = (count: number) => {
-			if (count === 0) {
+		const showMissing = (missing: readonly MissingSetting[]) => {
+			if (missing.length === 0) {
 				missingSlot.replaceChildren()
 				return
 			}
-			missingSlot.replaceChildren(missingBar(count))
+			missingSlot.replaceChildren(missingBar(missing))
 		}
 
 		// Both read first and show together, so the bar never comes in below the link a moment later.
 		const show = async (abortSignal: AbortSignal) => {
-			const theApp = await readTheApp(abortSignal)
-			const app = theApp.ok ? theApp.value : undefined
-			const count = await missingCount(app, abortSignal)
+			const [theApp, missing] = await Promise.all([readTheApp(abortSignal), readMissing(abortSignal)])
 			if (abortSignal.aborted) return
-			showNewRun(app)
-			showMissing(count)
+			showNewRun(theApp.ok ? theApp.value : undefined)
+			// None while the engine can't say.
+			showMissing(missing.ok ? missing.value : [])
 		}
 
 		const refresh = refresher(show, signal)
@@ -77,10 +76,3 @@ export const RunsStart = component({
 		refresh()
 	},
 })
-
-/** How many settings `app` still needs; none without an app, or while the engine can't say. */
-async function missingCount(app: DeployedApp | undefined, abortSignal: AbortSignal): Promise<number> {
-	if (app === undefined) return 0
-	const missing = await read(missingPath, z.array(MissingSetting), abortSignal)
-	return missing.ok ? missing.value.length : 0
-}
