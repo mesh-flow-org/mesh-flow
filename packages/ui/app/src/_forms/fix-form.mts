@@ -8,7 +8,7 @@ import { ProviderKeyForm } from './provider-key-form.mts'
 export interface FixFormOptions {
 	/** The missing setting, as the engine reported it. */
 	readonly setting: MissingSetting
-	/** `completed` once the form set it. */
+	/** Hears `completed` once the form set it. */
 	readonly on?: FormEvents | undefined
 }
 

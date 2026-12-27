@@ -1,10 +1,13 @@
 import { choice, component, optional } from '@rooted/components'
-import { showLightbox } from '../_layout/lightbox.mts'
 import { send, type Answer } from '../_shared/api.mts'
 import { credentialPath, NoContent, providerKeyPath, providerOfCredential } from '../_shared/settings.mts'
 import { CredentialValueForm } from './credential-value-form.mts'
+import { showFormLightbox } from './form-lightbox.mts'
 import styles from './forms.css'
 import { formStatus, type FormEvents } from './form-parts.mts'
+
+/** The `name` of a row's Set or Replace button, which a link to the row presses to open its form. */
+export const editButtonName = 'edit'
 
 /** Which credential the row is of, what it can do, and what happens after. */
 export interface CredentialRowFormOptions {
@@ -17,7 +20,7 @@ export interface CredentialRowFormOptions {
 	 * which would have no origin to tie it to. Such a key can still be removed.
 	 */
 	readonly settable: boolean
-	/** `completed` once the credential is set, replaced or removed. */
+	/** Hears `completed` once the credential is set, replaced or removed. */
 	readonly on?: FormEvents | undefined
 }
 
@@ -41,31 +44,25 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 		const status = formStatus(element)
 
 		const edit = async () => {
-			const untilSent = new AbortController()
-			await showLightbox(
-				{
-					heading: `${action} ${name}`,
-					children: [
-						create(CredentialValueForm, {
-							name,
-							stored,
-							on: {
-								completed() {
-									untilSent.abort()
-									on?.completed?.()
-								},
-							},
-						}),
-					],
-				},
-				AbortSignal.any([abortSignal, untilSent.signal]),
+			const isCompleted = await showFormLightbox(
+				`${action} ${name}`,
+				(completed) => [
+					create(CredentialValueForm, {
+						name,
+						stored,
+						on: {
+							completed,
+						},
+					}),
+				],
+				abortSignal,
 			)
+			if (isCompleted) on?.completed?.()
 		}
 
 		const editButton = element('button', {
 			type: 'button',
-			// What a link to the row presses: see the credentials page.
-			name: 'edit',
+			name: editButtonName,
 			textContent: action,
 			aria: {
 				label: `${action} ${name}`,
@@ -91,13 +88,12 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 		})
 
 		// The row's buttons are off while it removes, so a second click can't race the first.
+		const rowButtons = [editButton, removeButton]
 		const remove = async () => {
 			status.textContent = ''
-			removeButton.disabled = true
-			editButton.disabled = true
+			for (const button of rowButtons) button.disabled = true
 			const answer = await removeValue(name, abortSignal)
-			removeButton.disabled = false
-			editButton.disabled = false
+			for (const button of rowButtons) button.disabled = false
 			if (abortSignal.aborted) return
 			if (!answer.ok) {
 				status.textContent = answer.error

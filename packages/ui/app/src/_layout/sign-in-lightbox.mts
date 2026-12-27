@@ -3,18 +3,19 @@ import { z } from 'zod'
 import { read } from '../_shared/api.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
-import { SignInState } from '../_shared/settings.mts'
+import { SignInState, type SignInPrompt } from '../_shared/settings.mts'
 import { signInPromptLine } from '../_shared/sign-in-prompt.mts'
 import { showLightbox } from './lightbox.mts'
 
 /** A sign-in that handed out a code: where to go and what to enter. */
-type PromptedSignIn = SignInState & { readonly prompt: NonNullable<SignInState['prompt']> }
+type PromptedSignIn = SignInState & { readonly prompt: SignInPrompt }
 
 /** Tells one handed-out code from another: a new code for the same connector is a new prompt. */
 function promptKey({ connector, prompt }: PromptedSignIn): string {
 	return `${connector}\n${prompt.code}`
 }
 
+/** Whether the sign-in handed out a code to enter. */
 function isPrompted(signIn: SignInState): signIn is PromptedSignIn {
 	return signIn.prompt !== undefined
 }
@@ -33,7 +34,8 @@ export const SignInLightbox = component({
 		const show = async (signIn: PromptedSignIn) => {
 			const key = promptKey(signIn)
 			const untilOver = new AbortController()
-			shown = { key, untilOver }
+			const thisOne = { key, untilOver }
+			shown = thisOne
 			await showLightbox(
 				{
 					heading: `Sign in to ${signIn.connector}`,
@@ -49,14 +51,20 @@ export const SignInLightbox = component({
 				AbortSignal.any([abortSignal, untilOver.signal]),
 			)
 			if (!untilOver.signal.aborted) closedByHand.add(key)
-			shown = undefined
+			// A box that is over already made way for the next one, which may be shown by now.
+			if (shown === thisOne) shown = undefined
 		}
 
 		const check = async () => {
 			const signIns = await read('/engine/sign-ins', z.array(SignInState), abortSignal)
 			if (!signIns.ok || abortSignal.aborted) return
 			const prompted = signIns.value.filter(isPrompted)
-			if (shown !== undefined && !prompted.some((signIn) => promptKey(signIn) === shown?.key)) shown.untilOver.abort()
+			const shownKey = shown?.key
+			if (shown !== undefined && !prompted.some((signIn) => promptKey(signIn) === shownKey)) {
+				// Over, such as for a new code from the same sign-in, which this same check shows next.
+				shown.untilOver.abort()
+				shown = undefined
+			}
 			if (shown !== undefined) return
 			const next = prompted.find((signIn) => !closedByHand.has(promptKey(signIn)))
 			if (next !== undefined) void show(next)

@@ -56,10 +56,14 @@ export const ShownConnector = z.object({
 })
 export type ShownConnector = z.infer<typeof ShownConnector>
 
+/** Where to sign in, with which code, and until when the code holds. */
+export const SignInPrompt = z.object({ url: z.string(), code: z.string(), expiresAt: z.iso.datetime() })
+export type SignInPrompt = z.infer<typeof SignInPrompt>
+
 /** A sign-in under way: where to sign in once there is a code, or why the last try failed. */
 export const SignInState = z.object({
 	connector: z.string(),
-	prompt: z.object({ url: z.string(), code: z.string(), expiresAt: z.iso.datetime() }).optional(),
+	prompt: SignInPrompt.optional(),
 	error: z.string().optional(),
 })
 export type SignInState = z.infer<typeof SignInState>

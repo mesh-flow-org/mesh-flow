@@ -17,7 +17,7 @@ export interface SchemaFormOptions {
 	readonly submitLabel: string
 	/** Sends the value, once it fits the schema. */
 	readonly send: (value: unknown, abortSignal: AbortSignal) => Promise<Answer<unknown>>
-	/** `completed` once the value was sent and taken. */
+	/** Hears `completed` once the value was sent and taken. */
 	readonly on?: FormEvents | undefined
 }
 

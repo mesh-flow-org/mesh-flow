@@ -65,6 +65,14 @@ async function openUi(browser: Browser, options: StandInOptions = {}): Promise<{
 	return { page, url: served.url, engine }
 }
 
+/** The accessible name of what has focus now: its `aria-label`, else its text. */
+const focusedName = "document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? null"
+
+/** Reads `focusedName` on `page`. */
+function focusedLabel(page: Page): Promise<string | null> {
+	return page.evaluate<string | null>(focusedName)
+}
+
 /** As `follow-bottom.mts` has it: how close to the bottom counts as at the bottom. */
 const bottomSlackPx = 48
 
@@ -285,6 +293,8 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const { page, url } = await openUi(browser)
 		const dialog = page.getByRole('dialog')
 		const setKey = page.getByRole('button', { name: 'Set provider/anthropic' })
+		// The page's top left corner, which the box in the middle never covers.
+		const besideTheBox = { x: 5, y: 5 }
 
 		// Act
 		await page.goto(url)
@@ -295,7 +305,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await dialog.waitFor({ state: 'detached' })
 		await setKey.click()
 		await dialog.waitFor()
-		await page.mouse.click(5, 5)
+		await page.mouse.click(besideTheBox.x, besideTheBox.y)
 		await dialog.waitFor({ state: 'detached' })
 		await setKey.click()
 		await dialog.getByRole('button', { name: 'Close' }).click()
@@ -363,6 +373,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await takeScreenshot(page, 'runs-continue-question')
 		await dialog.getByRole('button', { name: 'Cancel' }).click()
 		await dialog.waitFor({ state: 'detached' })
+		const focusedAfterCancel = await focusedLabel(page)
 		await continueButton.click()
 		await dialog.waitFor()
 		await page.keyboard.press('Escape')
@@ -372,6 +383,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await dialog.getByRole('button', { name: 'Continue' }).click()
 
 		// Assert
+		expect(focusedAfterCancel).toBe(`Continue ${run}`)
 		expect(question).toContain('build v0')
 		expect(question).toContain('build v1 is deployed')
 		expect(afterNo).toContain('stopped')
@@ -463,6 +475,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
 		await dialog.getByLabel('Value of provider/anthropic').fill('sk-test')
 		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await dialog.waitFor({ state: 'detached' })
 		await removeKey.click()
 		await removeKey.waitFor({ state: 'detached' })
 		const keyState = await page
@@ -507,5 +520,59 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(shown).toContain('ABCD-EFGH')
 		expect(link).toBe(prompt.url)
 		expect(reopened).toBe(0)
+	})
+
+	test('shows the new code once a sign-in hands out another one', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const prompt = { url: 'https://device.sso.example.com/', code: 'ABCD-EFGH', expiresAt: '2026-11-23T08:10:00.000Z' }
+		const newCode = 'IJKL-MNOP'
+
+		// Act
+		await page.goto(url)
+		await page.getByRole('link', { name: 'New run' }).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		await dialog.getByText(prompt.code).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt: { ...prompt, code: newCode } }])
+		await dialog.getByText(newCode).waitFor()
+		const shown = await dialog.textContent()
+
+		// Assert
+		expect(shown).not.toContain(prompt.code)
+	})
+
+	test('gives focus back once a light box closes, and stays open after a drag that lets go beside it', async ({ browser }) => {
+		// Arrange
+		const { page, url } = await openUi(browser)
+		const dialog = page.getByRole('dialog')
+		const value = dialog.getByLabel('Value of provider/anthropic')
+		const besideTheBox = { x: 5, y: 5 }
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/credentials/', url).href)
+		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
+		await value.fill('sk-test')
+		const field = await value.boundingBox()
+		await page.mouse.move((field?.x ?? 0) + 5, (field?.y ?? 0) + 5)
+		await page.mouse.down()
+		await page.mouse.move(besideTheBox.x, besideTheBox.y)
+		await page.mouse.up()
+		const openAfterDrag = await dialog.count()
+		await page.keyboard.press('Escape')
+		await dialog.waitFor({ state: 'detached' })
+		const focusedAfterEscape = await focusedLabel(page)
+		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
+		await value.fill('sk-test')
+		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await dialog.waitFor({ state: 'detached' })
+		await page.getByRole('button', { name: 'Replace provider/anthropic' }).waitFor()
+		const focusedAfterSet = await focusedLabel(page)
+
+		// Assert
+		expect(openAfterDrag).toBe(1)
+		expect(focusedAfterEscape).toBe('Set provider/anthropic')
+		expect(focusedAfterSet).toBe('Replace provider/anthropic')
 	})
 })

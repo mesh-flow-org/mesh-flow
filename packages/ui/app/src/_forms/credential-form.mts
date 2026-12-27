@@ -17,7 +17,7 @@ export interface CredentialFormOptions {
 	 * setting rather than a secret, so its value is shown as it's typed.
 	 */
 	readonly example?: string | undefined
-	/** `completed` once the credential is set. */
+	/** Hears `completed` once the credential is set. */
 	readonly on?: FormEvents | undefined
 }
 
