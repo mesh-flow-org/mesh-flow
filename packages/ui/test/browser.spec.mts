@@ -96,7 +96,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.goto(url)
 		await page.getByText('The app still needs 2 settings before a run can start.').waitFor()
 		await takeScreenshot(page, 'home-missing-settings')
-		await page.getByRole('link', { name: 'New run' }).click()
+		const newRunWhileMissing = await page.getByRole('button', { name: 'New run' }).isDisabled()
+		// The start page still sets what's missing on the way.
+		await page.goto(new URL('/start/', url).href)
 		await page.getByRole('link', { name: 'fix-issue: starts fix-issue' }).click()
 		await page.getByLabel('API key of anthropic').waitFor()
 		await takeScreenshot(page, 'start-missing-settings')
@@ -129,6 +131,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.getByRole('button', { name: 'Answer' }).click()
 
 		// Assert
+		expect(newRunWhileMissing).toBe(true)
 		expect(pinnedRepository).toBe('repository: octo/dice')
 		expect(repositoryFields).toBe(0)
 		expect(startedBar).toBe(true)
@@ -172,8 +175,13 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await expect.poll(() => markedRows.count()).toBe(0)
 		await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Credentials', exact: true }).waitFor()
 		await page.getByRole('link', { name: 'Runs' }).click()
-		await page.getByRole('link', { name: 'New run' }).waitFor()
+		const newRun = page.getByRole('button', { name: 'New run' })
+		await newRun.waitFor()
 		const barCount = await page.getByText('The app still needs').count()
+		const newRunEnabled = await newRun.isEnabled()
+		await newRun.click()
+		await page.getByRole('link', { name: 'fix-issue: starts fix-issue' }).waitFor()
+		const newRunGoesTo = new URL(page.url()).pathname
 		await page.getByRole('link', { name: 'Triggers' }).click()
 		await page.getByText(standInSchedule).waitFor()
 		await takeScreenshot(page, 'triggers')
@@ -185,6 +193,8 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(menuCount).toBe('Credentials2 missing')
 		expect(marked).toEqual(['github/token', 'provider/anthropic'])
 		expect(barCount).toBe(0)
+		expect(newRunEnabled).toBe(true)
+		expect(newRunGoesTo).toBe('/start/')
 		expect(startLinks).toBe(2)
 		expect(webhookDetail).toContain('No secret: set webhook/issue-opened under credentials')
 	})
@@ -520,7 +530,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 
 		// Act
 		await page.goto(url)
-		await page.getByRole('link', { name: 'New run' }).waitFor()
+		await page.getByRole('button', { name: 'New run' }).waitFor()
 		engine.setSignIns([{ connector: 'aws', prompt }])
 		await dialog.waitFor()
 		const shown = await dialog.textContent()

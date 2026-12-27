@@ -1,5 +1,5 @@
-import { choice, component } from '@rooted/components'
-import { href, Link } from '@rooted/router'
+import { choice, component, optional } from '@rooted/components'
+import { href, Link, navigate } from '@rooted/router'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import type { DeployedApp } from '../_shared/runs.mts'
@@ -13,7 +13,8 @@ import { userTriggersOf } from './user-triggers.mts'
 
 /**
  * Above the runs: a bar when the app still needs settings before a run can start, which links to
- * the settings page of the first of them, and a link to start a new run when the app has a trigger a person starts. Nothing while the engine is down.
+ * the settings page of the first of them, and when the app has a trigger a person starts, a button
+ * to start a new run, off while a setting is missing. Nothing while the engine is down.
  */
 export const RunsStart = component({
 	name: 'runs-start',
@@ -35,18 +36,37 @@ export const RunsStart = component({
 				],
 			})
 
-		const showNewRun = (app: DeployedApp | undefined) => {
+		const showNewRun = (app: DeployedApp | undefined, missing: readonly MissingSetting[]) => {
 			const [only, ...others] = userTriggersOf(app)
 			if (only === undefined) {
 				newRunSlot.replaceChildren()
 				return
 			}
+			const start = choice(others.length === 0, href.for(StartRoute, { trigger: only.id }), href.for(NewRunRoute))
+			// A run can't start while the app still needs a setting, such as a provider's key: the trigger refuses it.
+			const canStart = missing.length === 0
 			newRunSlot.replaceChildren(
 				element('p', {
-					children: create(Link, {
-						href: choice(others.length === 0, href.for(StartRoute, { trigger: only.id }), href.for(NewRunRoute)),
-						children: 'New run',
-					}),
+					classes: styles.newRun,
+					children: [
+						element('button', {
+							type: 'button',
+							textContent: 'New run',
+							disabled: !canStart,
+							on: {
+								click() {
+									navigate(start)
+								},
+							},
+						}),
+						optional(
+							!canStart,
+							element('span', {
+								classes: styles.muted,
+								textContent: 'Set up what the app still needs first.',
+							}),
+						),
+					],
 				}),
 			)
 		}
@@ -63,9 +83,10 @@ export const RunsStart = component({
 		const show = async (abortSignal: AbortSignal) => {
 			const [theApp, missing] = await Promise.all([readTheApp(abortSignal), readMissing(abortSignal)])
 			if (abortSignal.aborted) return
-			showNewRun(theApp.ok ? theApp.value : undefined)
 			// None while the engine can't say.
-			showMissing(missing.ok ? missing.value : [])
+			const needed = missing.ok ? missing.value : []
+			showNewRun(theApp.ok ? theApp.value : undefined, needed)
+			showMissing(needed)
 		}
 
 		const refresh = refresher(show, signal)
