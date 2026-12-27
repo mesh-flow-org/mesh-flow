@@ -2,7 +2,7 @@ import { choice, component, optional } from '@rooted/components'
 import { send, type Answer } from '../_shared/api.mts'
 import { credentialPath, isWebhookCredential, NoContent, providerKeyPath, providerOfCredential } from '../_shared/settings.mts'
 import styles from './forms.css'
-import { formStatus, submitActions } from './form-parts.mts'
+import { formStatus, submitActions, type FormEvents } from './form-parts.mts'
 import { formText } from './form-text.mts'
 import { randomSecret } from './random-secret.mts'
 import { submitForm } from './submit-form.mts'
@@ -18,8 +18,8 @@ export interface CredentialValueFormOptions {
 	 * one is a setting rather than a secret, so its value is shown as it's typed.
 	 */
 	readonly example: string
-	/** Called once the value is sent. */
-	readonly done?: (() => void) | undefined
+	/** `completed` once the value is sent. */
+	readonly on?: FormEvents | undefined
 }
 
 /**
@@ -40,7 +40,7 @@ export const CredentialValueForm = component<CredentialValueFormOptions>({
 	name: 'credential-value-form',
 	styles,
 	onMount({ append, element, options, signal }) {
-		const { name, stored, example, done } = options
+		const { name, stored, example, on } = options
 		const valueType = choice(example === '', 'password', 'text')
 		const action = choice(stored, 'Replace', 'Set')
 		const status = formStatus(element)
@@ -98,7 +98,7 @@ export const CredentialValueForm = component<CredentialValueFormOptions>({
 						send: (sent, abortSignal) => sendValue(name, formText(sent, 'value'), abortSignal),
 						done() {
 							value.type = valueType
-							done?.()
+							on?.completed?.()
 						},
 					}),
 				},

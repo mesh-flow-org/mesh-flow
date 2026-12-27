@@ -1,14 +1,15 @@
 import { component } from '@rooted/components'
 import type { MissingSetting } from '../_shared/settings.mts'
 import { CredentialForm } from './credential-form.mts'
+import type { FormEvents } from './form-parts.mts'
 import { ProviderKeyForm } from './provider-key-form.mts'
 
 /** The setting the form is for, and what it does after. */
 export interface FixFormOptions {
 	/** The missing setting, as the engine reported it. */
 	readonly setting: MissingSetting
-	/** Called once the form set it. */
-	readonly done?: (() => void) | undefined
+	/** `completed` once the form set it. */
+	readonly on?: FormEvents | undefined
 }
 
 /**
@@ -19,19 +20,19 @@ export interface FixFormOptions {
 export const FixForm = component<FixFormOptions>({
 	name: 'fix-form',
 	onMount({ append, element, create, options }) {
-		const { setting, done } = options
+		const { setting, on } = options
 		const { fix } = setting
 		const form = () => {
 			if (fix.kind === 'provider-key')
 				return create(ProviderKeyForm, {
 					provider: fix.provider,
-					done,
+					on,
 				})
 			if (fix.kind === 'credential')
 				return create(CredentialForm, {
 					name: fix.name,
 					example: fix.example,
-					done,
+					on,
 				})
 			return undefined
 		}

@@ -4,7 +4,7 @@ import { send, type Answer } from '../_shared/api.mts'
 import { credentialPath, NoContent, providerKeyPath, providerOfCredential } from '../_shared/settings.mts'
 import { CredentialValueForm } from './credential-value-form.mts'
 import styles from './forms.css'
-import { formStatus } from './form-parts.mts'
+import { formStatus, type FormEvents } from './form-parts.mts'
 
 /** Which credential the row is of, what it can do, and what happens after. */
 export interface CredentialRowFormOptions {
@@ -19,8 +19,8 @@ export interface CredentialRowFormOptions {
 	readonly settable: boolean
 	/** A value of the right shape, for a setting rather than a secret, or `''` for a secret: see `CredentialValueForm`. */
 	readonly example: string
-	/** Called once the credential is set, replaced or removed. */
-	readonly done?: (() => void) | undefined
+	/** `completed` once the credential is set, replaced or removed. */
+	readonly on?: FormEvents | undefined
 }
 
 /** Removes a credential's value. A provider's key goes through its provider, as it's sent. */
@@ -38,7 +38,7 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 	name: 'credential-row-form',
 	styles,
 	onMount({ append, element, create, options, signal }) {
-		const { name, stored, settable, example, done } = options
+		const { name, stored, settable, example, on } = options
 		const action = choice(stored, 'Replace', 'Set')
 		const status = formStatus(element)
 
@@ -52,9 +52,11 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 							name,
 							stored,
 							example,
-							done() {
-								sent.abort()
-								done?.()
+							on: {
+								completed() {
+									sent.abort()
+									on?.completed?.()
+								},
 							},
 						}),
 					],
@@ -104,7 +106,7 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 				status.textContent = answer.error
 				return
 			}
-			done?.()
+			on?.completed?.()
 		}
 
 		append(

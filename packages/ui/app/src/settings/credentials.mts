@@ -61,7 +61,9 @@ export const CredentialsPage = component({
 							stored: credential.stored,
 							settable: credential.settable,
 							example: credential.example,
-							done: changed,
+							on: {
+								completed: changed,
+							},
 						}),
 					}),
 				],
@@ -156,9 +158,11 @@ export const CredentialsPage = component({
 								"For a webhook secret, Generate makes one: copy it into the webhook's settings on the other side before you set it.",
 						}),
 						create(CredentialForm, {
-							done() {
-								sent.abort()
-								changed()
+							on: {
+								completed() {
+									sent.abort()
+									changed()
+								},
 							},
 						}),
 					],

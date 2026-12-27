@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { send } from '../_shared/api.mts'
 import { CredentialName, credentialPath, NoContent } from '../_shared/settings.mts'
 import styles from './forms.css'
-import { formStatus, submitActions } from './form-parts.mts'
+import { formStatus, submitActions, type FormEvents } from './form-parts.mts'
 import { formText } from './form-text.mts'
 import { randomSecret } from './random-secret.mts'
 import { submitForm } from './submit-form.mts'
@@ -17,8 +17,8 @@ export interface CredentialFormOptions {
 	 * setting rather than a secret, so its value is shown as it's typed.
 	 */
 	readonly example?: string | undefined
-	/** Called once the credential is set. */
-	readonly done?: (() => void) | undefined
+	/** `completed` once the credential is set. */
+	readonly on?: FormEvents | undefined
 }
 
 /**
@@ -29,7 +29,7 @@ export const CredentialForm = component<CredentialFormOptions>({
 	name: 'credential-form',
 	styles,
 	onMount({ append, element, options, signal }) {
-		const { name, example, done } = options
+		const { name, example, on } = options
 		const status = formStatus(element)
 		const valueType = choice(example === undefined, 'password', 'text')
 		const value = element('input', {
@@ -90,7 +90,7 @@ export const CredentialForm = component<CredentialFormOptions>({
 						},
 						done() {
 							value.type = valueType
-							done?.()
+							on?.completed?.()
 						},
 					}),
 				},
