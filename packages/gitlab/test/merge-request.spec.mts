@@ -14,7 +14,8 @@ import {
 	story,
 } from './support/connected-gitlab.mts'
 import { forkProjectId } from './support/fake-gitlab.mts'
-import { runOnGateway, testToken } from './support/test-run.mts'
+import { runOnGateway } from '@mesh-flow/connector-test-support'
+import { testToken } from './support/test-run.mts'
 import { neverSettles } from '@mesh-flow/test-support'
 
 /** The text after the second fix, which adds Secure to the cookie. */

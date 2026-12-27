@@ -6,7 +6,7 @@ import type { Repository } from '../../src/repository/repository.mts'
 import { fakeGithub } from './fake-github.mts'
 import { localRemote } from '@mesh-flow/test-support/local-remote'
 import { temporaryDirectory } from '@mesh-flow/test-support'
-import { testGateway } from './test-run.mts'
+import { githubGateway } from './test-run.mts'
 
 /** The repository the pull request tests work in. */
 export const repositoryName = 'team/app'
@@ -30,7 +30,7 @@ export const promptly = duration.of('1s')
 export async function connectedGithub() {
 	const api = await fakeGithub()
 	const remote = await localRemote()
-	const gateway = await testGateway(
+	const gateway = await githubGateway(
 		githubHostTools({ directory: await temporaryDirectory(), apiUrl: api.url, remoteUrl: () => remote.url }),
 	)
 	api.issue(repositoryName, issueReference.number, { title: 'Login fails on Safari', body: 'Safari drops the session cookie.' })

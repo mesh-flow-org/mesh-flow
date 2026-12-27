@@ -79,3 +79,24 @@ test('settles promptly while a tool never settles', async () => {
 	expect(outcome.status).toBe('failed')
 })
 ```
+
+## A scripted model
+
+`@mesh-flow/test-support/scripted-model` has a model that answers from a script, one step per model
+turn, and keeps what it was sent: `scriptedModel(steps)`, with steps such as `callsTool(name)`,
+`says(text)`, `slowly(time, message)` and `neverAnswers`.
+
+```ts
+import { callsTool, scriptedModel } from '@mesh-flow/test-support/scripted-model'
+
+const model = scriptedModel([callsTool('succeed', { answer: 42 })])
+const helper = agent({
+	model: model.id,
+})
+```
+
+## A local git remote
+
+`@mesh-flow/test-support/local-remote` has `localRemote()`: a bare repository with one commit on
+`main`, standing in for a forge's git side, and `git(cwd, ...arguments)` to run git the way the
+tests compare files.

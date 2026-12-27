@@ -18,8 +18,7 @@ import {
 	sameSite,
 } from './support/connected-github.mts'
 import { git } from '@mesh-flow/test-support/local-remote'
-import { scriptedWriter } from './support/scripted-writer.mts'
-import { runOnGateway } from './support/test-run.mts'
+import { runOnGateway, scriptedWriter } from '@mesh-flow/connector-test-support'
 import { neverSettles } from '@mesh-flow/test-support'
 
 describe('describe', () => {

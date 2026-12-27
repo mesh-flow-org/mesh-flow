@@ -10,7 +10,7 @@ import { maxImageBytes, maxImageBytesPerIssue } from '../src/host/jira/attachmen
 import { keyedCommentProperty } from '../src/host/jira/jira-host-tools.mts'
 import { fakeAtlassian, fakeIssue, pngSignature, type FakeAtlassian, type FakeRequest } from './support/fake-atlassian.mts'
 import { quickRetry, runOnFake, type Arrangement } from './support/run-on-fake.mts'
-import { runOnGateway, testGateway } from './support/test-run.mts'
+import { runOnGateway, testGateway } from '@mesh-flow/connector-test-support'
 
 const deployments = [
 	{

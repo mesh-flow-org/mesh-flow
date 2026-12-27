@@ -8,8 +8,7 @@ import { checkout } from '../src/repository/repository.mts'
 import type { ReviewItem } from '../src/tools/merge-request-tools.mts'
 import { branch, connectedGitlab, projectPath, promptly } from './support/connected-gitlab.mts'
 import type { FakeNote } from './support/fake-gitlab.mts'
-import { scriptedWriter } from './support/scripted-writer.mts'
-import { runOnGateway } from './support/test-run.mts'
+import { runOnGateway, scriptedWriter } from '@mesh-flow/connector-test-support'
 import { neverSettles } from '@mesh-flow/test-support'
 
 const where = { repository: projectPath, number: 3 }
