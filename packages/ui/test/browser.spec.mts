@@ -14,6 +14,7 @@ import {
 	type StandInEngine,
 	type StandInOptions,
 } from './support/stand-in-engine.mts'
+import { takeScreenshot } from './support/screenshot.mts'
 import { stepTimeout } from './support/step-timeout.mts'
 
 /** The page as `pnpm build` makes it: this test runs against the real one. */
@@ -98,8 +99,11 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Act
 		await page.goto(url)
 		await page.getByText('The app still needs 2 settings before a run can start.').waitFor()
+		await takeScreenshot(page, 'home-missing-settings')
 		await page.getByRole('link', { name: 'New run' }).click()
 		await page.getByRole('link', { name: 'fix-issue: starts fix-issue' }).click()
+		await page.getByLabel('API key of anthropic').waitFor()
+		await takeScreenshot(page, 'start-missing-settings')
 		await page.getByLabel('API key of anthropic').fill('sk-test')
 		await page.getByRole('button', { name: 'Set key' }).click()
 		await page.getByLabel('API key of anthropic').waitFor({ state: 'detached' })
@@ -110,6 +114,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const repositoryFields = await page.getByLabel('repository').count()
 		await page.getByRole('button', { name: 'Start' }).click()
 		await page.getByText('Which die is wrong?').first().waitFor()
+		await takeScreenshot(page, 'run-question')
 		const startedBar = await page.getByText('Collected issue octo/dice#63').isVisible()
 		const shownMarkup = await page.locator('main').textContent()
 		const madeElements = await page.locator('main script, main img').count()
@@ -158,11 +163,13 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.getByLabel('Value').fill('ghp_test')
 		await page.getByRole('button', { name: 'Set' }).click()
 		await page.getByText('Nothing is missing: every run can start.').waitFor()
+		await takeScreenshot(page, 'setup-nothing-missing')
 		await page.getByRole('link', { name: 'Runs' }).click()
 		await page.getByRole('link', { name: 'New run' }).waitFor()
 		const barCount = await page.getByText('The app still needs').count()
 		await page.getByRole('link', { name: 'Triggers' }).click()
 		await page.getByText(standInSchedule).waitFor()
+		await takeScreenshot(page, 'triggers')
 		const startLinks = await page.getByRole('link', { name: 'Start' }).count()
 		const webhookDetail = await page.getByRole('row', { name: /issue-opened/ }).textContent()
 
@@ -180,6 +187,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.goto(url)
 		await page.goto(new URL('/settings/providers/', url).href)
 		const proxyRow = await page.getByRole('row', { name: /proxy/ }).textContent()
+		await takeScreenshot(page, 'settings-providers')
 		const formFields = await page.locator('main input').count()
 		const disclosures = await page.locator('main summary').count()
 		await page
@@ -225,6 +233,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.goto(url)
 		await page.goto(new URL('/settings/connectors/', url).href)
 		await cloudRow.getByRole('button', { name: 'Sign in again' }).waitFor()
+		await takeScreenshot(page, 'settings-connectors')
 		const signedIn = await cloudRow.textContent()
 		const trackerButtons = await page
 			.getByRole('row', { name: /tracker/ })
@@ -251,6 +260,8 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.getByLabel('Value', { exact: true }).fill('ghp_first')
 		await page.getByRole('button', { name: 'Set', exact: true }).click()
 		const newValue = page.getByLabel('Value of github/token')
+		await newValue.waitFor()
+		await takeScreenshot(page, 'settings-credentials')
 		await newValue.fill('ghp_second')
 		await page.getByRole('button', { name: 'Replace github/token' }).click()
 		// The replaced value is taken once the field is emptied.
@@ -287,6 +298,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await archiveButton.waitFor()
 		const restartableButtons = await restartableRow.getByRole('button').allTextContents()
 		const stoppedButtons = await stoppedRow.getByRole('button').allTextContents()
+		await takeScreenshot(page, 'runs')
 		await continueButton.click()
 		await expect.poll(() => restartableRow.textContent()).toContain('starting')
 		await archiveButton.click()
@@ -317,6 +329,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.goto(new URL('/runs/', url).href)
 		await continueButton.click()
 		const question = await dialog.textContent()
+		await takeScreenshot(page, 'runs-continue-question')
 		await dialog.getByRole('button', { name: 'Cancel' }).click()
 		await dialog.waitFor({ state: 'detached' })
 		await continueButton.click()
@@ -394,6 +407,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const shownWhileFollowing = await tail.isVisible()
 		await page.evaluate(scrollToTop)
 		await tail.waitFor()
+		await takeScreenshot(page, 'run-tail')
 		await page.evaluate(scrollToBottom)
 		await tail.waitFor({ state: 'hidden' })
 		await page.evaluate(scrollToTop)
