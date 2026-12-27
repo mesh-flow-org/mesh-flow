@@ -73,4 +73,22 @@ describe('sharedRead', () => {
 		expect(stoppedWhileOneWaits).toBe(false)
 		expect(started[0]?.abortSignal.aborted).toBe(true)
 	})
+
+	test('starts a read of its own for a caller that comes once everyone left the last one', async () => {
+		// Arrange
+		const { started, readOnce } = heldRead()
+		const shared = sharedRead(readOnce)
+		const leaving = new AbortController()
+
+		// Act
+		const left = shared.read(leaving.signal)
+		leaving.abort()
+		await left
+		const fresh = shared.read(AbortSignal.timeout(60_000))
+		started[1]?.answer({ ok: true, value: 2 })
+
+		// Assert
+		expect(await fresh).toEqual({ ok: true, value: 2 })
+		expect(started).toHaveLength(2)
+	})
 })

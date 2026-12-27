@@ -32,9 +32,10 @@ export function settingsChanged(): void {
 
 // An engine change makes what's missing read afresh too: this listener comes before any part of a
 // page, since this module loads before one mounts, and lives as long as the page.
+const pageLifetime = new AbortController().signal
 onChange((change) => {
 	if (change.kind !== 'run') forgetMissing()
-}, new AbortController().signal)
+}, pageLifetime)
 
 /**
  * Runs `show` now and again whenever the settings may have changed, until `abortSignal` aborts: a
@@ -49,7 +50,7 @@ onChange((change) => {
  * ```
  */
 export function watchSettings(show: () => Promise<void>, abortSignal: AbortSignal): void {
-	const refresh = refresher(() => show(), abortSignal)
+	const refresh = refresher(show, abortSignal)
 	onChange((change) => {
 		if (change.kind !== 'run') refresh()
 	}, abortSignal)
