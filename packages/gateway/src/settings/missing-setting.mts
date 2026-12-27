@@ -9,14 +9,15 @@ import { z } from 'zod'
  * - `connector-for-tools`: no loaded connector brings these host tools;
  * - `connector`: the connector `connector` isn't loaded;
  * - `other`: the message is all there is, such as a model no provider in the app's config offers,
- *   which is a change to the config in git.
+ *   which is a change to the config in git. The engine adds the `connector` it came from, when one
+ *   said so, such as a setup to move, so a page shows it with that connector.
  */
 export const SettingFix = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('provider-key'), provider: z.string() }),
 	z.object({ kind: z.literal('credential'), name: z.string(), example: z.string().optional() }),
 	z.object({ kind: z.literal('connector-for-tools'), tools: z.array(z.string()) }),
 	z.object({ kind: z.literal('connector'), connector: z.string() }),
-	z.object({ kind: z.literal('other') }),
+	z.object({ kind: z.literal('other'), connector: z.string().optional() }),
 ])
 export type SettingFix = z.infer<typeof SettingFix>
 

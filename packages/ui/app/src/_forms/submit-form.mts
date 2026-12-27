@@ -9,7 +9,7 @@ export interface SubmitFormOptions {
 	/** Sends what the form holds. A refusal is an answer, shown in `status`. */
 	readonly send: (form: FormData, abortSignal: AbortSignal) => Promise<Answer<unknown>>
 	/** Called after it was sent, such as to show the change. */
-	readonly done?: (() => void) | undefined
+	readonly completed?: (() => void) | undefined
 }
 
 /**
@@ -20,12 +20,12 @@ export interface SubmitFormOptions {
  * element('form', {
  * 	children: [input, button, status],
  * 	on: {
- * 		submit: submitForm({ status, abortSignal: signal, send, done }),
+ * 		submit: submitForm({ status, abortSignal, send, completed }),
  * 	},
  * })
  * ```
  */
-export function submitForm({ status, abortSignal, send, done }: SubmitFormOptions) {
+export function submitForm({ status, abortSignal, send, completed }: SubmitFormOptions) {
 	return async (event: TargetedEvent<SubmitEvent, HTMLFormElement>): Promise<void> => {
 		event.preventDefault()
 		const form = event.currentTarget
@@ -40,6 +40,6 @@ export function submitForm({ status, abortSignal, send, done }: SubmitFormOption
 			return
 		}
 		form.reset()
-		done?.()
+		completed?.()
 	}
 }

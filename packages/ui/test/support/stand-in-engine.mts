@@ -9,9 +9,11 @@ import {
 	type ShownConnector,
 	type ShownSession,
 } from '@mesh-flow/engine'
+import type { MissingSetting } from '@mesh-flow/gateway'
 import { Hono } from 'hono'
 import { onTestFinished } from 'vitest'
 import { z } from 'zod'
+import { stepTimeout } from './step-timeout.mts'
 
 /** The cron of the stand-in app's schedule. */
 export const standInSchedule = '0 3 * * *'
@@ -134,6 +136,16 @@ export interface StandInEngine {
 	readonly setStatus: (id: string, status: string) => void
 	/** Changes the session of the connector `name`, as a sign-in or its end would, and tells the UI. */
 	readonly setSession: (name: string, session: ShownSession) => void
+	/** Replaces the sign-ins under way, as a sign-in that hands out a code or ends would, and tells the UI. */
+	readonly setSignIns: (signIns: readonly StandInSignIn[]) => void
+	/** Stores a credential as the command line would, which tells the UI nothing. */
+	readonly setCredential: (name: string, value: string) => Promise<void>
+}
+
+/** A sign-in under way, as the engine lists it. */
+export interface StandInSignIn {
+	readonly connector: string
+	readonly prompt?: { readonly url: string; readonly code: string; readonly expiresAt: string }
 }
 
 /** What the stand-in engine starts with besides its app. */
@@ -142,6 +154,8 @@ export interface StandInOptions {
 	readonly runs?: readonly StandInRunSeed[]
 	/** The connectors it loaded. Default: none. */
 	readonly connectors?: readonly ShownConnector[]
+	/** What the app still needs besides the anthropic key and github/token until they're set, such as a connector. Default: none. */
+	readonly missing?: readonly MissingSetting[]
 }
 
 /** Adds each listener to `added` until its abort signal aborts. */
@@ -173,6 +187,8 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 	const listeners = new Set<(id: string) => void>()
 	const connectors = (options.connectors ?? []).map((connector) => ({ ...connector }))
 	const sessionListeners = new Set<(connector: string) => void>()
+	const signInListeners = new Set<(connector: string) => void>()
+	let signIns: readonly StandInSignIn[] = []
 	const changed = (run: StandInRun) => {
 		run.updatedAt = new Date().toISOString()
 		for (const listener of listeners) listener(run.id)
@@ -225,6 +241,7 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		return context.json([
 			...(names.includes('provider/anthropic') ? [] : [providerKey]),
 			...(names.includes('github/token') ? [] : [githubToken]),
+			...(options.missing ?? []),
 		])
 	})
 	api.post('/runs', async (context) => {
@@ -306,12 +323,16 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		changed(run)
 		return context.json(record(run))
 	})
-	api.get('/sign-ins', (context) => context.json([]))
+	api.get('/sign-ins', (context) => context.json(signIns))
 	api.get('/connectors', (context) => context.json(connectors))
 	const onRunChange = listenUntilAborted(listeners)
 	api.get(
 		'/events',
-		engineEventStream({ onRunChange, onSignInChange: () => undefined, onSessionChange: listenUntilAborted(sessionListeners) }),
+		engineEventStream({
+			onRunChange,
+			onSignInChange: listenUntilAborted(signInListeners),
+			onSessionChange: listenUntilAborted(sessionListeners),
+		}),
 	)
 	const followRun = runEventStream({
 		find: (id) => {
@@ -320,7 +341,7 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		},
 		events: (id) => Promise.resolve(found(id).events),
 		onRunChange,
-		onSignInChange: () => undefined,
+		onSignInChange: listenUntilAborted(signInListeners),
 	})
 	const listener = getRequestListener(api.fetch)
 	const server: Server = createServer((incoming, outgoing) => {
@@ -347,6 +368,18 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 			if (connector === undefined) throw new Error(`The stand-in engine loaded no connector ${name}.`)
 			connector.session = session
 			for (const sessionListener of sessionListeners) sessionListener(name)
+		},
+		setCredential: async (name, value) => {
+			const abortSignal = AbortSignal.timeout(stepTimeout.to('ms'))
+			const gatewayHome = await openEngineGatewayHome(home, abortSignal, { keychain: false })
+			await gatewayHome.credentials.set(name, value, abortSignal)
+		},
+		setSignIns: (underWay) => {
+			const connectorsChanged = new Set([...signIns, ...underWay].map(({ connector }) => connector))
+			signIns = underWay
+			for (const connector of connectorsChanged) {
+				for (const signInListener of signInListeners) signInListener(connector)
+			}
 		},
 	}
 }

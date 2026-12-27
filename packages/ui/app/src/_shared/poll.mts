@@ -5,7 +5,7 @@ export const pollInterval: Duration = duration.of('2s')
 
 /**
  * Runs `check` now and again `interval` after the last one settled, until `abortSignal` aborts,
- * such as the component's `signal` when it unmounts. Polling for now; server-sent events can take
+ * such as the component's when it unmounts. Polling for now; server-sent events can take
  * its place behind the same data.
  */
 export function poll(
