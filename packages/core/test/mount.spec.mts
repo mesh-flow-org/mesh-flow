@@ -9,7 +9,7 @@ import { builtMount, mount } from '../src/mount/mount.mts'
 import { renderValue } from '../src/render/to-prompt.mts'
 import { workspace } from '../src/workspace/workspace.mts'
 import { runBody } from './support/run-body.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** Read and enter for everyone, write for nobody: how the engine leaves a mount. */
 const readOnly = 0o555

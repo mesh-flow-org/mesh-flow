@@ -6,7 +6,7 @@ import { controlSocketPath } from '../src/control/control-socket.mts'
 import { serveEngine } from '../src/serve/serve-engine.mts'
 import { hostBackend, hostSandboxLayout, isAlive, pidsOf } from './support/host-backend.mts'
 import { exitOf, startEngineProcess } from './support/engine-process.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { deployThroughApi, runtimeScript, userRun } from './support/test-app.mts'
 
 const signal = new AbortController().signal

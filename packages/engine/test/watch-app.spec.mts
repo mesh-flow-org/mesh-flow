@@ -5,7 +5,7 @@ import { duration } from '@mesh-flow/duration'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { watchApp } from '../src/cli/watch-app.mts'
 import { deferred } from './support/deferred.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** Longer than watchApp gathers changes for. */
 const settled = duration.of('1s')

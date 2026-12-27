@@ -6,7 +6,7 @@ import { gitlabHostTools } from '../../src/host/connector.mts'
 import type { Repository } from '../../src/repository/repository.mts'
 import { fakeGitlab } from './fake-gitlab.mts'
 import { localRemote } from './local-remote.mts'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { testGateway } from './test-run.mts'
 
 /** The project the merge request tests work in. */

@@ -2,7 +2,7 @@ import path from 'node:path'
 import { keyFile, openCredentialStore, type HostToolContext } from '@mesh-flow/gateway'
 import { describe, expect, test } from 'vitest'
 import { readSite, tokenCredential, urlCredential } from '../src/host/site.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** A host call's context whose credential store holds `stored`. */
 async function contextWith(stored: Record<string, string>): Promise<HostToolContext> {

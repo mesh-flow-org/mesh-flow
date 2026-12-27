@@ -10,7 +10,7 @@ import { describe, expect, test } from 'vitest'
 import { buildApp } from '../src/build-app.mts'
 import { describeBuiltApp } from '../src/describe-built-app.mts'
 import { appRepository, describingEntry, protocolModule } from './support/app-repository.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 

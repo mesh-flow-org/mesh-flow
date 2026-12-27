@@ -5,7 +5,7 @@ import { RuntimeMailbox } from '@mesh-flow/protocol'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { SandboxChannel } from '../src/mailbox/sandbox-channel.mts'
 import { hostBackend, isAlive } from './support/host-backend.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const signal = new AbortController().signal
 const at = '2026-11-07T12:00:00.000Z'

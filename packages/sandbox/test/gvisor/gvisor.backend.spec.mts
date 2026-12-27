@@ -9,7 +9,7 @@ import type { PausedSandbox } from '../../src/paused-sandbox.mts'
 import type { SandboxBackend } from '../../src/sandbox-backend.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
 import { fakeContainerFile, fakeRunsc, type FakeRunscOptions } from '../support/fake-runsc.mts'
-import { temporaryDirectory } from '../support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const specification: SandboxSpecification = { image: 'node:26-slim', cpus: 1, memoryMb: 512 }
 

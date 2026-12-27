@@ -66,6 +66,7 @@
 		"@hono/node-server": "^2.1.6",
 		"@mesh-flow/duration": "workspace:*",
 		"@mesh-flow/protocol": "workspace:*",
+		"@mesh-flow/test-support": "workspace:^",
 		"@types/node": "^26.6.6",
 		"@types/turndown": "^5.0.6",
 		"hono": "^4.13.16",

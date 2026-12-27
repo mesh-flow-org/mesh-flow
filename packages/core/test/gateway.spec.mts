@@ -21,7 +21,7 @@ import { gatewayChannel } from './support/gateway-channel.mts'
 import { npmRegistry } from './support/registries.mts'
 import { runBody } from './support/run-body.mts'
 import { callsTool, says, scriptedModel } from './support/scripted-model.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 const runId = 'run-1'

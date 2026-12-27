@@ -7,7 +7,7 @@ import { awsCredentialNames } from '../src/host/aws-settings.mts'
 import { awsConnectorHost } from '../src/host/connector.mts'
 import { fakeAws } from './support/fake-aws.mts'
 import { fakeCodeArtifact, repositoryHost, signedDownload } from './support/fake-code-artifact.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 const now = () => new Date('2026-11-16T09:00:00.000Z')

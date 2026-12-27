@@ -6,7 +6,7 @@ import { gitCommand } from '@mesh-flow/git'
 import { describe, expect, test, vi } from 'vitest'
 import { treeState } from '../src/review/tree-state.mts'
 import { commit, gitCheckout } from './support/git-checkout.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** The file a build makes and removes again while the state is taken. */
 const fleeting = 'obj.tmp'

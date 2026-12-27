@@ -3,7 +3,7 @@ import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test } from 'vitest'
 import { replaceFile, retryingBriefRefusals } from '../src/files/replace-file.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** A signal that never aborts. */
 const abortSignal = new AbortController().signal

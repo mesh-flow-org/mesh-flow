@@ -54,6 +54,7 @@
 	},
 	"devDependencies": {
 		"@mesh-flow/protocol": "workspace:*",
+		"@mesh-flow/test-support": "workspace:^",
 		"@types/node": "^26.6.6",
 		"execa": "^10.2.1",
 		"tsdown": "^0.23.4",

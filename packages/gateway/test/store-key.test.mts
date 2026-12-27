@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { credentialsFileName } from '../src/credentials/credential-store.mts'
 import { storeKeyBytes } from '../src/credentials/sealed-file.mts'
 import { defaultStoreKey, keyFile, type StoreKey } from '../src/credentials/store-key.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 

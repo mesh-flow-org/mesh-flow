@@ -3,7 +3,7 @@ import path from 'node:path'
 import { keyFile, openCredentialStore, signInOf } from '@mesh-flow/gateway'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { loadConnectors } from '../src/connectors/load-connectors.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 

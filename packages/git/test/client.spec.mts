@@ -5,7 +5,7 @@ import { duration } from '@mesh-flow/duration'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { basicAuthHeaderEnvironment } from '../src/auth.mts'
 import { gitClient, rawGit } from '../src/client.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const identity = { 'user.name': 'Test', 'user.email': 'test@example.com' }
 

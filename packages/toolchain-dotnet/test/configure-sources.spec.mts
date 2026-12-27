@@ -4,7 +4,7 @@ import type { PackageRegistry } from '@mesh-flow/core'
 import { describe, expect, test, vi } from 'vitest'
 import { nugetOrg } from '../src/nuget-org.mts'
 import { configureSources } from '../src/sources/configure-sources.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { toolContext } from './support/tool-context.mts'
 
 /** A private registry, as a connector's would be, with a name that needs escaping in XML. */
