@@ -39,4 +39,8 @@ How code in this repository is written. Formatting is enforced by tooling; the r
 
 - vitest, in Arrange / Act / Assert form, with the three comments.
 - Cleanup through `onTestFinished`, so a failing assertion leaves nothing running.
+- Setup that tests share without arguments, above all an expensive one such as a browser, is a vitest fixture (`test.extend`), named in the test's signature: `async ({ browser }) => …`. It sets up and cleans up (`onCleanup`) in one place, instead of a `let` with `beforeAll` and `afterAll`. Setup that takes arguments per test stays a plain function that cleans up through `onTestFinished`, such as `temporaryDirectory()` and `openUi(browser, options)`.
+- A fixture lives in the test file that uses it, or in the package's `test/support/` once a second file does.
+- A fixture with `scope: 'file'` starts in the first test that uses it, inside that test's timeout. When starting it is slow, start it in `test.beforeAll(({ browser }) => …)`, as `packages/ui/test/browser.spec.mts` does.
+- Fixtures in the signature are part of Arrange. The `// Arrange` comment stays for what the test still sets up itself.
 - A bug fix comes with a test that fails without the fix.
