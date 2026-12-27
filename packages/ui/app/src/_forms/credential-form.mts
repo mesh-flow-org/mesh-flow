@@ -88,7 +88,7 @@ export const CredentialForm = component<CredentialFormOptions>({
 							if (!checked.success) return { ok: false, error: z.prettifyError(checked.error) }
 							return send('PUT', credentialPath(checked.data), { value: formText(form, 'value') }, NoContent, abortSignal)
 						},
-						done() {
+						completed() {
 							value.type = valueType
 							on?.completed?.()
 						},

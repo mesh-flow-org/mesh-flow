@@ -96,7 +96,7 @@ export const CredentialValueForm = component<CredentialValueFormOptions>({
 						status,
 						abortSignal: signal,
 						send: (sent, abortSignal) => sendValue(name, formText(sent, 'value'), abortSignal),
-						done() {
+						completed() {
 							value.type = valueType
 							on?.completed?.()
 						},
