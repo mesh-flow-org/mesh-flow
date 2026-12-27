@@ -1,97 +1,65 @@
-import { component } from '@rooted/components'
-import { createComponent } from '@rooted/components/elements'
+import type { ElementFactory } from '@rooted/components/elements'
+import { showLightbox } from './lightbox.mts'
 
 /** What the dialog asks. */
 export interface Question {
 	/** The question, with what saying yes does. */
 	readonly message: string
-	/** The label of the button that says yes, such as the action's own name. */
+	/** The label of the button that says yes, such as the action's own name, and the box's title. */
 	readonly confirmLabel: string
 }
 
-/** What the dialog asks, and where its answer goes. */
-interface ConfirmDialogOptions extends Question {
-	/** Hears the answer: `true` for yes, `false` for Cancel, Escape, or the dialog leaving the page. */
-	readonly answer: (isConfirmed: boolean) => void
-}
-
-/** A modal question with Cancel and a yes button, open as soon as it's on the page. */
-const ConfirmDialog = component<ConfirmDialogOptions>({
-	name: 'confirm-dialog',
-	onMount({ append, element, options, signal }) {
-		let isConfirmed = false
-		const dialog = element('dialog', {
-			on: {
-				// Also on Escape, which closes it without a button.
-				close() {
-					options.answer(isConfirmed)
-				},
-			},
-			children: [
-				element('p', {
-					textContent: options.message,
-				}),
-				element('form', {
-					method: 'dialog',
-					children: [
-						element('button', {
-							textContent: 'Cancel',
-						}),
-						element('button', {
-							textContent: options.confirmLabel,
-							on: {
-								click() {
-									isConfirmed = true
-								},
-							},
-						}),
-					],
-				}),
-			],
-		})
-		append(dialog)
-		// Taking an open dialog off the page doesn't close it: that's a no too.
-		signal.addEventListener(
-			'abort',
-			() => {
-				options.answer(false)
-			},
-			{ once: true },
-		)
-		dialog.showModal()
-	},
-})
-
 /**
- * Asks `question` in a modal dialog put in `place`, and answers whether the person said yes once
- * it closes, taking it off the page again. `place` must be one the page doesn't redraw, as the
- * dialog leaving it answers no. Aborting `abortSignal` answers no and takes the dialog away.
+ * Asks `question` in a light box, and answers whether the person said yes once it closes: `false`
+ * for Cancel, Close, Escape or a click beside it. Aborting `abortSignal`, such as the page's
+ * when the page is left, answers no and takes the question away.
  *
  * ```ts
- * const isConfirmed = await confirmed(dialogs, {
+ * const isConfirmed = await confirmed(element, {
  * 	message: 'This run started on another build. Continue on it?',
  * 	confirmLabel: 'Continue',
  * }, abortSignal)
  * if (isConfirmed) await continueRun()
  * ```
  */
-export async function confirmed(place: HTMLElement, question: Question, abortSignal: AbortSignal): Promise<boolean> {
-	if (abortSignal.aborted) return false
-	// The first answer counts: a dialog that closes and then leaves the page answers twice.
-	const { promise, resolve } = Promise.withResolvers<boolean>()
-	const dialog = createComponent(ConfirmDialog, {
-		...question,
-		answer: resolve,
-	})
-	const aborted = () => {
-		resolve(false)
+export async function confirmed(element: ElementFactory, question: Question, abortSignal: AbortSignal): Promise<boolean> {
+	const answering = new AbortController()
+	// The first answer counts: closing the box after a button answers no, which comes too late.
+	const { promise: answered, resolve } = Promise.withResolvers<boolean>()
+	const answer = (isConfirmed: boolean) => () => {
+		resolve(isConfirmed)
+		answering.abort()
 	}
-	abortSignal.addEventListener('abort', aborted, { once: true })
-	place.append(dialog)
-	try {
-		return await promise
-	} finally {
-		abortSignal.removeEventListener('abort', aborted)
-		dialog.remove()
-	}
+	await showLightbox(
+		{
+			heading: `${question.confirmLabel}?`,
+			children: [
+				element('p', {
+					textContent: question.message,
+				}),
+				element('div', {
+					role: 'group',
+					children: [
+						element('button', {
+							type: 'button',
+							textContent: 'Cancel',
+							on: {
+								click: answer(false),
+							},
+						}),
+						element('button', {
+							type: 'button',
+							textContent: question.confirmLabel,
+							on: {
+								click: answer(true),
+							},
+						}),
+					],
+				}),
+			],
+		},
+		AbortSignal.any([abortSignal, answering.signal]),
+	)
+	resolve(false)
+	return (await answered) && !abortSignal.aborted
 }

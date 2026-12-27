@@ -1,5 +1,6 @@
 import { choice, component, cssClass, type CssClass } from '@rooted/components'
-import { shownTime, statusLabel } from './run-labels.mts'
+import { shownTime } from '../_shared/shown-time.mts'
+import { statusLabel } from './run-labels.mts'
 import type { Call, Step, StreamItem } from './run-steps.mts'
 import styles from './step-bar.css'
 

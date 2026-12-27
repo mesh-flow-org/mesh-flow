@@ -7,8 +7,8 @@ import { errorText } from '../_shared/error-text.mts'
 import { noAppText } from '../_shared/no-app-text.mts'
 import type { TriggerDescription } from '../_shared/runs.mts'
 import { webhookCredential } from '../_shared/settings.mts'
+import { shownTime } from '../_shared/shown-time.mts'
 import { readTheApp } from '../_shared/the-app.mts'
-import { shownTime } from '../runs/run-labels.mts'
 import { CredentialsRoute } from '../settings/_routes.mts'
 import { StartRoute } from '../start/_routes.mts'
 
@@ -18,13 +18,16 @@ import { StartRoute } from '../start/_routes.mts'
  */
 export const TriggersPage = component({
 	name: 'triggers-page',
-	async onMount({ append, element, create, signal }) {
+	async onMount({ append, element, create, signal: abortSignal }) {
 		append(
 			element('h1', {
 				textContent: 'Triggers',
 			}),
 		)
-		const [theApp, credentials] = await Promise.all([readTheApp(signal), read('/settings/credentials', z.array(z.string()), signal)])
+		const [theApp, credentials] = await Promise.all([
+			readTheApp(abortSignal),
+			read('/settings/credentials', z.array(z.string()), abortSignal),
+		])
 		if (!theApp.ok) {
 			append(errorText(element, theApp.error))
 			return

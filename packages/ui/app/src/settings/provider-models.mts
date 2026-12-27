@@ -41,14 +41,14 @@ function modelsView(element: ElementFactory, listed: ProviderModelList): HTMLEle
  */
 export const ProviderModels = component<ProviderModelsOptions>({
 	name: 'provider-models',
-	async onMount({ append, element, options, signal }) {
+	async onMount({ append, element, options, signal: abortSignal }) {
 		const { provider } = options
 		const body = element('div', {
 			textContent: 'Asking the provider...',
 		})
 		append(body)
-		const answer = await read(`${providerPath(provider)}/models`, ProviderModelList, signal)
-		if (signal.aborted) return
+		const answer = await read(`${providerPath(provider)}/models`, ProviderModelList, abortSignal)
+		if (abortSignal.aborted) return
 		body.replaceChildren(answer.ok ? modelsView(element, answer.value) : errorText(element, answer.error))
 	},
 })
