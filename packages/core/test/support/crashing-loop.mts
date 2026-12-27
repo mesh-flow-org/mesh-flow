@@ -4,7 +4,7 @@ import { runWorkflow } from '../../src/workflow/run-workflow.mts'
 import { workflow } from '../../src/workflow/workflow.mts'
 import { askedMarker } from './crashing-loop-marker.mts'
 import { memoryChannel } from './memory-channel.mts'
-import { neverAnswers, scriptedModel } from './scripted-model.mts'
+import { neverAnswers, scriptedModel } from '@mesh-flow/test-support/scripted-model'
 
 /**
  * Started as its own process by the agent store specification, which kills it: runs a loop on the store in

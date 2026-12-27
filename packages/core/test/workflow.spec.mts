@@ -7,7 +7,7 @@ import { runWorkflow } from '../src/workflow/run-workflow.mts'
 import { workflow } from '../src/workflow/workflow.mts'
 import { memoryChannel } from './support/memory-channel.mts'
 import { runBody } from './support/run-body.mts'
-import { scriptedModel } from './support/scripted-model.mts'
+import { scriptedModel } from '@mesh-flow/test-support/scripted-model'
 
 describe('runWorkflow', () => {
 	test('sends the event tree and succeeded', async () => {

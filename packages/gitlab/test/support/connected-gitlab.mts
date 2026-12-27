@@ -5,7 +5,7 @@ import { defaultFetchRetry, type FetchRetryOptions } from '@mesh-flow/gateway'
 import { gitlabHostTools } from '../../src/host/connector.mts'
 import type { Repository } from '../../src/repository/repository.mts'
 import { fakeGitlab } from './fake-gitlab.mts'
-import { localRemote } from './local-remote.mts'
+import { localRemote } from '@mesh-flow/test-support/local-remote'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { testGateway } from './test-run.mts'
 

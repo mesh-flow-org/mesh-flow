@@ -3,7 +3,7 @@ import path from 'node:path'
 import { filesAt, lintSettingsAt, localGit, templatesAt } from '@mesh-flow/code-repository'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { githubLayout } from '../src/pull-request/layout.mts'
-import { git } from './support/local-remote.mts'
+import { git } from '@mesh-flow/test-support/local-remote'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** The byte order mark an editor may start a file with. */

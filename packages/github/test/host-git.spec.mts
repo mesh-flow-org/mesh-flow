@@ -5,7 +5,7 @@ import { duration } from '@mesh-flow/duration'
 import type { HostToolContext } from '@mesh-flow/gateway'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { gitRemote } from '../src/host/git-remote.mts'
-import { git, localRemote } from './support/local-remote.mts'
+import { git, localRemote } from '@mesh-flow/test-support/local-remote'
 import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { testToken } from './support/test-run.mts'
 

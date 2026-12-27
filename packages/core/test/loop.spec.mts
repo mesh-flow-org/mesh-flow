@@ -18,7 +18,7 @@ import { toPrompt } from '../src/render/to-prompt.mts'
 import { tool } from '../src/tool/tool.mts'
 import { workspace } from '../src/workspace/workspace.mts'
 import { runBody } from './support/run-body.mts'
-import { asInRequest, callsTool, neverAnswers, says, scriptedModel, textOf } from './support/scripted-model.mts'
+import { asInRequest, callsTool, neverAnswers, says, scriptedModel, textOf } from '@mesh-flow/test-support/scripted-model'
 import { neverSettles, settlesWithin } from '@mesh-flow/test-support'
 
 /** For waits in tests that nothing stops. */

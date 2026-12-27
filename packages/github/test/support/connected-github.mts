@@ -4,7 +4,7 @@ import { duration } from '@mesh-flow/duration'
 import { githubHostTools } from '../../src/host/connector.mts'
 import type { Repository } from '../../src/repository/repository.mts'
 import { fakeGithub } from './fake-github.mts'
-import { localRemote } from './local-remote.mts'
+import { localRemote } from '@mesh-flow/test-support/local-remote'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { testGateway } from './test-run.mts'
 
