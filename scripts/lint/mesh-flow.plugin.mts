@@ -187,10 +187,11 @@ function declaresName(node: AstNode): boolean {
 /**
  * An `AbortSignal` is an `abortSignal`, in every name of ours: variables, parameters, functions,
  * types, destructured, imported and exported names, catch and type parameters, index and
- * mapped-type keys (`[key: string]`, `[key in Keys]`), tuple labels, members of our types, classes and enums (private ones too), methods and accessors of
- * object literals and file names, also as a part of a longer name (`runAbortSignal`). A process
- * signal is a `processSignal`. Only a platform or package API's own option or export keeps
- * `signal`: a plain key of an object literal (`{ signal: abortSignal }`) may be one, and so may
+ * mapped-type keys (`[key: string]`, `[key in Keys]`), tuple labels, members of our types,
+ * classes and enums (private ones too), methods and accessors of object literals and file
+ * names, also as a part of a longer name (`runAbortSignal`). A process signal is a
+ * `processSignal`. Only a platform or package API's own option or export keeps `signal`: a
+ * plain key of an object literal (`{ signal: abortSignal }`) may be one, and so may
  * `import { signal }`, so this doesn't check those.
  */
 const abortSignalName = {
@@ -209,7 +210,10 @@ const abortSignalName = {
 			const name = typeof node.name === 'string' ? node.name : ''
 			if (lacksQualifier(name) && declaresName(node)) report(node, 'name', name)
 		}
-		/** Checks a quoted name of ours: a member's key (`'closeSignal'() {}`), an enum member's (`'closeSignal' = 1`) or an export's (`export { value as 'closeSignal' }`). */
+		/**
+		 * Checks a quoted name of ours: a member's key (`'closeSignal'() {}`), an enum member's
+		 * (`'closeSignal' = 1`) or an export's (`export { value as 'closeSignal' }`).
+		 */
 		const checkLiteralKey = (node: AstNode) => {
 			const parent = node.parent
 			if (parent === undefined) return
