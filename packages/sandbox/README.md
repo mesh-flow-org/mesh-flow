@@ -77,7 +77,7 @@ await sandbox.startInBackground(['node', '/srv/runtime.mjs'], { abortSignal, log
 
 ### Pause and resume
 
-A run that waits for a human pauses its sandbox and keeps the paused state in the run record. It is plain JSON, and `PausedSandbox` parses it back:
+The samples below go on from the one above, with its `backend`, `sandbox` and `abortSignal`. A run that waits for a human pauses its sandbox and keeps the paused state in the run record. It is plain JSON, and `PausedSandbox` parses it back:
 
 ```ts
 import { PausedSandbox } from '@mesh-flow/sandbox'

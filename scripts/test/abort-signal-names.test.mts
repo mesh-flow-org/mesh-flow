@@ -11,6 +11,8 @@ const configFile = path.join(repositoryRoot, '.oxlintrc.json')
 const oxlint = path.join(repositoryRoot, 'node_modules/oxlint/bin/oxlint')
 /** How long one oxlint run may take before the test gives up on it. Milliseconds, for `AbortSignal.timeout`: the root has no `@mesh-flow/duration`. */
 const oxlintTimeoutMs = 30_000
+/** How long one test may take: above `oxlintTimeoutMs`, so a hung oxlint is killed and reported rather than left running. Milliseconds, for vitest. */
+const testTimeoutMs = 45_000
 /** oxlint's exit codes for "nothing to report" and "reported something". Anything else means it didn't lint. */
 const lintedExitCodes = new Set([0, 1])
 /** A report in oxlint's unix format ends with the rule, as `[Error/plugin(rule)]`. */
@@ -52,7 +54,7 @@ async function brokenRules(source: string, fileName = 'example.mts'): Promise<st
 	return [...output.matchAll(reportedRule)].map((match) => match[1] ?? '')
 }
 
-describe('abortSignal names', () => {
+describe('abortSignal names', { timeout: testTimeoutMs }, () => {
 	test('reports a parameter named signal', async () => {
 		// Arrange
 		const source = 'export const wait = (signal: AbortSignal) => signal.aborted\n'
@@ -123,6 +125,87 @@ describe('abortSignal names', () => {
 
 		// Act
 		const rules = await brokenRules(source, 'timeout-signal.mts')
+
+		// Assert
+		expect(rules).toEqual([abortSignalRule])
+	})
+
+	test('reports names of ours that import, catch, type parameters and enums declare', async () => {
+		// Arrange
+		const source = [
+			"import { readFile as readSignal } from 'node:fs/promises'",
+			'export type Wrapped<TimeoutSignal> = { readonly value: TimeoutSignal }',
+			'export enum Stop { closeSignal }',
+			'export const read = async () => {',
+			'\ttry {',
+			"\t\treturn await readSignal('x')",
+			'\t} catch (stopSignal) {',
+			'\t\treturn stopSignal',
+			'\t}',
+			'}',
+			'',
+		].join('\n')
+
+		// Act
+		const rules = await brokenRules(source)
+
+		// Assert
+		expect(rules).toEqual([abortSignalRule, abortSignalRule, abortSignalRule, abortSignalRule])
+	})
+
+	test('reports methods of an object literal, overloads, abstract methods and constructor types', async () => {
+		// Arrange
+		const source = [
+			'export const waiter = {',
+			'\tcleanupSignal: () => undefined,',
+			'\tcloseSignal() {',
+			'\t\treturn undefined',
+			'\t},',
+			"\t'quoteSignal'() {",
+			'\t\treturn undefined',
+			'\t},',
+			'}',
+			'export abstract class Backend {',
+			'\tabstract close(signal: AbortSignal): void',
+			'\topen(signal: AbortSignal): void',
+			'\topen(abortSignal: AbortSignal): void {',
+			'\t\tvoid abortSignal',
+			'\t}',
+			'}',
+			'export type Make = new (signal: AbortSignal) => Backend',
+			'',
+		].join('\n')
+
+		// Act
+		const rules = await brokenRules(source)
+
+		// Assert
+		expect(rules).toEqual([abortSignalRule, abortSignalRule, abortSignalRule, abortSignalRule, abortSignalRule])
+	})
+
+	test('reports signal before a digit and in a dotted file name', async () => {
+		// Arrange
+		const source = 'export const signal2 = new AbortController().signal\n'
+
+		// Act
+		const rules = await brokenRules(source, 'run.signal.test.mts')
+
+		// Assert
+		expect(rules).toEqual([abortSignalRule, abortSignalRule])
+	})
+
+	test('reports an assignment to a destructured name only where the name is declared', async () => {
+		// Arrange
+		const source = [
+			'let waitSignal = 0',
+			';[waitSignal] = [1]',
+			';({ value: waitSignal } = { value: 2 })',
+			'export { waitSignal }',
+			'',
+		].join('\n')
+
+		// Act
+		const rules = await brokenRules(source)
 
 		// Assert
 		expect(rules).toEqual([abortSignalRule])

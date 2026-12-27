@@ -13,7 +13,8 @@ const qualifyingWords = new Set(['abort', 'process'])
 interface AstNode {
 	readonly type: string
 	readonly parent?: AstNode
-	readonly name?: string
+	/** An identifier's name, or for a type parameter its identifier. */
+	readonly name?: unknown
 	readonly value?: unknown
 	readonly id?: AstNode
 	readonly key?: AstNode
@@ -22,6 +23,11 @@ interface AstNode {
 	readonly params?: readonly AstNode[]
 	readonly left?: AstNode
 	readonly parameter?: AstNode
+	readonly param?: AstNode
+	readonly local?: AstNode
+	readonly imported?: AstNode
+	readonly method?: boolean
+	readonly kind?: string
 }
 
 /** The part of oxlint's rule context this rule uses. */
@@ -33,7 +39,7 @@ interface RuleContext {
 /** The words of a name in camelCase, PascalCase or kebab-case, lowercased: `runAbortSignal` is run, abort, signal. */
 function wordsOf(name: string): string[] {
 	return name
-		.split(/[-_.]|(?<=[a-z0-9])(?=[A-Z])/)
+		.split(/[-_.]|(?<=[a-z0-9])(?=[A-Z])|(?<=[a-zA-Z])(?=[0-9])/)
 		.filter((word) => word !== '')
 		.map((word) => word.toLowerCase())
 }
@@ -51,43 +57,109 @@ function isParameter(node: AstNode, parent: AstNode): boolean {
 	return parent.params?.includes(node) ?? false
 }
 
-/** Whether `node`, an identifier, declares a name rather than reading one. */
+/** The extension of a source file, which isn't part of its name. */
+const sourceExtension = /\.[cm]?[jt]sx?$/
+
+/** Members whose key is a name of ours, unless it is computed. */
+const memberTypes = new Set([
+	'PropertyDefinition',
+	'AccessorProperty',
+	'MethodDefinition',
+	'TSPropertySignature',
+	'TSMethodSignature',
+	'TSAbstractPropertyDefinition',
+	'TSAbstractMethodDefinition',
+	'TSAbstractAccessorProperty',
+])
+
+/** Functions and function types, whose parameters are names of ours. */
+const functionTypes = new Set([
+	'FunctionDeclaration',
+	'FunctionExpression',
+	'ArrowFunctionExpression',
+	'TSDeclareFunction',
+	'TSEmptyBodyFunctionExpression',
+	'TSFunctionType',
+	'TSConstructorType',
+	'TSMethodSignature',
+	'TSCallSignatureDeclaration',
+	'TSConstructSignatureDeclaration',
+])
+
+/** Declarations whose `id` is a name of ours. */
+const declarationTypes = new Set([
+	'VariableDeclarator',
+	'FunctionDeclaration',
+	'FunctionExpression',
+	'TSDeclareFunction',
+	'ClassDeclaration',
+	'ClassExpression',
+	'TSInterfaceDeclaration',
+	'TSTypeAliasDeclaration',
+	'TSEnumDeclaration',
+	'TSEnumMember',
+	'TSModuleDeclaration',
+])
+
+/** Whether `key` is the key of `member`, written as a name rather than computed. */
+function isMemberKey(key: AstNode, member: AstNode): boolean {
+	return member.key === key && member.computed !== true
+}
+
+/** Whether `key` names a method or accessor of an object literal: ours, where a plain key may be another API's option. */
+function isObjectMethodKey(key: AstNode, property: AstNode): boolean {
+	return (
+		property.type === 'Property' &&
+		isMemberKey(key, property) &&
+		(property.method === true || property.kind === 'get' || property.kind === 'set')
+	)
+}
+
+/**
+ * Whether `node`, in a destructuring pattern, is the target of an assignment to names declared
+ * elsewhere (`[a, b] = pair`), which reads those names rather than declaring them.
+ */
+function isAssignmentTarget(node: AstNode): boolean {
+	let child = node
+	let parent = node.parent
+	while (parent !== undefined && ['ArrayPattern', 'ObjectPattern', 'Property', 'RestElement', 'AssignmentPattern'].includes(parent.type)) {
+		child = parent
+		parent = parent.parent
+	}
+	if (parent === undefined) return false
+	const isAssignment = parent.type === 'AssignmentExpression' || parent.type === 'ForOfStatement' || parent.type === 'ForInStatement'
+	return isAssignment && parent.left === child
+}
+
+/** Whether `node`, an identifier, declares a name of ours rather than reading one. */
 function declaresName(node: AstNode): boolean {
 	const parent = node.parent
 	if (parent === undefined) return false
+	if (memberTypes.has(parent.type) && isMemberKey(node, parent)) return true
+	if (functionTypes.has(parent.type) && isParameter(node, parent)) return true
+	if (declarationTypes.has(parent.type)) return parent.id === node
 	switch (parent.type) {
-		case 'VariableDeclarator':
-		case 'FunctionDeclaration':
-		case 'FunctionExpression':
-		case 'ClassDeclaration':
-		case 'ClassExpression':
-		case 'TSInterfaceDeclaration':
-		case 'TSTypeAliasDeclaration':
-		case 'TSEnumDeclaration':
-			return parent.id === node || isParameter(node, parent)
-		case 'ArrowFunctionExpression':
-		case 'TSDeclareFunction':
-		case 'TSFunctionType':
-		case 'TSMethodSignature':
-		case 'TSCallSignatureDeclaration':
-		case 'TSConstructSignatureDeclaration':
-			return isParameter(node, parent) || (parent.type === 'TSMethodSignature' && parent.key === node && parent.computed !== true)
 		case 'AssignmentPattern':
-			return parent.left === node
+			return parent.left === node && !isAssignmentTarget(node)
 		case 'ArrayPattern':
 		case 'RestElement':
+			return !isAssignmentTarget(node)
 		case 'TSParameterProperty':
 			return true
+		case 'CatchClause':
+			return parent.param === node
+		case 'TSTypeParameter':
+			return parent.name === node
+		case 'ImportSpecifier':
+			// `import { signal }` takes another package's name as it is; `import { x as signal }` names it ourselves.
+			return parent.local === node && parent.imported?.name !== node.name
+		case 'ImportDefaultSpecifier':
+		case 'ImportNamespaceSpecifier':
+			return parent.local === node
 		case 'Property':
 			// In a destructuring, the value is the name it declares: `{ signal }` or `{ signal: name }`.
-			return parent.parent?.type === 'ObjectPattern' && parent.value === node
-		case 'PropertyDefinition':
-		case 'AccessorProperty':
-		case 'MethodDefinition':
-		case 'TSPropertySignature':
-		case 'TSAbstractPropertyDefinition':
-		case 'TSAbstractMethodDefinition':
-			return parent.key === node && parent.computed !== true
+			if (parent.parent?.type === 'ObjectPattern') return parent.value === node && !isAssignmentTarget(node)
+			return isObjectMethodKey(node, parent)
 		default:
 			return false
 	}
@@ -95,8 +167,9 @@ function declaresName(node: AstNode): boolean {
 
 /**
  * An `AbortSignal` is an `abortSignal`, in every name of ours: variables, parameters, functions,
- * destructured names, members of our types and classes (private ones too) and file names, also as
- * a part of a longer name (`runAbortSignal`). A process signal is a `processSignal`. Only a platform
+ * types, destructured and imported names, catch and type parameters, members of our types, classes
+ * and enums (private ones too), methods of object literals and file names, also as a part of a
+ * longer name (`runAbortSignal`). A process signal is a `processSignal`. Only a platform
  * or package API's own option keeps `signal`; an object literal that passes ours on to it as
  * `{ signal: abortSignal }` isn't a name of ours, so this doesn't check it.
  */
@@ -113,18 +186,19 @@ const abortSignalName = {
 			})
 		}
 		const checkIdentifier = (node: AstNode) => {
-			const name = node.name ?? ''
+			const name = typeof node.name === 'string' ? node.name : ''
 			if (lacksQualifier(name) && declaresName(node)) report(node, 'name', name)
 		}
 		const checkLiteralKey = (node: AstNode) => {
-			if (typeof node.value !== 'string' || !lacksQualifier(node.value)) return
 			const parent = node.parent
-			const isMemberKey = parent?.key === node && (parent.type === 'TSPropertySignature' || parent.type === 'PropertyDefinition')
-			if (isMemberKey) report(node, 'member', node.value)
+			if (parent === undefined) return
+			const isKey = (memberTypes.has(parent.type) && isMemberKey(node, parent)) || isObjectMethodKey(node, parent)
+			if (!isKey) return
+			if (typeof node.value === 'string' && lacksQualifier(node.value)) report(node, 'member', node.value)
 		}
 		return {
 			Program: (node: AstNode) => {
-				const fileName = path.basename(context.filename).replace(/\..*$/, '')
+				const fileName = path.basename(context.filename).replace(sourceExtension, '')
 				if (lacksQualifier(fileName)) report(node, 'file', fileName)
 			},
 			Identifier: checkIdentifier,

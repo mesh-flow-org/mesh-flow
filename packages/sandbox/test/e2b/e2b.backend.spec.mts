@@ -45,6 +45,20 @@ describe('E2B backend, on a fake SDK', () => {
 		expect(sdk.kill).toHaveBeenCalledOnce()
 	})
 
+	test("passes the caller's abort signal on to E2B's create", async () => {
+		// Arrange
+		const backend = e2bBackend({ apiKey: 'e2b_test', templates: { 'node:26-slim': 'node-26' } })
+		const controller = new AbortController()
+		controller.abort()
+
+		// Act
+		const creating = backend.create(specification, controller.signal)
+
+		// Assert
+		await expect(creating).rejects.toThrow()
+		expect(sdk.create).toHaveBeenCalledWith('node-26', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+	})
+
 	test('refuses an image without a template, before calling E2B', async () => {
 		// Arrange
 		const backend = e2bBackend({ apiKey: 'e2b_test', templates: {} })
