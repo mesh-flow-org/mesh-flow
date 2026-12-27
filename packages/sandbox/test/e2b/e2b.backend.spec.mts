@@ -56,7 +56,9 @@ describe('E2B backend, on a fake SDK', () => {
 
 		// Assert
 		await expect(creating).rejects.toThrow()
-		expect(sdk.create).toHaveBeenCalledWith('node-26', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+		const [template, options] = sdk.create.mock.calls[0] ?? []
+		expect(template).toBe('node-26')
+		expect(options?.signal).toBeInstanceOf(AbortSignal)
 	})
 
 	test('refuses an image without a template, before calling E2B', async () => {
