@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { send } from '../_shared/api.mts'
 import { CredentialName, credentialPath, NoContent } from '../_shared/settings.mts'
 import styles from './forms.css'
-import { formStatus, submitActions } from './form-parts.mts'
+import { formStatus, submitActions, type FormEvents } from './form-parts.mts'
 import { formText } from './form-text.mts'
 import { randomSecret } from './random-secret.mts'
 import { submitForm } from './submit-form.mts'
@@ -17,8 +17,10 @@ export interface CredentialFormOptions {
 	 * setting rather than a secret, so its value is shown as it's typed.
 	 */
 	readonly example?: string | undefined
-	/** Called once the credential is set. */
-	readonly done?: (() => void) | undefined
+	/** A line above the fields, such as what Generate is for. */
+	readonly hint?: string | undefined
+	/** Hears `completed` once the credential is set. */
+	readonly on?: FormEvents | undefined
 }
 
 /**
@@ -28,8 +30,8 @@ export interface CredentialFormOptions {
 export const CredentialForm = component<CredentialFormOptions>({
 	name: 'credential-form',
 	styles,
-	onMount({ append, element, options, signal }) {
-		const { name, example, done } = options
+	onMount({ append, element, options, signal: abortSignal }) {
+		const { name, example, hint, on } = options
 		const status = formStatus(element)
 		const valueType = choice(example === undefined, 'password', 'text')
 		const value = element('input', {
@@ -53,6 +55,12 @@ export const CredentialForm = component<CredentialFormOptions>({
 			element('form', {
 				classes: styles.form,
 				children: [
+					hint === undefined
+						? undefined
+						: element('p', {
+								classes: styles.hint,
+								textContent: hint,
+							}),
 					name === undefined
 						? element('label', {
 								children: [
@@ -82,15 +90,15 @@ export const CredentialForm = component<CredentialFormOptions>({
 				on: {
 					submit: submitForm({
 						status,
-						abortSignal: signal,
-						send: async (form, abortSignal) => {
+						abortSignal,
+						send: async (form) => {
 							const checked = CredentialName.safeParse(name ?? formText(form, 'name'))
 							if (!checked.success) return { ok: false, error: z.prettifyError(checked.error) }
 							return send('PUT', credentialPath(checked.data), { value: formText(form, 'value') }, NoContent, abortSignal)
 						},
-						done() {
+						completed() {
 							value.type = valueType
-							done?.()
+							on?.completed?.()
 						},
 					}),
 				},

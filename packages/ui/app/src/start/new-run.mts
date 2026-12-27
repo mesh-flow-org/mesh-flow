@@ -9,13 +9,13 @@ import { userTriggersOf } from './user-triggers.mts'
 /** A new run: the app's buttons, each a link to its start page. */
 export const NewRunPage = component({
 	name: 'new-run-page',
-	async onMount({ append, element, create, signal }) {
+	async onMount({ append, element, create, signal: abortSignal }) {
 		append(
 			element('h1', {
 				textContent: 'New run',
 			}),
 		)
-		const theApp = await readTheApp(signal)
+		const theApp = await readTheApp(abortSignal)
 		if (!theApp.ok) {
 			append(errorText(element, theApp.error))
 			return

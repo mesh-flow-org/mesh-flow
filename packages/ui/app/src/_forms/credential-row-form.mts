@@ -1,11 +1,13 @@
 import { choice, component, optional } from '@rooted/components'
 import { send, type Answer } from '../_shared/api.mts'
-import { credentialPath, isWebhookCredential, NoContent, providerKeyPath, providerOfCredential } from '../_shared/settings.mts'
+import { credentialPath, NoContent, providerKeyPath, providerOfCredential } from '../_shared/settings.mts'
+import { CredentialValueForm } from './credential-value-form.mts'
+import { showFormLightbox } from './form-lightbox.mts'
 import styles from './forms.css'
-import { formStatus } from './form-parts.mts'
-import { formText } from './form-text.mts'
-import { randomSecret } from './random-secret.mts'
-import { submitForm } from './submit-form.mts'
+import { formStatus, type FormEvents } from './form-parts.mts'
+
+/** The `name` of a row's Set or Replace button, which a link to the row presses to open its form. */
+export const editButtonName = 'edit'
 
 /** Which credential the row is of, what it can do, and what happens after. */
 export interface CredentialRowFormOptions {
@@ -18,18 +20,10 @@ export interface CredentialRowFormOptions {
 	 * which would have no origin to tie it to. Such a key can still be removed.
 	 */
 	readonly settable: boolean
-	/** Called once the credential is set, replaced or removed. */
-	readonly done?: (() => void) | undefined
-}
-
-/**
- * Sends a credential's value. A provider's key goes through its provider, which ties it to the
- * origin the config sends it to.
- */
-function sendValue(name: string, value: string, abortSignal: AbortSignal): Promise<Answer<unknown>> {
-	const provider = providerOfCredential(name)
-	if (provider === undefined) return send('PUT', credentialPath(name), { value }, NoContent, abortSignal)
-	return send('PUT', providerKeyPath(provider), { key: value }, NoContent, abortSignal)
+	/** A value of the right shape, for a setting rather than a secret, or `''` for a secret: see `CredentialValueForm`. */
+	readonly example: string
+	/** Hears `completed` once the credential is set, replaced or removed. */
+	readonly on?: FormEvents | undefined
 }
 
 /** Removes a credential's value. A provider's key goes through its provider, as it's sent. */
@@ -40,100 +34,82 @@ function removeValue(name: string, abortSignal: AbortSignal): Promise<Answer<unk
 }
 
 /**
- * One line to set, replace or remove a credential, without opening anything first. The value goes in
- * and never comes back. A webhook secret can be generated, shown once, to copy into the webhook's
- * settings on the other side.
+ * A credential row's buttons: Set or Replace opens its value form in a light box, which closes once
+ * the value is sent, and Remove removes it straight away.
  */
 export const CredentialRowForm = component<CredentialRowFormOptions>({
 	name: 'credential-row-form',
 	styles,
-	onMount({ append, element, options, signal }) {
-		const { name, stored, settable, done } = options
+	onMount({ append, element, create, options, signal: abortSignal }) {
+		const { name, stored, settable, example, on } = options
 		const action = choice(stored, 'Replace', 'Set')
 		const status = formStatus(element)
-		const value = element('input', {
-			name: 'value',
-			type: 'password',
-			required: true,
-			autocomplete: 'off',
-			placeholder: choice(stored, 'New value', 'Value'),
+
+		const edit = async () => {
+			const isCompleted = await showFormLightbox(
+				`${action} ${name}`,
+				(completed) => [
+					create(CredentialValueForm, {
+						name,
+						stored,
+						example,
+						on: {
+							completed,
+						},
+					}),
+				],
+				abortSignal,
+			)
+			if (isCompleted) on?.completed?.()
+		}
+
+		const editButton = element('button', {
+			type: 'button',
+			name: editButtonName,
+			textContent: action,
 			aria: {
-				label: `Value of ${name}`,
+				label: `${action} ${name}`,
 			},
-		})
-
-		const form = element('form', {
-			classes: styles.row,
-			children: [
-				optional(settable, value),
-				optional(
-					settable,
-					element('button', {
-						type: 'submit',
-						textContent: action,
-						aria: {
-							label: `${action} ${name}`,
-						},
-					}),
-				),
-				optional(
-					settable && isWebhookCredential(name),
-					element('button', {
-						type: 'button',
-						textContent: 'Generate',
-						on: {
-							click() {
-								value.type = 'text'
-								value.value = randomSecret()
-							},
-						},
-					}),
-				),
-				optional(
-					stored,
-					element('button', {
-						type: 'button',
-						textContent: 'Remove',
-						aria: {
-							label: `Remove ${name}`,
-						},
-						on: {
-							click() {
-								void remove()
-							},
-						},
-					}),
-				),
-				status,
-			],
 			on: {
-				submit: submitForm({
-					status,
-					abortSignal: signal,
-					send: (sent, abortSignal) => sendValue(name, formText(sent, 'value'), abortSignal),
-					done() {
-						value.type = 'password'
-						done?.()
-					},
-				}),
+				click() {
+					void edit()
+				},
 			},
 		})
 
-		// The row's buttons are off while it removes, as while it sends, so a second click can't race the first.
+		const removeButton = element('button', {
+			type: 'button',
+			textContent: 'Remove',
+			aria: {
+				label: `Remove ${name}`,
+			},
+			on: {
+				click() {
+					void remove()
+				},
+			},
+		})
+
+		// The row's buttons are off while it removes, so a second click can't race the first.
+		const rowButtons = [editButton, removeButton]
 		const remove = async () => {
-			const buttons = [...form.querySelectorAll('button')]
 			status.textContent = ''
-			for (const button of buttons) button.disabled = true
-			const answer = await removeValue(name, signal)
-			for (const button of buttons) button.disabled = false
-			if (signal.aborted) return
+			for (const button of rowButtons) button.disabled = true
+			const answer = await removeValue(name, abortSignal)
+			for (const button of rowButtons) button.disabled = false
+			if (abortSignal.aborted) return
 			if (!answer.ok) {
 				status.textContent = answer.error
 				return
 			}
-			done?.()
+			on?.completed?.()
 		}
 
-		append(form)
+		append(
+			element('div', {
+				classes: styles.row,
+				children: [optional(settable, editButton), optional(stored, removeButton), status],
+			}),
+		)
 	},
 })

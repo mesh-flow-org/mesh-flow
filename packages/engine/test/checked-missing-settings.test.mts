@@ -18,7 +18,7 @@ describe('checkedMissingSettings', () => {
 		const settings = checkedMissingSettings('github', ["github/token isn't set."])
 
 		// Assert
-		expect(settings).toEqual([{ message: "github/token isn't set.", fix: { kind: 'other' } }])
+		expect(settings).toEqual([{ message: "github/token isn't set.", fix: { kind: 'other', connector: 'github' } }])
 	})
 
 	test("says so when the connector answers with something it can't read", () => {
@@ -27,7 +27,21 @@ describe('checkedMissingSettings', () => {
 
 		// Assert
 		expect(settings).toEqual([
-			{ message: "The github connector said what it's missing in a way the engine can't read.", fix: { kind: 'other' } },
+			{
+				message: "The github connector said what it's missing in a way the engine can't read.",
+				fix: { kind: 'other', connector: 'github' },
+			},
 		])
+	})
+
+	test("marks a setting with only its message as the connector's", () => {
+		// Arrange
+		const returned = [{ message: 'Move the old Cloud setup.', fix: { kind: 'other' } }]
+
+		// Act
+		const settings = checkedMissingSettings('atlassian', returned)
+
+		// Assert
+		expect(settings).toEqual([{ message: 'Move the old Cloud setup.', fix: { kind: 'other', connector: 'atlassian' } }])
 	})
 })

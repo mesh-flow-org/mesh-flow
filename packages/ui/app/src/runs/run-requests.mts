@@ -7,9 +7,9 @@ import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { answerSchemaOf, RunRecord, runPath, type RunRequest } from '../_shared/runs.mts'
 import { SignInState } from '../_shared/settings.mts'
-import { signInLink } from '../_shared/sign-in-prompt.mts'
+import { shownTime } from '../_shared/shown-time.mts'
+import { signInPromptLine } from '../_shared/sign-in-prompt.mts'
 import { ConnectorsRoute } from '../settings/_routes.mts'
-import { shownTime } from './run-labels.mts'
 import { shownAnswer } from './shown-answer.mts'
 import styles from './run-requests.css'
 
@@ -26,7 +26,7 @@ export interface RunRequestOptions {
 export const RunRequestView = component<RunRequestOptions>({
 	name: 'run-request',
 	styles,
-	onMount({ append, element, create, options, signal }) {
+	onMount({ append, element, create, options, signal: abortSignal }) {
 		const { run, request } = options
 		if (request.kind === 'wake') {
 			append(
@@ -45,7 +45,7 @@ export const RunRequestView = component<RunRequestOptions>({
 				create(SchemaForm, {
 					schema: answerSchemaOf(request),
 					submitLabel: 'Answer',
-					send: async (value, abortSignal) =>
+					send: async (value) =>
 						shownAnswer(await send('POST', `${runPath(run)}/answers/${encodeURIComponent(request.id)}`, { value }, RunRecord, abortSignal)),
 				}),
 			)
@@ -66,24 +66,16 @@ export const RunRequestView = component<RunRequestOptions>({
 			}),
 			where,
 		)
-		const showPrompt = async (abortSignal: AbortSignal) => {
+		const showPrompt = async () => {
 			const signIns = await read('/engine/sign-ins', z.array(SignInState), abortSignal)
 			const state = signIns.ok ? signIns.value.find(({ connector }) => connector === request.connector) : undefined
 			if (state?.prompt === undefined) return
-			where.replaceChildren(
-				'Open ',
-				signInLink(element, state.prompt.url),
-				' and enter ',
-				element('code', {
-					textContent: state.prompt.code,
-				}),
-				`, before ${shownTime(state.prompt.expiresAt)}.`,
-			)
+			where.replaceChildren(...signInPromptLine(element, state.prompt))
 		}
-		const refresh = refresher(showPrompt, signal)
+		const refresh = refresher(showPrompt, abortSignal)
 		onChange((change) => {
 			if (change.kind !== 'run') refresh()
-		}, signal)
+		}, abortSignal)
 		refresh()
 	},
 })
