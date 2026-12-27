@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { duration } from '@mesh-flow/duration'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+import { describe, expect, onTestFinished, test as baseTest } from 'vitest'
 import { serveUiFrom } from '../src/_module/server.mts'
 import { temporaryDirectory } from './support/served-ui.mts'
 import {
@@ -36,13 +36,17 @@ function openBrowser(): Promise<Browser> {
 }
 
 /**
- * The one browser these tests share; each test opens a context of its own in it. It starts before
- * them, not in the first one: on a busy CI runner starting it took a good part of that test's time.
+ * The tests' `test`, with the one browser they share: each test opens a context of its own in it.
+ * It starts once for the file, and closes after the file's last test.
  */
-let browser: Browser | undefined
+const test = baseTest.extend('browser', { scope: 'file' }, async ({}, { onCleanup }) => {
+	const browser = await openBrowser()
+	onCleanup(() => browser.close())
+	return browser
+})
 
 /** The built page, served against a stand-in engine, in a new browser page. */
-async function openUi(options: StandInOptions = {}): Promise<{ page: Page; url: string; engine: StandInEngine }> {
+async function openUi(browser: Browser, options: StandInOptions = {}): Promise<{ page: Page; url: string; engine: StandInEngine }> {
 	if (!existsSync(builtPage)) throw new Error('Build the page first: pnpm --filter @mesh-flow/ui build')
 	const home = await temporaryDirectory()
 	const engine = await standInEngine(home, options)
@@ -52,7 +56,6 @@ async function openUi(options: StandInOptions = {}): Promise<{ page: Page; url: 
 		stopping.abort()
 		await served.closed
 	})
-	if (browser === undefined) throw new Error('openUi runs inside a test of "the page", after its beforeAll started the browser.')
 	const context = await browser.newContext()
 	onTestFinished(() => context.close())
 	const page = await context.newPage()
@@ -80,14 +83,15 @@ const scrollToTop = 'window.scrollTo(0, 0)'
 const scrollToBottom = 'window.scrollTo(0, document.documentElement.scrollHeight)'
 
 describe.skipIf(process.platform === 'win32')('the page', () => {
-	beforeAll(async () => {
-		browser = await openBrowser()
+	// Starts the browser before the tests, not in the first one: on a busy CI runner starting it
+	// took a good part of that test's time, and a file fixture starts in the first test that uses it.
+	test.beforeAll(({ browser }) => {
+		void browser
 	})
-	afterAll(() => browser?.close())
 
-	test('starts a run through the wizard, and answers its question as it comes in', async () => {
+	test('starts a run through the wizard, and answers its question as it comes in', async ({ browser }) => {
 		// Arrange
-		const { page, url } = await openUi()
+		const { page, url } = await openUi(browser)
 		// Short, so the run's steps don't fit.
 		await page.setViewportSize({ width: 1000, height: 300 })
 
@@ -141,9 +145,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(await page.getByRole('row', { name: standInModel }).textContent()).toContain(String(2 * inputTokensPerRequest))
 	})
 
-	test('sets up what is missing, then hides the bar and shows the triggers', async () => {
+	test('sets up what is missing, then hides the bar and shows the triggers', async ({ browser }) => {
 		// Arrange
-		const { page, url } = await openUi()
+		const { page, url } = await openUi(browser)
 
 		// Act
 		await page.goto(url)
@@ -168,9 +172,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(webhookDetail).toContain('No secret: set webhook/issue-opened under credentials')
 	})
 
-	test("lists the config's providers without a way to change them, and links each key to its credential", async () => {
+	test("lists the config's providers without a way to change them, and links each key to its credential", async ({ browser }) => {
 		// Arrange
-		const { page, url } = await openUi()
+		const { page, url } = await openUi(browser)
 
 		// Act
 		await page.goto(url)
@@ -207,9 +211,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(keyState).toBe('set')
 	})
 
-	test("shows each connector's session with the button for it, and follows the session as it changes", async () => {
+	test("shows each connector's session with the button for it, and follows the session as it changes", async ({ browser }) => {
 		// Arrange
-		const { page, url, engine } = await openUi({
+		const { page, url, engine } = await openUi(browser, {
 			connectors: [
 				{ name: 'cloud', package: '@team/cloud', signsIn: true, session: { status: 'signed-in' } },
 				{ name: 'tracker', package: 'tracker', signsIn: false },
@@ -236,9 +240,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(signedOut).toContain('Sign-in needed')
 	})
 
-	test('replaces and removes a credential from its row, without opening anything first', async () => {
+	test('replaces and removes a credential from its row, without opening anything first', async ({ browser }) => {
 		// Arrange
-		const { page, url } = await openUi()
+		const { page, url } = await openUi(browser)
 
 		// Act
 		await page.goto(url)
@@ -264,9 +268,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(shown).not.toContain('ghp_')
 	})
 
-	test('continues a restartable run and archives a stopped one from the runs list', async () => {
+	test('continues a restartable run and archives a stopped one from the runs list', async ({ browser }) => {
 		// Arrange
-		const { page, url } = await openUi({ runs: [{ status: 'restartable' }, { status: 'stopped' }] })
+		const { page, url } = await openUi(browser, { runs: [{ status: 'restartable' }, { status: 'stopped' }] })
 		const restartable = standInRunId(1)
 		const stopped = standInRunId(2)
 		const restartableRow = page.getByRole('row', { name: restartable })
@@ -300,9 +304,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(archivedRows[0]).toContain(stopped)
 	})
 
-	test('asks before continuing a run on another build, and continues it only on yes', async () => {
+	test('asks before continuing a run on another build, and continues it only on yes', async ({ browser }) => {
 		// Arrange
-		const { page, url } = await openUi({ runs: [{ status: 'stopped', version: 'v0' }] })
+		const { page, url } = await openUi(browser, { runs: [{ status: 'stopped', version: 'v0' }] })
 		const run = standInRunId(1)
 		const row = page.getByRole('row', { name: run })
 		const continueButton = page.getByRole('button', { name: `Continue ${run}` })
@@ -330,9 +334,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await expect.poll(() => row.textContent()).toContain('starting')
 	})
 
-	test('keeps asking while the runs list redraws under the question', async () => {
+	test('keeps asking while the runs list redraws under the question', async ({ browser }) => {
 		// Arrange
-		const { page, url, engine } = await openUi({ runs: [{ status: 'stopped', version: 'v0' }, { status: 'stopped' }] })
+		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'stopped', version: 'v0' }, { status: 'stopped' }] })
 		const asked = standInRunId(1)
 		const other = standInRunId(2)
 		const dialog = page.getByRole('dialog')
@@ -352,9 +356,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await expect.poll(() => page.getByRole('row', { name: asked }).textContent()).toContain('starting')
 	})
 
-	test("takes the question away when the run's page is left, and asks again on it", async () => {
+	test("takes the question away when the run's page is left, and asks again on it", async ({ browser }) => {
 		// Arrange
-		const { page, url } = await openUi({ runs: [{ status: 'stopped', version: 'v0' }] })
+		const { page, url } = await openUi(browser, { runs: [{ status: 'stopped', version: 'v0' }] })
 		const run = standInRunId(1)
 		const continueButton = page.getByRole('button', { name: 'Continue' })
 		const dialog = page.getByRole('dialog')
@@ -375,9 +379,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await expect.poll(() => page.getByText('starting').count()).toBeGreaterThan(0)
 	})
 
-	test('shows a tail button once someone scrolls up, which follows the newest steps again', async () => {
+	test('shows a tail button once someone scrolls up, which follows the newest steps again', async ({ browser }) => {
 		// Arrange
-		const { page, url } = await openUi({ runs: [{ status: 'stopped' }] })
+		const { page, url } = await openUi(browser, { runs: [{ status: 'stopped' }] })
 		const run = standInRunId(1)
 		// Short, so the run page doesn't fit.
 		await page.setViewportSize({ width: 1000, height: 200 })
@@ -402,9 +406,11 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await expect.poll(() => tail.isVisible()).toBe(false)
 	})
 
-	test("keeps what's typed in one row while another credential is set, and removes a provider's key back to not set", async () => {
+	test("keeps what's typed in one row while another credential is set, and removes a provider's key back to not set", async ({
+		browser,
+	}) => {
 		// Arrange
-		const { page, url } = await openUi()
+		const { page, url } = await openUi(browser)
 
 		// Act
 		await page.goto(url)

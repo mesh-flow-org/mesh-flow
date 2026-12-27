@@ -35,6 +35,14 @@
 			}
 		},
 		{
+			// vitest reads a fixture's dependencies from the destructuring in its first parameter, so
+			// a fixture that needs none has to take an empty one: ({}, { onCleanup }) => ...
+			"files": ["**/test/**/*.mts"],
+			"rules": {
+				"eslint/no-empty-pattern": "off"
+			}
+		},
+		{
 			// Proofs of concept stay as they were written.
 			"files": ["pocs/**"],
 			"rules": {
