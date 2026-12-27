@@ -42,8 +42,10 @@ export const MissingSettings = component<MissingSettingsOptions>({
 					element('section', {
 						children: create(FixForm, {
 							setting,
-							done() {
-								refresh()
+							on: {
+								completed() {
+									refresh()
+								},
 							},
 						}),
 					}),

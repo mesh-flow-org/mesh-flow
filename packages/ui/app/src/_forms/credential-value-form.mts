@@ -2,7 +2,7 @@ import { choice, component, optional } from '@rooted/components'
 import { send, type Answer } from '../_shared/api.mts'
 import { credentialPath, isWebhookCredential, NoContent, providerKeyPath, providerOfCredential } from '../_shared/settings.mts'
 import styles from './forms.css'
-import { formStatus, submitActions } from './form-parts.mts'
+import { formStatus, submitActions, type FormEvents } from './form-parts.mts'
 import { formText } from './form-text.mts'
 import { randomSecret } from './random-secret.mts'
 import { submitForm } from './submit-form.mts'
@@ -13,8 +13,7 @@ export interface CredentialValueFormOptions {
 	readonly name: string
 	/** Whether it's stored now: then it's replaced rather than set. */
 	readonly stored: boolean
-	/** Called once the value is sent. */
-	readonly done?: (() => void) | undefined
+	readonly on?: FormEvents | undefined
 }
 
 /**
@@ -35,7 +34,7 @@ export const CredentialValueForm = component<CredentialValueFormOptions>({
 	name: 'credential-value-form',
 	styles,
 	onMount({ append, element, options, signal }) {
-		const { name, stored, done } = options
+		const { name, stored, on } = options
 		const action = choice(stored, 'Replace', 'Set')
 		const status = formStatus(element)
 		const value = element('input', {
@@ -91,7 +90,7 @@ export const CredentialValueForm = component<CredentialValueFormOptions>({
 						send: (sent, abortSignal) => sendValue(name, formText(sent, 'value'), abortSignal),
 						done() {
 							value.type = 'password'
-							done?.()
+							on?.completed?.()
 						},
 					}),
 				},

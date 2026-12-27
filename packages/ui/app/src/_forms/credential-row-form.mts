@@ -4,7 +4,7 @@ import { send, type Answer } from '../_shared/api.mts'
 import { credentialPath, NoContent, providerKeyPath, providerOfCredential } from '../_shared/settings.mts'
 import { CredentialValueForm } from './credential-value-form.mts'
 import styles from './forms.css'
-import { formStatus } from './form-parts.mts'
+import { formStatus, type FormEvents } from './form-parts.mts'
 
 /** Which credential the row is of, what it can do, and what happens after. */
 export interface CredentialRowFormOptions {
@@ -17,8 +17,8 @@ export interface CredentialRowFormOptions {
 	 * which would have no origin to tie it to. Such a key can still be removed.
 	 */
 	readonly settable: boolean
-	/** Called once the credential is set, replaced or removed. */
-	readonly done?: (() => void) | undefined
+	/** `completed` once the credential is set, replaced or removed. */
+	readonly on?: FormEvents | undefined
 }
 
 /** Removes a credential's value. A provider's key goes through its provider, as it's sent. */
@@ -36,7 +36,7 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 	name: 'credential-row-form',
 	styles,
 	onMount({ append, element, create, options, signal }) {
-		const { name, stored, settable, done } = options
+		const { name, stored, settable, on } = options
 		const action = choice(stored, 'Replace', 'Set')
 		const status = formStatus(element)
 
@@ -49,9 +49,11 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 						create(CredentialValueForm, {
 							name,
 							stored,
-							done() {
-								sent.abort()
-								done?.()
+							on: {
+								completed() {
+									sent.abort()
+									on?.completed?.()
+								},
 							},
 						}),
 					],
@@ -101,7 +103,7 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 				status.textContent = answer.error
 				return
 			}
-			done?.()
+			on?.completed?.()
 		}
 
 		append(

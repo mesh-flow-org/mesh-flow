@@ -1,6 +1,12 @@
 import type { ElementFactory } from '@rooted/components/elements'
 import styles from './forms.css'
 
+/** What a form tells whoever shows it, as an element's `on` does. */
+export interface FormEvents {
+	/** Once what it holds was sent and taken. */
+	readonly completed?: (() => void) | undefined
+}
+
 /** Where a form says why it was refused: hidden while it's empty, and read out when it changes. */
 export function formStatus(element: ElementFactory): HTMLParagraphElement {
 	return element('p', {

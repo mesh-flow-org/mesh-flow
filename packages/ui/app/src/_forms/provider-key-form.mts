@@ -2,7 +2,7 @@ import { component } from '@rooted/components'
 import { send } from '../_shared/api.mts'
 import { NoContent, providerKeyPath } from '../_shared/settings.mts'
 import styles from './forms.css'
-import { formStatus, submitActions } from './form-parts.mts'
+import { formStatus, submitActions, type FormEvents } from './form-parts.mts'
 import { formText } from './form-text.mts'
 import { submitForm } from './submit-form.mts'
 
@@ -10,8 +10,8 @@ import { submitForm } from './submit-form.mts'
 export interface ProviderKeyFormOptions {
 	/** The provider's name. */
 	readonly provider: string
-	/** Called once the key is set. */
-	readonly done?: (() => void) | undefined
+	/** `completed` once the key is set. */
+	readonly on?: FormEvents | undefined
 }
 
 /** Sets a provider's API key. It goes in and never comes back. */
@@ -19,7 +19,7 @@ export const ProviderKeyForm = component<ProviderKeyFormOptions>({
 	name: 'provider-key-form',
 	styles,
 	onMount({ append, element, options, signal }) {
-		const { provider, done } = options
+		const { provider, on } = options
 		const status = formStatus(element)
 		append(
 			element('form', {
@@ -44,7 +44,7 @@ export const ProviderKeyForm = component<ProviderKeyFormOptions>({
 						status,
 						abortSignal: signal,
 						send: (form, abortSignal) => send('PUT', providerKeyPath(provider), { key: formText(form, 'key') }, NoContent, abortSignal),
-						done,
+						done: on?.completed,
 					}),
 				},
 			}),

@@ -42,8 +42,10 @@ export const CredentialsPage = component({
 							name,
 							stored,
 							settable,
-							done() {
-								void show()
+							on: {
+								completed() {
+									void show()
+								},
 							},
 						}),
 					}),
@@ -126,9 +128,11 @@ export const CredentialsPage = component({
 								"For a webhook secret, Generate makes one: copy it into the webhook's settings on the other side before you set it.",
 						}),
 						create(CredentialForm, {
-							done() {
-								sent.abort()
-								void show()
+							on: {
+								completed() {
+									sent.abort()
+									void show()
+								},
 							},
 						}),
 					],
