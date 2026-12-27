@@ -9,9 +9,15 @@ const repositoryRoot = path.resolve(import.meta.dirname, '../..')
 const configFile = path.join(repositoryRoot, '.oxlintrc.json')
 /** oxlint's own launcher, a Node.js script, run with this Node.js: `node_modules/.bin` holds shell and cmd shims instead. */
 const oxlint = path.join(repositoryRoot, 'node_modules/oxlint/bin/oxlint')
-/** How long one oxlint run may take before the test gives up on it. Milliseconds, for `AbortSignal.timeout`: the root has no `@mesh-flow/duration`. */
+/**
+ * How long one oxlint run may take before the test gives up on it. Milliseconds, for
+ * `AbortSignal.timeout`: the root has no `@mesh-flow/duration`.
+ */
 const oxlintTimeoutMs = 30_000
-/** How long one test may take: above `oxlintTimeoutMs`, so a hung oxlint is killed and reported rather than left running. Milliseconds, for vitest. */
+/**
+ * How long one test may take: above `oxlintTimeoutMs`, so a hung oxlint is killed and reported
+ * rather than left running. Milliseconds, for vitest.
+ */
 const testTimeoutMs = 45_000
 /** oxlint's exit codes for "nothing to report" and "reported something". Anything else means it didn't lint. */
 const lintedExitCodes = new Set([0, 1])
@@ -49,7 +55,10 @@ function oxlintOutput(oxlintArguments: readonly string[]): Promise<string> {
 	})
 }
 
-/** Lints `source` with the repository's config, as a file of its own, and gives the rules it broke with their lines, as `3 plugin(rule)`. */
+/**
+ * Lints `source` with the repository's config, as a file of its own, and gives the rules it broke
+ * with their lines, as `3 plugin(rule)`.
+ */
 async function brokenRules(source: string, fileName = 'example.mts'): Promise<string[]> {
 	const directory = await mkdtemp(path.join(tmpdir(), 'abort-signal-names-'))
 	onTestFinished(() => rm(directory, { recursive: true, force: true }))
