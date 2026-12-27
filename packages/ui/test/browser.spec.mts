@@ -4,6 +4,7 @@ import { duration } from '@mesh-flow/duration'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { describe, expect, onTestFinished, test as baseTest } from 'vitest'
 import { serveUiFrom } from '../src/_module/server.mts'
+import { takeScreenshot } from './support/screenshot.mts'
 import { temporaryDirectory } from './support/served-ui.mts'
 import {
 	inputTokensPerRequest,
@@ -14,7 +15,6 @@ import {
 	type StandInEngine,
 	type StandInOptions,
 } from './support/stand-in-engine.mts'
-import { takeScreenshot } from './support/screenshot.mts'
 import { stepTimeout } from './support/step-timeout.mts'
 
 /** The page as `pnpm build` makes it: this test runs against the real one. */

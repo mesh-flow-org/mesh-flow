@@ -1,6 +1,6 @@
 import { component } from '@rooted/components'
 import type { RunRecord } from '../_shared/runs.mts'
-import { shownTime } from './run-labels.mts'
+import { shownTime } from '../_shared/shown-time.mts'
 import styles from './run.css'
 
 /** The run the facts are of. */

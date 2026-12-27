@@ -1,4 +1,4 @@
-import { component } from '@rooted/components'
+import { choice, component } from '@rooted/components'
 import { href, Link } from '@rooted/router'
 import { onChange } from '../_shared/live-events.mts'
 import { onSettingsChange, readMissing, settingsPageOf } from '../_shared/missing-settings.mts'
@@ -24,7 +24,7 @@ export const SettingsMenu = component({
 		const showCounts = (missing: readonly MissingSetting[]) => {
 			for (const [kind, count] of counts) {
 				const needed = missing.filter((setting) => settingsPageOf(setting) === kind).length
-				count.textContent = needed === 0 ? '' : `${String(needed)} missing`
+				count.textContent = choice(needed === 0, '', `${String(needed)} missing`)
 			}
 		}
 

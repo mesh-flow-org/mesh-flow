@@ -7,9 +7,9 @@ import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { answerSchemaOf, RunRecord, runPath, type RunRequest } from '../_shared/runs.mts'
 import { SignInState } from '../_shared/settings.mts'
-import { signInLink } from '../_shared/sign-in-prompt.mts'
+import { shownTime } from '../_shared/shown-time.mts'
+import { signInPromptLine } from '../_shared/sign-in-prompt.mts'
 import { ConnectorsRoute } from '../settings/_routes.mts'
-import { shownTime } from './run-labels.mts'
 import { shownAnswer } from './shown-answer.mts'
 import styles from './run-requests.css'
 
@@ -70,15 +70,7 @@ export const RunRequestView = component<RunRequestOptions>({
 			const signIns = await read('/engine/sign-ins', z.array(SignInState), abortSignal)
 			const state = signIns.ok ? signIns.value.find(({ connector }) => connector === request.connector) : undefined
 			if (state?.prompt === undefined) return
-			where.replaceChildren(
-				'Open ',
-				signInLink(element, state.prompt.url),
-				' and enter ',
-				element('code', {
-					textContent: state.prompt.code,
-				}),
-				`, before ${shownTime(state.prompt.expiresAt)}.`,
-			)
+			where.replaceChildren(...signInPromptLine(element, state.prompt))
 		}
 		const refresh = refresher(showPrompt, abortSignal)
 		onChange((change) => {

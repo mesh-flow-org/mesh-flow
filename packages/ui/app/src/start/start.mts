@@ -58,17 +58,19 @@ export const StartPage = component<StartPageOptions>({
 
 		content.replaceChildren(
 			create(MissingSettings, {
-				complete() {
-					content.replaceChildren(
-						element('h2', {
-							textContent: 'Parameters',
-						}),
-						create(SchemaForm, {
-							schema: workflow.parameters,
-							submitLabel: 'Start',
-							send: start,
-						}),
-					)
+				on: {
+					completed() {
+						content.replaceChildren(
+							element('h2', {
+								textContent: 'Parameters',
+							}),
+							create(SchemaForm, {
+								schema: workflow.parameters,
+								submitLabel: 'Start',
+								send: start,
+							}),
+						)
+					},
 				},
 			}),
 		)

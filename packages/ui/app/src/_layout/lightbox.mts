@@ -10,10 +10,15 @@ export interface LightboxContent {
 	readonly children: readonly (Node | string)[]
 }
 
+/** What a light box tells whoever shows it, as an element's `on` does. */
+interface LightboxEvents {
+	/** Once it closed: by its Close button, Escape, a click beside it, or it leaving the page. */
+	readonly closed: () => void
+}
+
 /** What a light box shows, and who hears it close. */
 interface LightboxOptions extends LightboxContent {
-	/** Hears it close: by its Close button, Escape, a click beside it, or it leaving the page. */
-	readonly closed: () => void
+	readonly on: LightboxEvents
 }
 
 /** A modal box over a dimmed page, open as soon as it's on the page. */
@@ -28,7 +33,7 @@ const Lightbox = component<LightboxOptions>({
 			},
 			on: {
 				close() {
-					options.closed()
+					options.on.closed()
 				},
 				click(event) {
 					// The box's body covers all of it but its border, so this is a click beside it.
@@ -65,7 +70,7 @@ const Lightbox = component<LightboxOptions>({
 		abortSignal.addEventListener(
 			'abort',
 			() => {
-				options.closed()
+				options.on.closed()
 			},
 			{ once: true },
 		)
@@ -93,7 +98,9 @@ export async function showLightbox(content: LightboxContent, abortSignal: AbortS
 	}
 	const lightbox = createComponent(Lightbox, {
 		...content,
-		closed,
+		on: {
+			closed,
+		},
 	})
 	abortSignal.addEventListener('abort', closed, { once: true })
 	document.body.append(lightbox)

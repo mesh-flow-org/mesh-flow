@@ -147,7 +147,7 @@ export const CredentialsPage = component({
 
 		/** Sets a credential that has no row yet, such as a generated webhook secret, in a light box. */
 		const addCredential = async () => {
-			const sent = new AbortController()
+			const untilSent = new AbortController()
 			await showLightbox(
 				{
 					heading: 'Add a credential',
@@ -160,14 +160,14 @@ export const CredentialsPage = component({
 						create(CredentialForm, {
 							on: {
 								completed() {
-									sent.abort()
+									untilSent.abort()
 									changed()
 								},
 							},
 						}),
 					],
 				},
-				AbortSignal.any([abortSignal, sent.signal]),
+				AbortSignal.any([abortSignal, untilSent.signal]),
 			)
 		}
 

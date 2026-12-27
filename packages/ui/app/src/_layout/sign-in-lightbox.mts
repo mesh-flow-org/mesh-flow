@@ -4,7 +4,7 @@ import { read } from '../_shared/api.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { SignInState } from '../_shared/settings.mts'
-import { signInLink } from '../_shared/sign-in-prompt.mts'
+import { signInPromptLine } from '../_shared/sign-in-prompt.mts'
 import { showLightbox } from './lightbox.mts'
 
 /** A sign-in that handed out a code: where to go and what to enter. */
@@ -28,35 +28,27 @@ export const SignInLightbox = component({
 	name: 'sign-in-lightbox',
 	onMount({ element, signal: abortSignal }) {
 		const closedByHand = new Set<string>()
-		let shown: { readonly key: string; readonly over: AbortController } | undefined
+		let shown: { readonly key: string; readonly untilOver: AbortController } | undefined
 
 		const show = async (signIn: PromptedSignIn) => {
 			const key = promptKey(signIn)
-			const over = new AbortController()
-			shown = { key, over }
+			const untilOver = new AbortController()
+			shown = { key, untilOver }
 			await showLightbox(
 				{
 					heading: `Sign in to ${signIn.connector}`,
 					children: [
 						element('p', {
-							children: [
-								'Open ',
-								signInLink(element, signIn.prompt.url),
-								' and enter ',
-								element('code', {
-									textContent: signIn.prompt.code,
-								}),
-								`, before ${new Date(signIn.prompt.expiresAt).toLocaleTimeString()}.`,
-							],
+							children: signInPromptLine(element, signIn.prompt),
 						}),
 						element('p', {
 							textContent: 'This closes by itself once you signed in.',
 						}),
 					],
 				},
-				AbortSignal.any([abortSignal, over.signal]),
+				AbortSignal.any([abortSignal, untilOver.signal]),
 			)
-			if (!over.signal.aborted) closedByHand.add(key)
+			if (!untilOver.signal.aborted) closedByHand.add(key)
 			shown = undefined
 		}
 
@@ -64,7 +56,7 @@ export const SignInLightbox = component({
 			const signIns = await read('/engine/sign-ins', z.array(SignInState), abortSignal)
 			if (!signIns.ok || abortSignal.aborted) return
 			const prompted = signIns.value.filter(isPrompted)
-			if (shown !== undefined && !prompted.some((signIn) => promptKey(signIn) === shown?.key)) shown.over.abort()
+			if (shown !== undefined && !prompted.some((signIn) => promptKey(signIn) === shown?.key)) shown.untilOver.abort()
 			if (shown !== undefined) return
 			const next = prompted.find((signIn) => !closedByHand.has(promptKey(signIn)))
 			if (next !== undefined) void show(next)
