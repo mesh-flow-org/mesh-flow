@@ -96,8 +96,8 @@ Vertical slices, as rooted lays an app out, one folder per page with its `_route
 | `triggers` | the app's triggers; webhooks and schedules with whether a secret is set | start a workflow from its user trigger |
 | `start` | the user triggers when there are several; the workflow's parameters as a form, after the wizard (the runs bar links straight to the settings page of the first missing setting instead) | start a run (with an idempotency key per form, so a double click starts only one run), then go to it |
 | `settings/providers` | providers in order, kind, whether a key is set, models | link to the key's credential row |
-| `settings/credentials` | credential names, never their values | set; replace or remove from its row; generate a webhook secret |
-| `settings/connectors` | loaded connectors, and sign-ins under way with their URL and code | sign in |
+| `settings/credentials` | credential names, never their values; what the app still needs marked at the top | set or replace from its row in a light box; remove; add one or generate a webhook secret |
+| `settings/connectors` | loaded connectors, what the app still needs from them, and sign-ins under way with their URL and code | sign in |
 
 - **The run view** reads top to bottom as bars, one per step, built from the event tree:
   - a bar per tool call from code (`tool-call`, `from: 'code'`), titled by the tool, with its

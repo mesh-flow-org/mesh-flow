@@ -79,6 +79,7 @@ export const CredentialsPage = component({
 			if (!names.ok) {
 				showProblems(names.error)
 				tableBox.hidden = shownRows.size === 0
+				neededCount.hidden = true
 				return
 			}
 			// Without the running engine there are no declared providers: the stored credentials still show.
@@ -124,7 +125,8 @@ export const CredentialsPage = component({
 			])
 			if (abortSignal.aborted) return
 			view(names, providers, missing)
-			if (focused !== undefined) editButtonOf(focused)?.focus()
+			// A removed credential's row is gone: focus goes to Add a credential, below the list.
+			if (focused !== undefined) (editButtonOf(focused) ?? addButton).focus()
 			if (!isShown) openLinked()
 			isShown = true
 		}
@@ -133,6 +135,16 @@ export const CredentialsPage = component({
 		const addAndShow = async () => {
 			if (await addCredential(abortSignal)) settingsChanged()
 		}
+
+		const addButton = element('button', {
+			type: 'button',
+			textContent: 'Add a credential',
+			on: {
+				click() {
+					void addAndShow()
+				},
+			},
+		})
 
 		append(
 			create(SettingsMenu),
@@ -144,15 +156,7 @@ export const CredentialsPage = component({
 					"Tokens and settings connectors look up, such as github/token, webhook secrets, as webhook/<webhook>, and the keys of the app's providers, as provider/<name>. Sealed on this machine; a value never comes back.",
 			}),
 			list,
-			element('button', {
-				type: 'button',
-				textContent: 'Add a credential',
-				on: {
-					click() {
-						void addAndShow()
-					},
-				},
-			}),
+			addButton,
 		)
 		window.addEventListener('hashchange', openLinked, { signal: abortSignal })
 		watchSettings(show, abortSignal)
