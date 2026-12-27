@@ -90,10 +90,11 @@ function tarballFileName(name: string, version: string): string {
 	return `${name.replace(/^@/, '').replace('/', '-')}-${version}.tgz`
 }
 
-/** Packs every package in `packages/` into `destination`. */
+/** Packs every published package in `packages/` into `destination`. */
 async function packPackages(destination: string): Promise<readonly PackedPackage[]> {
-	await run('pnpm', ['--filter', './packages/*', 'exec', 'pnpm', 'pack', '--pack-destination', destination], repositoryRoot)
 	const packages = await readPublishedPackages()
+	const filters = packages.flatMap(({ manifest: { name } }) => ['--filter', name])
+	await run('pnpm', [...filters, 'exec', 'pnpm', 'pack', '--pack-destination', destination], repositoryRoot)
 	return packages.map(({ manifest: { name, version } }) => ({
 		name,
 		version,
