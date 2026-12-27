@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test } from 'vitest'
@@ -6,6 +6,16 @@ import { answerFile, mailboxLayout, stagedFile } from '../src/mailbox-layout.mts
 import { RuntimeMailbox } from '../src/runtime-mailbox.mts'
 import { RuntimeMessage } from '../src/runtime-message.mts'
 import { temporaryDirectory } from './support/temporary-directory.mts'
+
+/**
+ * Answers a request as the engine does: written whole beside the answer file, then moved onto it,
+ * so a runtime polling for it never reads a file half written.
+ */
+async function writeAnswer(file: string, answer: unknown): Promise<void> {
+	const partial = `${file}.partial`
+	await writeFile(partial, JSON.stringify(answer))
+	await rename(partial, file)
+}
 
 const abortSignal = new AbortController().signal
 /** Past the mailbox's first look for an answer and well before its next one (it looks every 250 ms). */
@@ -111,7 +121,7 @@ describe('RuntimeMailbox', () => {
 		const waiting = new RuntimeMailbox(directory).answer('story', abortSignal)
 
 		// Act
-		await writeFile(answerFile(mailboxLayout(directory), 'story'), JSON.stringify({ value: { key: 'ABC-1' } }))
+		await writeAnswer(answerFile(mailboxLayout(directory), 'story'), { value: { key: 'ABC-1' } })
 
 		// Assert
 		expect(await waiting).toEqual({ value: { key: 'ABC-1' } })
@@ -168,7 +178,7 @@ describe('RuntimeMailbox', () => {
 		await mkdir(layout.inbox)
 		const mailbox = new RuntimeMailbox(directory)
 		mailbox.send({ type: 'call', id: 'call-1', endpoint: 'run', token: 'a'.repeat(32), call: { type: 'resolve-model', models: ['m'] } })
-		await writeFile(answerFile(layout, 'call-1'), JSON.stringify({ value: { outcome: { ok: true, result: 1 } } }))
+		await writeAnswer(answerFile(layout, 'call-1'), { value: { outcome: { ok: true, result: 1 } } })
 
 		// Act
 		const answer = await mailbox.take('call-1', abortSignal)
