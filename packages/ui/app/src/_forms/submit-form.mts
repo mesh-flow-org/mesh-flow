@@ -20,7 +20,7 @@ export interface SubmitFormOptions {
  * element('form', {
  * 	children: [input, button, status],
  * 	on: {
- * 		submit: submitForm({ status, abortSignal: signal, send, completed }),
+ * 		submit: submitForm({ status, abortSignal, send, completed }),
  * 	},
  * })
  * ```

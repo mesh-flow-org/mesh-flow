@@ -28,7 +28,7 @@ export interface CredentialFormOptions {
 export const CredentialForm = component<CredentialFormOptions>({
 	name: 'credential-form',
 	styles,
-	onMount({ append, element, options, signal }) {
+	onMount({ append, element, options, signal: abortSignal }) {
 		const { name, example, on } = options
 		const status = formStatus(element)
 		const valueType = choice(example === undefined, 'password', 'text')
@@ -82,8 +82,8 @@ export const CredentialForm = component<CredentialFormOptions>({
 				on: {
 					submit: submitForm({
 						status,
-						abortSignal: signal,
-						send: async (form, abortSignal) => {
+						abortSignal,
+						send: async (form) => {
 							const checked = CredentialName.safeParse(name ?? formText(form, 'name'))
 							if (!checked.success) return { ok: false, error: z.prettifyError(checked.error) }
 							return send('PUT', credentialPath(checked.data), { value: formText(form, 'value') }, NoContent, abortSignal)

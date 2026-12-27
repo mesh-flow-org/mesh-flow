@@ -16,7 +16,7 @@ export interface MissingHereOptions {
 export const MissingHere = component<MissingHereOptions>({
 	name: 'missing-here',
 	styles,
-	onMount({ append, element, options, signal }) {
+	onMount({ append, element, options, signal: abortSignal }) {
 		const box = append(
 			element('section', {
 				classes: styles.needed,
@@ -25,7 +25,7 @@ export const MissingHere = component<MissingHereOptions>({
 			}),
 		)
 
-		const show = async (abortSignal: AbortSignal) => {
+		const show = async () => {
 			const missing = await readMissing(abortSignal)
 			if (abortSignal.aborted) return
 			const here = missing.ok ? missing.value.filter((setting) => settingsPageOf(setting) === options.page) : []
@@ -44,11 +44,11 @@ export const MissingHere = component<MissingHereOptions>({
 			)
 		}
 
-		const refresh = refresher(show, signal)
+		const refresh = refresher(show, abortSignal)
 		onChange((change) => {
 			if (change.kind !== 'run') refresh()
-		}, signal)
-		onSettingsChange(refresh, signal)
+		}, abortSignal)
+		onSettingsChange(refresh, abortSignal)
 		refresh()
 	},
 })

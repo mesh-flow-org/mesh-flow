@@ -12,13 +12,13 @@ export interface Question {
 /**
  * Asks `question` in a light box, and answers whether the person said yes once it closes: `false`
  * for Cancel, Close, Escape or a click beside it. Aborting `abortSignal`, such as the page's
- * `signal` when the page is left, answers no and takes the question away.
+ * when the page is left, answers no and takes the question away.
  *
  * ```ts
  * const isConfirmed = await confirmed(element, {
  * 	message: 'This run started on another build. Continue on it?',
  * 	confirmLabel: 'Continue',
- * }, signal)
+ * }, abortSignal)
  * if (isConfirmed) await continueRun()
  * ```
  */

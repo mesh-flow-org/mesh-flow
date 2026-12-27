@@ -11,7 +11,7 @@ import styles from './settings.css'
 export const SettingsMenu = component({
 	name: 'settings-menu',
 	styles,
-	onMount({ append, element, create, signal }) {
+	onMount({ append, element, create, signal: abortSignal }) {
 		const counts = new Map(
 			settingsPages.map(({ kind }) => [
 				kind,
@@ -28,7 +28,7 @@ export const SettingsMenu = component({
 			}
 		}
 
-		const show = async (abortSignal: AbortSignal) => {
+		const show = async () => {
 			const missing = await readMissing(abortSignal)
 			if (abortSignal.aborted) return
 			showCounts(missing.ok ? missing.value : [])
@@ -48,11 +48,11 @@ export const SettingsMenu = component({
 				),
 			}),
 		)
-		const refresh = refresher(show, signal)
+		const refresh = refresher(show, abortSignal)
 		onChange((change) => {
 			if (change.kind !== 'run') refresh()
-		}, signal)
-		onSettingsChange(refresh, signal)
+		}, abortSignal)
+		onSettingsChange(refresh, abortSignal)
 		refresh()
 	},
 })

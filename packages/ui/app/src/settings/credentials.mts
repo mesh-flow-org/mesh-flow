@@ -23,7 +23,7 @@ import { rowKey, shownCredentials, type ShownCredential } from './shown-credenti
 export const CredentialsPage = component({
 	name: 'credentials-page',
 	styles,
-	async onMount({ append, element, create, signal }) {
+	async onMount({ append, element, create, signal: abortSignal }) {
 		const list = element('div', {
 			classes: styles.section,
 		})
@@ -127,11 +127,11 @@ export const CredentialsPage = component({
 			latestRefresh += 1
 			const refresh = latestRefresh
 			const [names, providers, missing] = await Promise.all([
-				read('/settings/credentials', z.array(z.string()), signal),
-				read('/settings/providers', z.array(ListedProvider), signal),
-				readMissing(signal),
+				read('/settings/credentials', z.array(z.string()), abortSignal),
+				read('/settings/providers', z.array(ListedProvider), abortSignal),
+				readMissing(abortSignal),
 			])
-			if (signal.aborted || refresh !== latestRefresh) return
+			if (abortSignal.aborted || refresh !== latestRefresh) return
 			view(names, providers, missing)
 		}
 
@@ -167,7 +167,7 @@ export const CredentialsPage = component({
 						}),
 					],
 				},
-				AbortSignal.any([signal, sent.signal]),
+				AbortSignal.any([abortSignal, sent.signal]),
 			)
 		}
 
@@ -191,7 +191,7 @@ export const CredentialsPage = component({
 				},
 			}),
 		)
-		window.addEventListener('hashchange', openLinked, { signal })
+		window.addEventListener('hashchange', openLinked, { signal: abortSignal })
 		await show()
 		openLinked()
 	},

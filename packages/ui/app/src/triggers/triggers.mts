@@ -18,13 +18,16 @@ import { StartRoute } from '../start/_routes.mts'
  */
 export const TriggersPage = component({
 	name: 'triggers-page',
-	async onMount({ append, element, create, signal }) {
+	async onMount({ append, element, create, signal: abortSignal }) {
 		append(
 			element('h1', {
 				textContent: 'Triggers',
 			}),
 		)
-		const [theApp, credentials] = await Promise.all([readTheApp(signal), read('/settings/credentials', z.array(z.string()), signal)])
+		const [theApp, credentials] = await Promise.all([
+			readTheApp(abortSignal),
+			read('/settings/credentials', z.array(z.string()), abortSignal),
+		])
 		if (!theApp.ok) {
 			append(errorText(element, theApp.error))
 			return

@@ -20,7 +20,7 @@ interface LightboxOptions extends LightboxContent {
 const Lightbox = component<LightboxOptions>({
 	name: 'light-box',
 	styles,
-	onMount({ append, element, options, signal }) {
+	onMount({ append, element, options, signal: abortSignal }) {
 		const dialog = element('dialog', {
 			classes: styles.lightbox,
 			aria: {
@@ -62,7 +62,7 @@ const Lightbox = component<LightboxOptions>({
 		})
 		append(dialog)
 		// Taking an open dialog off the page doesn't close it: it closes all the same.
-		signal.addEventListener(
+		abortSignal.addEventListener(
 			'abort',
 			() => {
 				options.closed()
@@ -75,14 +75,14 @@ const Lightbox = component<LightboxOptions>({
 
 /**
  * Shows `content` in a light box over the page until the person closes it or `abortSignal` aborts,
- * which takes it away: pass the page's `signal`, so leaving the page closes it, or one that aborts
+ * which takes it away: pass the page's `abortSignal`, so leaving the page closes it, or one that aborts
  * once what it shows is over. It's put at the end of the document, which no page redraws.
  *
  * ```ts
  * await showLightbox({
  * 	heading: 'Read issue',
  * 	children: [inputDetail],
- * }, signal)
+ * }, abortSignal)
  * ```
  */
 export async function showLightbox(content: LightboxContent, abortSignal: AbortSignal): Promise<void> {

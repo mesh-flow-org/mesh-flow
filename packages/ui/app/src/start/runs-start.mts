@@ -19,7 +19,7 @@ import { userTriggersOf } from './user-triggers.mts'
 export const RunsStart = component({
 	name: 'runs-start',
 	styles,
-	onMount({ append, element, create, signal }) {
+	onMount({ append, element, create, signal: abortSignal }) {
 		const missingSlot = append(element('div'))
 		const newRunSlot = append(element('div'))
 
@@ -80,7 +80,7 @@ export const RunsStart = component({
 		}
 
 		// Both read first and show together, so the bar never comes in below the link a moment later.
-		const show = async (abortSignal: AbortSignal) => {
+		const show = async () => {
 			const [theApp, missing] = await Promise.all([readTheApp(abortSignal), readMissing(abortSignal)])
 			if (abortSignal.aborted) return
 			// None while the engine can't say.
@@ -89,11 +89,11 @@ export const RunsStart = component({
 			showMissing(needed)
 		}
 
-		const refresh = refresher(show, signal)
+		const refresh = refresher(show, abortSignal)
 		// A run's status doesn't change what the app needs. A deploy sends no change: it shows on a reconnect or a reload.
 		onChange((change) => {
 			if (change.kind !== 'run') refresh()
-		}, signal)
+		}, abortSignal)
 		refresh()
 	},
 })

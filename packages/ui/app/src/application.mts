@@ -21,9 +21,9 @@ const Router = router({
 export const Application = component({
 	name: 'mesh-flow-application',
 	styles,
-	onMount({ append, element, create, signal }) {
-		watchEngineStatus(signal)
-		watchEngineEvents(signal)
+	onMount({ append, element, create, signal: abortSignal }) {
+		watchEngineStatus(abortSignal)
+		watchEngineEvents(abortSignal)
 		append(
 			element('header', {
 				children: [create(NavigationMenu), create(EngineBanner)],

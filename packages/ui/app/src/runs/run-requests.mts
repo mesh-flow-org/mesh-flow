@@ -26,7 +26,7 @@ export interface RunRequestOptions {
 export const RunRequestView = component<RunRequestOptions>({
 	name: 'run-request',
 	styles,
-	onMount({ append, element, create, options, signal }) {
+	onMount({ append, element, create, options, signal: abortSignal }) {
 		const { run, request } = options
 		if (request.kind === 'wake') {
 			append(
@@ -45,7 +45,7 @@ export const RunRequestView = component<RunRequestOptions>({
 				create(SchemaForm, {
 					schema: answerSchemaOf(request),
 					submitLabel: 'Answer',
-					send: async (value, abortSignal) =>
+					send: async (value) =>
 						shownAnswer(await send('POST', `${runPath(run)}/answers/${encodeURIComponent(request.id)}`, { value }, RunRecord, abortSignal)),
 				}),
 			)
@@ -66,7 +66,7 @@ export const RunRequestView = component<RunRequestOptions>({
 			}),
 			where,
 		)
-		const showPrompt = async (abortSignal: AbortSignal) => {
+		const showPrompt = async () => {
 			const signIns = await read('/engine/sign-ins', z.array(SignInState), abortSignal)
 			const state = signIns.ok ? signIns.value.find(({ connector }) => connector === request.connector) : undefined
 			if (state?.prompt === undefined) return
@@ -80,10 +80,10 @@ export const RunRequestView = component<RunRequestOptions>({
 				`, before ${shownTime(state.prompt.expiresAt)}.`,
 			)
 		}
-		const refresh = refresher(showPrompt, signal)
+		const refresh = refresher(showPrompt, abortSignal)
 		onChange((change) => {
 			if (change.kind !== 'run') refresh()
-		}, signal)
+		}, abortSignal)
 		refresh()
 	},
 })
