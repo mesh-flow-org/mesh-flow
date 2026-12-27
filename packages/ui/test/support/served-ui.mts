@@ -1,18 +1,11 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { onTestFinished } from 'vitest'
 import { serveUiFrom } from '../../src/_module/server.mts'
 import { accessCookieName } from '../../src/server/ui-access.mts'
-
-/** A fresh directory, removed when the test ends. */
-export async function temporaryDirectory(): Promise<string> {
-	const directory = await mkdtemp(path.join(tmpdir(), 'mesh-flow-ui-'))
-	onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 5 }))
-	return directory
-}
 
 /** The page a test serves instead of the built one. */
 export const testPage = '<!doctype html><title>test page</title>'

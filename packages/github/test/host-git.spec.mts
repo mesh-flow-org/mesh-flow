@@ -6,7 +6,7 @@ import type { HostToolContext } from '@mesh-flow/gateway'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { gitRemote } from '../src/host/git-remote.mts'
 import { git, localRemote } from './support/local-remote.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { testToken } from './support/test-run.mts'
 
 /** A host tool context whose credential store has the token. */

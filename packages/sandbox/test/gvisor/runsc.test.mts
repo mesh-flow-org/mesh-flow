@@ -3,7 +3,7 @@ import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test } from 'vitest'
 import { runscOrThrow } from '../../src/gvisor/runsc.mts'
-import { temporaryDirectory } from '../support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** A runsc that writes `lines` numbered lines to stderr and fails. */
 async function failingRunsc(directory: string, lines = 1): Promise<string[]> {

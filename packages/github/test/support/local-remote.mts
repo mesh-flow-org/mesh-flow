@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { execa } from 'execa'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /**
  * Runs git in `cwd` and returns its output.

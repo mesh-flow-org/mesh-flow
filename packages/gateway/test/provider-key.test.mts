@@ -4,7 +4,7 @@ import { openCredentialStore } from '../src/credentials/credential-store.mts'
 import { keyFile } from '../src/credentials/store-key.mts'
 import { providerCredential } from '../src/providers/provider-credential.mts'
 import { providerKeyOf, providerOrigin, storeProviderKey } from '../src/providers/provider-key.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 

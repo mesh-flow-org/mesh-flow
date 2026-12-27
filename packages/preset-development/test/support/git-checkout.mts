@@ -4,7 +4,7 @@ import { toPrompt } from '@mesh-flow/core'
 import { duration } from '@mesh-flow/duration'
 import { gitCommand } from '@mesh-flow/git'
 import type { ReviewedCheckout } from '../../src/_module/preset-development.mts'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** Long enough to set up a repository on a busy runner. */
 const setupTimeout = duration.of('10s')

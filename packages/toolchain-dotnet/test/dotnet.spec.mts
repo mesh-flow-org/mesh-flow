@@ -22,7 +22,7 @@ import {
 	vulnerableList,
 } from './support/fixtures.mts'
 import { isRunning, written } from './support/processes.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { toolContext } from './support/tool-context.mts'
 
 /** How soon a call that stopped has to settle. */

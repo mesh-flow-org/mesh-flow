@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { Duration } from '@mesh-flow/duration'
 import { vi } from 'vitest'
 import { z } from 'zod'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** How the fake answers one command, such as `build`. */
 export interface FakeAnswer {

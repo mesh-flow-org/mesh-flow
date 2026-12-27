@@ -1,7 +1,7 @@
 import type { Models } from '@earendil-works/pi-ai/models'
 import { runWorkflow, workflow, type RunChannel, type RunOutcome } from '@mesh-flow/core'
 import { onTestFinished } from 'vitest'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** A run of a test's body. */
 export interface BodyRun<Result> {

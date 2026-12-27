@@ -4,7 +4,7 @@ import type { PackageRegistry } from '@mesh-flow/core'
 import { describe, expect, test, vi } from 'vitest'
 import { configureRegistries } from '../src/configure-registries.mts'
 import { npmRegistry } from '../src/npm-registry.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** A private registry, as a connector's would be. */
 const privateRegistry: PackageRegistry = {

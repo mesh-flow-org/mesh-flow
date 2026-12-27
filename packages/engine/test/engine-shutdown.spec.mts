@@ -8,7 +8,7 @@ import { Engine } from '../src/engine/engine.mts'
 import { pollScript } from '../src/mailbox/poll-script.mts'
 import { openRunStore, type RunStore } from '../src/runs/run-store.mts'
 import { deferred } from './support/deferred.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 const signal = new AbortController().signal

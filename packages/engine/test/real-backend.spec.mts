@@ -14,7 +14,7 @@ import { Engine } from '../src/engine/engine.mts'
 import { finishedStatuses } from '../src/runs/run-record.mts'
 import { openRunStore } from '../src/runs/run-store.mts'
 import { restoredPackage } from './fixtures/restoring-app/restored-package.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { copiedMailbox, deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 /**

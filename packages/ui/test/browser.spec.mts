@@ -4,7 +4,7 @@ import { duration } from '@mesh-flow/duration'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { describe, expect, onTestFinished, test as baseTest } from 'vitest'
 import { serveUiFrom } from '../src/_module/server.mts'
-import { temporaryDirectory } from './support/served-ui.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import {
 	inputTokensPerRequest,
 	standInEngine,

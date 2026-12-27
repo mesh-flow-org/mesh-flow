@@ -6,7 +6,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { installDependencies } from '../src/packages/install-dependencies.mts'
 import { requireSdk, sdkInstalled } from '../src/sdk-installed.mts'
 import { fakeDotnet } from './support/fake-dotnet.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { toolContext } from './support/tool-context.mts'
 
 /** How soon a call that stopped has to settle. */

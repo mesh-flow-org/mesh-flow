@@ -4,7 +4,7 @@ import type { GatewayClient } from '../../src/gateway/gateway-client.mts'
 import { runWorkflow, type RunOutcome } from '../../src/workflow/run-workflow.mts'
 import { workflow } from '../../src/workflow/workflow.mts'
 import { memoryChannel, type MemoryChannel } from './memory-channel.mts'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 export interface BodyRun {
 	readonly channel: MemoryChannel

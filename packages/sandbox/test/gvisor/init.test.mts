@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test } from 'vitest'
 import { initCommand, jobFifo, jobScript, submitJobCommand } from '../../src/gvisor/init.mts'
-import { temporaryDirectory } from '../support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const execFileAsync = promisify(execFile)
 

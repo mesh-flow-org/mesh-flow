@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest'
 import { answerFile, mailboxLayout, stagedFile } from '../src/mailbox-layout.mts'
 import { RuntimeMailbox } from '../src/runtime-mailbox.mts'
 import { RuntimeMessage } from '../src/runtime-message.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 /** Past the mailbox's first look for an answer and well before its next one (it looks every 250 ms). */

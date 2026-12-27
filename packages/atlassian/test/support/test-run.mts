@@ -11,7 +11,7 @@ import {
 import { keyFile, openCredentialStore, openGateway, type Gateway, type HostTool } from '@mesh-flow/gateway'
 import type { Answer, CallMessage } from '@mesh-flow/protocol'
 import { onTestFinished } from 'vitest'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** A gateway in a fresh directory with `tools` and the `settings` in its credential store, by name. */
 export async function testGateway(tools: readonly HostTool[], settings: Readonly<Record<string, string>>): Promise<Gateway> {

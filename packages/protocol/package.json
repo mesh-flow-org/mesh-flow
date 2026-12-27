@@ -46,6 +46,7 @@
 	},
 	"devDependencies": {
 		"@mesh-flow/duration": "workspace:*",
+		"@mesh-flow/test-support": "workspace:^",
 		"@types/node": "^26.6.6",
 		"tsdown": "^0.23.4",
 		"typescript": "~6.0.3",

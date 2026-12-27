@@ -18,7 +18,7 @@ import {
 } from '@mesh-flow/protocol'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { npmRegistry } from './support/registries.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const core = pathToFileURL(path.join(import.meta.dirname, '../src/_module/core.mts')).href
 const zod = import.meta.resolve('zod')

@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { WorkflowsDescription } from '@mesh-flow/protocol'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** Imports `@mesh-flow/protocol` from its sources, for entry files the tests write. */
 export const protocolModule = pathToFileURL(path.join(import.meta.dirname, '../../../protocol/src/_module/protocol.mts')).href
@@ -34,7 +34,7 @@ console.log(greeting + punctuation)
 `
 }
 
-/** An app repository with its dependencies installed, removed when the test ends. */
+/** An app repository with its dependencies installed, in a temporary directory. */
 export async function appRepository(options: AppRepositoryOptions = {}): Promise<string> {
 	const directory = await temporaryDirectory()
 	const packages = options.packages ?? {}

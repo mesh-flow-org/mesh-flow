@@ -19,6 +19,8 @@ export default defineConfig({
 	},
 	test: {
 		include: ['test/**/*.{test,spec}.mts'],
+		// One directory for the run's temporary directories, removed when the run ends.
+		globalSetup: ['@mesh-flow/test-support/global-setup'],
 		testTimeout: testTimeout.to('ms'),
 		hookTimeout: testTimeout.to('ms'),
 	},
