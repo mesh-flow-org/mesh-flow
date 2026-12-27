@@ -7,7 +7,8 @@ import { describe, expect, onTestFinished, test } from 'vitest'
 
 const repositoryRoot = path.resolve(import.meta.dirname, '../..')
 const configFile = path.join(repositoryRoot, '.oxlintrc.json')
-const oxlint = path.join(repositoryRoot, 'node_modules/.bin/oxlint')
+/** oxlint's own launcher, a Node.js script, run with this Node.js: `node_modules/.bin` holds shell and cmd shims instead. */
+const oxlint = path.join(repositoryRoot, 'node_modules/oxlint/bin/oxlint')
 
 /** Runs `program` and gives what it wrote to stdout, whatever it exits with: oxlint exits with 1 when it reports. */
 function outputOf(program: string, programArguments: readonly string[]): Promise<string> {
@@ -31,7 +32,7 @@ async function brokenRules(source: string, fileName = 'example.mts'): Promise<st
 	onTestFinished(() => rm(directory, { recursive: true, force: true }))
 	const file = path.join(directory, fileName)
 	await writeFile(file, source)
-	const output = await outputOf(oxlint, ['--config', configFile, '--format', 'unix', file])
+	const output = await outputOf(process.execPath, [oxlint, '--config', configFile, '--format', 'unix', file])
 	return [...output.matchAll(/\[Error\/([\w-]+\([\w-]+\))\]/g)].map((match) => match[1] ?? '')
 }
 
