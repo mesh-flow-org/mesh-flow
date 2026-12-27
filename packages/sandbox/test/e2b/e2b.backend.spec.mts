@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
 
 const sdk = vi.hoisted(() => {
+	// oxlint-disable-next-line mesh-flow/abort-signal-member -- stands in for the E2B SDK, whose option is called signal
 	const kill = vi.fn((_options: { signal: AbortSignal }) => Promise.resolve())
 	const create = vi.fn(
+		// oxlint-disable-next-line mesh-flow/abort-signal-member -- stands in for the E2B SDK, whose option is called signal
 		(_template: string, options: { signal: AbortSignal }) =>
 			new Promise((resolve, reject) => {
 				if (options.signal.aborted) reject(new Error('aborted'))
