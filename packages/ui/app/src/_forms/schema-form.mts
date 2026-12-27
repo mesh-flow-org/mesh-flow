@@ -1,7 +1,7 @@
 import { component } from '@rooted/components'
 import type { Answer } from '../_shared/api.mts'
 import styles from './forms.css'
-import { formStatus, submitActions } from './form-parts.mts'
+import { formStatus, submitActions, type FormEvents } from './form-parts.mts'
 import { formText } from './form-text.mts'
 import { schemaFieldElement } from './schema-field-element.mts'
 import { checkAgainst, fieldsOf, jsonOf, valueOf } from './schema-fields.mts'
@@ -17,7 +17,8 @@ export interface SchemaFormOptions {
 	readonly submitLabel: string
 	/** Sends the value, once it fits the schema. */
 	readonly send: (value: unknown, abortSignal: AbortSignal) => Promise<Answer<unknown>>
-	readonly done?: (() => void) | undefined
+	/** Hears `completed` once the value was sent and taken. */
+	readonly on?: FormEvents | undefined
 }
 
 /**
@@ -29,7 +30,7 @@ export const SchemaForm = component<SchemaFormOptions>({
 	name: 'schema-form',
 	styles,
 	onMount({ append, element, options, signal: abortSignal }) {
-		const { schema, submitLabel, send, done } = options
+		const { schema, submitLabel, send, on } = options
 		const status = formStatus(element)
 		const fields = fieldsOf(schema)
 
@@ -75,13 +76,13 @@ export const SchemaForm = component<SchemaFormOptions>({
 					submit: submitForm({
 						status,
 						abortSignal,
-						send: async (form, sendAbortSignal) => {
+						send: async (form) => {
 							const value = formValue(form)
 							if (!value.ok) return value
 							const checked = checkAgainst(schema, value.value)
-							return checked.ok ? send(checked.value, sendAbortSignal) : checked
+							return checked.ok ? send(checked.value, abortSignal) : checked
 						},
-						done,
+						completed: on?.completed,
 					}),
 				},
 			}),

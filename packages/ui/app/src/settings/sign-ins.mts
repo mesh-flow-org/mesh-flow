@@ -60,8 +60,8 @@ export const SignInsUnderWay = component({
 			})
 		}
 
-		const showSignIns = async (showAbortSignal: AbortSignal) => {
-			signIns.replaceChildren(signInsView(await read('/engine/sign-ins', z.array(SignInState), showAbortSignal)))
+		const showSignIns = async () => {
+			signIns.replaceChildren(signInsView(await read('/engine/sign-ins', z.array(SignInState), abortSignal)))
 		}
 
 		append(

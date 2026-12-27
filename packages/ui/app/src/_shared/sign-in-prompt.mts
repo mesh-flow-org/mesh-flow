@@ -1,4 +1,6 @@
 import type { ElementFactory } from '@rooted/components/elements'
+import type { SignInPrompt } from './settings.mts'
+import { shownTime } from './shown-time.mts'
 
 /** The schemes a sign-in address may have to be a link: anything else a service sends shows as text. */
 const webProtocols: readonly string[] = ['http:', 'https:']
@@ -17,4 +19,17 @@ export function signInLink(element: ElementFactory, url: string): HTMLAnchorElem
 		rel: 'noreferrer',
 		textContent: url,
 	})
+}
+
+/** Where to sign in, with which code and until when: "Open <link> and enter <code>, before <time>." */
+export function signInPromptLine(element: ElementFactory, prompt: SignInPrompt): (Node | string)[] {
+	return [
+		'Open ',
+		signInLink(element, prompt.url),
+		' and enter ',
+		element('code', {
+			textContent: prompt.code,
+		}),
+		`, before ${shownTime(prompt.expiresAt)}.`,
+	]
 }

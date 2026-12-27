@@ -31,6 +31,7 @@ A rule here holds for all the code, old code included: when a rule changes, the 
 - Prefer functions, modules and data (types, zod schemas, records) over classes. A class is fine internally when it owns a lifetime, private state or a resource, as long as the interface a user sees reads as functions: factories, functions that take inputs and return values or promises, no inheritance and nothing the caller has to mutate. Error classes are the exception.
 - Simple, readable code first. Prefer a mature, well-maintained package over writing our own.
 - Every async seam takes a required `AbortSignal`, and aborting it settles the work promptly.
+- A UI component tells whoever shows it what happened through an `on` option, as an element's `on` does: `create(CredentialForm, { on: { completed() { … } } })`, not a `done` or `onDone` callback. Events are past tense (`completed`, `closed`). A component takes its abort signal from the mount context as `signal: abortSignal`.
 
 ## Docs
 

@@ -4,6 +4,7 @@ import { duration } from '@mesh-flow/duration'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { describe, expect, onTestFinished, test as baseTest } from 'vitest'
 import { serveUiFrom } from '../src/_module/server.mts'
+import { takeScreenshot } from './support/screenshot.mts'
 import { temporaryDirectory } from './support/served-ui.mts'
 import {
 	inputTokensPerRequest,
@@ -14,7 +15,6 @@ import {
 	type StandInEngine,
 	type StandInOptions,
 } from './support/stand-in-engine.mts'
-import { takeScreenshot } from './support/screenshot.mts'
 import { stepTimeout } from './support/step-timeout.mts'
 
 /** The page as `pnpm build` makes it: this test runs against the real one. */
@@ -46,7 +46,7 @@ const test = baseTest.extend('browser', { scope: 'file' }, async ({}, { onCleanu
 	return browser
 })
 
-/** The built page, served against a stand-in engine, in a new browser page. */
+/** The built page, served against a stand-in engine, in a new browser page. Opening `url` signs the page in. */
 async function openUi(browser: Browser, options: StandInOptions = {}): Promise<{ page: Page; url: string; engine: StandInEngine }> {
 	if (!existsSync(builtPage)) throw new Error('Build the page first: pnpm --filter @mesh-flow/ui build')
 	const home = await temporaryDirectory()
@@ -64,6 +64,17 @@ async function openUi(browser: Browser, options: StandInOptions = {}): Promise<{
 	page.setDefaultTimeout(stepTimeout.to('ms'))
 	return { page, url: served.url, engine }
 }
+
+/** The accessible name of what has focus on `page` now: its `aria-label`, else its text. */
+function focusedName(page: Page): Promise<string | null> {
+	return page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? null")
+}
+
+/** The page's top left corner, which a light box in the middle never covers. */
+const besideTheBox = { x: 5, y: 5 }
+
+/** The code an AWS device sign-in hands out, and where to enter it. */
+const awsPrompt = { url: 'https://device.sso.example.com/', code: 'ABCD-EFGH', expiresAt: '2026-11-23T08:10:00.000Z' }
 
 /** As `follow-bottom.mts` has it: how close to the bottom counts as at the bottom. */
 const bottomSlackPx = 48
@@ -100,7 +111,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.goto(url)
 		await page.getByText('The app still needs 2 settings before a run can start.').waitFor()
 		await takeScreenshot(page, 'home-missing-settings')
-		await page.getByRole('link', { name: 'New run' }).click()
+		const newRunWhileMissing = await page.getByRole('button', { name: 'New run' }).isDisabled()
+		// The start page still sets what's missing on the way.
+		await page.goto(new URL('/start/', url).href)
 		await page.getByRole('link', { name: 'fix-issue: starts fix-issue' }).click()
 		await page.getByLabel('API key of anthropic').waitFor()
 		await takeScreenshot(page, 'start-missing-settings')
@@ -133,6 +146,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.getByRole('button', { name: 'Answer' }).click()
 
 		// Assert
+		expect(newRunWhileMissing).toBe(true)
 		expect(pinnedRepository).toBe('repository: octo/dice')
 		expect(repositoryFields).toBe(0)
 		expect(startedBar).toBe(true)
@@ -150,23 +164,39 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(await page.getByRole('row', { name: standInModel }).textContent()).toContain(String(2 * inputTokensPerRequest))
 	})
 
-	test('sets up what is missing, then hides the bar and shows the triggers', async ({ browser }) => {
+	test('takes the bar to the credentials with what is missing marked, then shows the triggers', async ({ browser }) => {
 		// Arrange
 		const { page, url } = await openUi(browser)
+		const dialog = page.getByRole('dialog')
+		const markedRows = page.locator('main tr', { hasText: 'Needed before a run can start' })
 
 		// Act
 		await page.goto(url)
 		await page.getByRole('link', { name: 'Set them up' }).click()
-		await page.getByLabel('API key of anthropic').fill('sk-test')
-		await page.getByRole('button', { name: 'Set key' }).click()
-		await page.getByLabel('API key of anthropic').waitFor({ state: 'detached' })
-		await page.getByLabel('Value').fill('ghp_test')
-		await page.getByRole('button', { name: 'Set' }).click()
-		await page.getByText('Nothing is missing: every run can start.').waitFor()
-		await takeScreenshot(page, 'setup-nothing-missing')
+		await page.getByText('The app still needs 2 of these before a run can start').waitFor()
+		const landedOn = new URL(page.url()).pathname
+		const menuCount = await page
+			.getByRole('navigation', { name: 'Settings' })
+			.getByRole('link', { name: /Credentials/ })
+			.textContent()
+		const marked = await markedRows.locator('code').allTextContents()
+		await takeScreenshot(page, 'settings-credentials-missing')
+		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
+		await dialog.getByLabel('Value of provider/anthropic').fill('sk-test')
+		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await page.getByRole('button', { name: 'Set github/token' }).click()
+		await dialog.getByLabel('Value of github/token').fill('ghp_test')
+		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await expect.poll(() => markedRows.count()).toBe(0)
+		await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Credentials', exact: true }).waitFor()
 		await page.getByRole('link', { name: 'Runs' }).click()
-		await page.getByRole('link', { name: 'New run' }).waitFor()
+		const newRun = page.getByRole('button', { name: 'New run' })
+		await newRun.waitFor()
 		const barCount = await page.getByText('The app still needs').count()
+		const newRunEnabled = await newRun.isEnabled()
+		await newRun.click()
+		await page.getByRole('link', { name: 'fix-issue: starts fix-issue' }).waitFor()
+		const newRunGoesTo = new URL(page.url()).pathname
 		await page.getByRole('link', { name: 'Triggers' }).click()
 		await page.getByText(standInSchedule).waitFor()
 		await takeScreenshot(page, 'triggers')
@@ -174,9 +204,65 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const webhookDetail = await page.getByRole('row', { name: /issue-opened/ }).textContent()
 
 		// Assert
+		expect(landedOn).toBe('/settings/credentials/')
+		expect(menuCount).toBe('Credentials2 missing')
+		expect(marked).toEqual(['github/token', 'provider/anthropic'])
 		expect(barCount).toBe(0)
+		expect(newRunEnabled).toBe(true)
+		expect(newRunGoesTo).toBe('/start/')
 		expect(startLinks).toBe(2)
 		expect(webhookDetail).toContain('No secret: set webhook/issue-opened under credentials')
+	})
+
+	test('marks what the app needs on the page that sets it, and counts it in the settings menu', async ({ browser }) => {
+		// Arrange
+		const connectorMessage = 'No connector offers the tools jira.issue: add one with mesh-flow connector add.'
+		const configMessage = 'No provider in the config offers model gpt-9.'
+		const setupMessage = 'Move the old Cloud setup to the shared Cloud site.'
+		const { page, url } = await openUi(browser, {
+			missing: [
+				{ message: connectorMessage, fix: { kind: 'connector-for-tools', tools: ['jira.issue'] } },
+				{ message: configMessage, fix: { kind: 'other' } },
+				{ message: setupMessage, fix: { kind: 'other', connector: 'atlassian' } },
+			],
+		})
+		const settingsMenu = page.getByRole('navigation', { name: 'Settings' })
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		await page.getByText(connectorMessage).waitFor()
+		const connectorsShowSetup = await page.getByText(setupMessage).count()
+		const menu = await settingsMenu.getByRole('link').allTextContents()
+		await takeScreenshot(page, 'settings-connectors-missing')
+		await settingsMenu.getByRole('link', { name: /Providers/ }).click()
+		await page.getByText(configMessage).waitFor()
+		const providersShowConnector = await page.getByText(connectorMessage).count()
+
+		// Assert
+		expect(menu).toEqual(['Credentials2 missing', 'Connectors2 missing', 'Providers1 missing'])
+		expect(connectorsShowSetup).toBe(1)
+		expect(providersShowConnector).toBe(0)
+	})
+
+	test('turns New run on once what was missing is set from elsewhere and the tab is back in view', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const newRun = page.getByRole('button', { name: 'New run' })
+
+		// Act
+		await page.goto(url)
+		await newRun.waitFor()
+		const disabledBefore = await newRun.isDisabled()
+		await engine.setCredential('provider/anthropic', 'sk-test')
+		await engine.setCredential('github/token', 'ghp_test')
+		await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+		await page.getByRole('button', { name: 'New run', disabled: false }).waitFor()
+		const barsAfter = await page.getByText('The app still needs').count()
+
+		// Assert
+		expect(disabledBefore).toBe(true)
+		expect(barsAfter).toBe(0)
 	})
 
 	test("lists the config's providers without a way to change them, and links each key to its credential", async ({ browser }) => {
@@ -197,8 +283,10 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const keyField = page.getByLabel('Value of provider/anthropic')
 		await keyField.waitFor()
 		const focused = await page.locator('input:focus').getAttribute('aria-label')
+		await takeScreenshot(page, 'settings-credential-lightbox')
 		await keyField.fill('sk-test')
-		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
+		await page.getByRole('dialog').getByRole('button', { name: 'Set', exact: true }).click()
+		await page.getByRole('dialog').waitFor({ state: 'detached' })
 		await page.getByRole('button', { name: 'Remove provider/anthropic' }).waitFor()
 		const keyState = await page
 			.getByRole('row', { name: /provider\/anthropic/ })
@@ -249,34 +337,63 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(signedOut).toContain('Sign-in needed')
 	})
 
-	test('replaces and removes a credential from its row, without opening anything first', async ({ browser }) => {
+	test('adds, replaces and removes a credential, each value in a light box that closes once it is sent', async ({ browser }) => {
 		// Arrange
 		const { page, url } = await openUi(browser)
+		const dialog = page.getByRole('dialog')
 
 		// Act
 		await page.goto(url)
 		await page.goto(new URL('/settings/credentials/', url).href)
-		await page.getByLabel('Name').fill('github/token')
-		await page.getByLabel('Value', { exact: true }).fill('ghp_first')
-		await page.getByRole('button', { name: 'Set', exact: true }).click()
-		const newValue = page.getByLabel('Value of github/token')
-		await newValue.waitFor()
+		const fieldsOnPage = await page.locator('main input').count()
+		await page.getByRole('button', { name: 'Add a credential' }).click()
+		await dialog.getByLabel('Name').fill('jira/token')
+		await dialog.getByLabel('Value', { exact: true }).fill('jira_first')
+		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await dialog.waitFor({ state: 'detached' })
+		await page.getByRole('button', { name: 'Replace jira/token' }).click()
+		await dialog.getByLabel('Value of jira/token').fill('jira_second')
 		await takeScreenshot(page, 'settings-credentials')
-		await newValue.fill('ghp_second')
-		await page.getByRole('button', { name: 'Replace github/token' }).click()
-		// The replaced value is taken once the field is emptied.
-		await expect.poll(() => newValue.inputValue()).toBe('')
-		const generateButtons = await page.getByRole('button', { name: 'Generate' }).count()
-		const disclosures = await page.locator('table summary').count()
-		await page.getByRole('button', { name: 'Remove github/token' }).click()
-		await newValue.waitFor({ state: 'detached' })
+		await dialog.getByRole('button', { name: 'Replace', exact: true }).click()
+		await dialog.waitFor({ state: 'detached' })
+		await page.getByRole('button', { name: 'Remove jira/token' }).click()
+		await page.getByRole('button', { name: 'Remove jira/token' }).waitFor({ state: 'detached' })
 		const shown = await page.locator('main table').textContent()
 
 		// Assert
-		expect(generateButtons).toBe(1)
-		expect(disclosures).toBe(0)
-		expect(shown).not.toContain('github/token')
-		expect(shown).not.toContain('ghp_')
+		expect(fieldsOnPage).toBe(0)
+		expect(shown).not.toContain('jira/token')
+		expect(shown).not.toContain('jira_')
+	})
+
+	test('closes a light box with Escape or a click beside it, and sends nothing', async ({ browser }) => {
+		// Arrange
+		const { page, url } = await openUi(browser)
+		const dialog = page.getByRole('dialog')
+		const setKey = page.getByRole('button', { name: 'Set provider/anthropic' })
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/credentials/', url).href)
+		await setKey.click()
+		await dialog.getByLabel('Value of provider/anthropic').fill('sk-unsent')
+		await page.keyboard.press('Escape')
+		await dialog.waitFor({ state: 'detached' })
+		await setKey.click()
+		await dialog.waitFor()
+		await page.mouse.click(besideTheBox.x, besideTheBox.y)
+		await dialog.waitFor({ state: 'detached' })
+		await setKey.click()
+		await dialog.getByRole('button', { name: 'Close' }).click()
+		await dialog.waitFor({ state: 'detached' })
+		const keyState = await page
+			.getByRole('row', { name: /provider\/anthropic/ })
+			.getByRole('cell')
+			.nth(1)
+			.textContent()
+
+		// Assert
+		expect(keyState).toBe('not set')
 	})
 
 	test('continues a restartable run and archives a stopped one from the runs list', async ({ browser }) => {
@@ -332,6 +449,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await takeScreenshot(page, 'runs-continue-question')
 		await dialog.getByRole('button', { name: 'Cancel' }).click()
 		await dialog.waitFor({ state: 'detached' })
+		const focusedAfterCancel = await focusedName(page)
 		await continueButton.click()
 		await dialog.waitFor()
 		await page.keyboard.press('Escape')
@@ -341,6 +459,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await dialog.getByRole('button', { name: 'Continue' }).click()
 
 		// Assert
+		expect(focusedAfterCancel).toBe(`Continue ${run}`)
 		expect(question).toContain('build v0')
 		expect(question).toContain('build v1 is deployed')
 		expect(afterNo).toContain('stopped')
@@ -420,25 +539,21 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await expect.poll(() => tail.isVisible()).toBe(false)
 	})
 
-	test("keeps what's typed in one row while another credential is set, and removes a provider's key back to not set", async ({
-		browser,
-	}) => {
+	test("removes a provider's key back to not set", async ({ browser }) => {
 		// Arrange
 		const { page, url } = await openUi(browser)
+		const dialog = page.getByRole('dialog')
+		const removeKey = page.getByRole('button', { name: 'Remove provider/anthropic' })
 
 		// Act
 		await page.goto(url)
 		await page.goto(new URL('/settings/credentials/', url).href)
-		const keyField = page.getByLabel('Value of provider/anthropic')
-		await keyField.fill('sk-typing')
-		await page.getByLabel('Name').fill('github/token')
-		await page.getByLabel('Value', { exact: true }).fill('ghp_first')
-		await page.getByRole('button', { name: 'Set', exact: true }).click()
-		await page.getByRole('button', { name: 'Remove github/token' }).waitFor()
-		const typed = await keyField.inputValue()
 		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
-		await page.getByRole('button', { name: 'Remove provider/anthropic' }).click()
-		await page.getByRole('button', { name: 'Remove provider/anthropic' }).waitFor({ state: 'detached' })
+		await dialog.getByLabel('Value of provider/anthropic').fill('sk-test')
+		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await dialog.waitFor({ state: 'detached' })
+		await removeKey.click()
+		await removeKey.waitFor({ state: 'detached' })
 		const keyState = await page
 			.getByRole('row', { name: /provider\/anthropic/ })
 			.getByRole('cell')
@@ -446,7 +561,90 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 			.textContent()
 
 		// Assert
-		expect(typed).toBe('sk-typing')
 		expect(keyState).toBe('not set')
+	})
+
+	test('shows where to sign in once a sign-in hands out a code, on any page, and closes once it is over', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+
+		// Act
+		await page.goto(url)
+		await page.getByRole('button', { name: 'New run' }).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
+		await dialog.waitFor()
+		const shown = await dialog.textContent()
+		const link = await dialog.getByRole('link').getAttribute('href')
+		await takeScreenshot(page, 'sign-in-lightbox')
+		engine.setSignIns([])
+		await dialog.waitFor({ state: 'detached' })
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
+		await dialog.waitFor()
+		await dialog.getByRole('button', { name: 'Close' }).click()
+		await dialog.waitFor({ state: 'detached' })
+		// The closed code is listed first, so the box that opens shows it stays closed.
+		engine.setSignIns([
+			{ connector: 'aws', prompt: awsPrompt },
+			{ connector: 'tracker', prompt: { ...awsPrompt, code: 'WXYZ-1234' } },
+		])
+		await page.getByRole('dialog', { name: 'Sign in to tracker' }).waitFor()
+		const reopened = await dialog.count()
+
+		// Assert
+		expect(shown).toContain(awsPrompt.code)
+		expect(link).toBe(awsPrompt.url)
+		expect(reopened).toBe(0)
+	})
+
+	test('shows the new code once a sign-in hands out another one', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const newCode = 'IJKL-MNOP'
+
+		// Act
+		await page.goto(url)
+		await page.getByRole('button', { name: 'New run' }).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
+		await dialog.getByText(awsPrompt.code).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt: { ...awsPrompt, code: newCode } }])
+		await dialog.getByText(newCode).waitFor()
+		const shown = await dialog.textContent()
+
+		// Assert
+		expect(shown).not.toContain(awsPrompt.code)
+	})
+
+	test('gives focus back once a light box closes, and stays open after a drag that lets go beside it', async ({ browser }) => {
+		// Arrange
+		const { page, url } = await openUi(browser)
+		const dialog = page.getByRole('dialog')
+		const value = dialog.getByLabel('Value of provider/anthropic')
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/credentials/', url).href)
+		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
+		await value.fill('sk-test')
+		await value.hover()
+		await page.mouse.down()
+		await page.mouse.move(besideTheBox.x, besideTheBox.y)
+		await page.mouse.up()
+		const openAfterDrag = await dialog.count()
+		await page.keyboard.press('Escape')
+		await dialog.waitFor({ state: 'detached' })
+		const focusedAfterEscape = await focusedName(page)
+		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
+		await value.fill('sk-test')
+		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
+		await dialog.waitFor({ state: 'detached' })
+		await page.getByRole('button', { name: 'Replace provider/anthropic' }).waitFor()
+		const focusedAfterSet = await focusedName(page)
+
+		// Assert
+		expect(openAfterDrag).toBe(1)
+		expect(focusedAfterEscape).toBe('Set provider/anthropic')
+		expect(focusedAfterSet).toBe('Replace provider/anthropic')
 	})
 })

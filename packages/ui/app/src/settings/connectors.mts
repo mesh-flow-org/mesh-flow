@@ -7,6 +7,7 @@ import { errorText } from '../_shared/error-text.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { ConnectorPackage, ShownConnector, type ShownSession } from '../_shared/settings.mts'
+import { MissingHere } from './missing-here.mts'
 import styles from './settings.css'
 import { SettingsMenu } from './settings-menu.mts'
 import { SignInsUnderWay } from './sign-ins.mts'
@@ -134,8 +135,8 @@ export const ConnectorsPage = component({
 		}
 		/** Stops the wait for the next session's end, once the table is drawn anew. */
 		let untilEnd: AbortController | undefined
-		const showLoaded = async (showAbortSignal: AbortSignal) => {
-			const connectors = await read('/engine/connectors', z.array(ShownConnector), showAbortSignal)
+		const showLoaded = async () => {
+			const connectors = await read('/engine/connectors', z.array(ShownConnector), abortSignal)
 			loaded.replaceChildren(loadedView(connectors))
 			untilEnd?.abort()
 			const end = connectors.ok ? firstEnd(connectors.value) : undefined
@@ -143,7 +144,7 @@ export const ConnectorsPage = component({
 			if (end === undefined || end < now) return
 			untilEnd = new AbortController()
 			// The engine says nothing when a session runs out on its own: look again once it should have.
-			void sleep(duration.between(now, end), AbortSignal.any([showAbortSignal, untilEnd.signal])).then(refreshLoaded, () => undefined)
+			void sleep(duration.between(now, end), AbortSignal.any([abortSignal, untilEnd.signal])).then(refreshLoaded, () => undefined)
 		}
 		const refreshLoaded = refresher(showLoaded, abortSignal)
 
@@ -151,6 +152,9 @@ export const ConnectorsPage = component({
 			create(SettingsMenu),
 			element('h1', {
 				textContent: 'Connectors',
+			}),
+			create(MissingHere, {
+				page: 'connectors',
 			}),
 			element('p', {
 				children: [

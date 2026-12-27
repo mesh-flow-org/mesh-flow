@@ -50,31 +50,27 @@ export const StartPage = component<StartPageOptions>({
 
 		// One key for this page, so a start sent again, such as after the engine restarted, starts one run.
 		const key = `ui-${crypto.randomUUID()}`
-		const start = async (input: unknown, startAbortSignal: AbortSignal) => {
-			const started = await send(
-				'POST',
-				'/engine/runs',
-				{ trigger: { kind: 'user', id: triggerId }, input, key },
-				RunRecord,
-				startAbortSignal,
-			)
+		const start = async (input: unknown) => {
+			const started = await send('POST', '/engine/runs', { trigger: { kind: 'user', id: triggerId }, input, key }, RunRecord, abortSignal)
 			if (started.ok) navigate(href.for(RunRoute, { id: started.value.id }))
 			return started
 		}
 
 		content.replaceChildren(
 			create(MissingSettings, {
-				complete() {
-					content.replaceChildren(
-						element('h2', {
-							textContent: 'Parameters',
-						}),
-						create(SchemaForm, {
-							schema: workflow.parameters,
-							submitLabel: 'Start',
-							send: start,
-						}),
-					)
+				on: {
+					completed() {
+						content.replaceChildren(
+							element('h2', {
+								textContent: 'Parameters',
+							}),
+							create(SchemaForm, {
+								schema: workflow.parameters,
+								submitLabel: 'Start',
+								send: start,
+							}),
+						)
+					},
 				},
 			}),
 		)

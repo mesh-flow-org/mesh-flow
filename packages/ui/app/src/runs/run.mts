@@ -59,7 +59,6 @@ export const RunPage = component<RunPageOptions>({
 		const usage = element('section', {
 			classes: styles.section,
 		})
-		const dialogs = element('div')
 		const tailButton = element('button', {
 			type: 'button',
 			classes: styles.tail,
@@ -75,7 +74,7 @@ export const RunPage = component<RunPageOptions>({
 		const bottom = followBottom(abortSignal, (isFollowing) => {
 			tailButton.hidden = isFollowing
 		})
-		append(heading, facts, buttons, status, input, steps, waiting, usage, tailButton, dialogs)
+		append(heading, facts, buttons, status, input, steps, waiting, usage, tailButton)
 
 		const opened = new Map<string, boolean>()
 		const open: OpenState = {
@@ -87,7 +86,7 @@ export const RunPage = component<RunPageOptions>({
 		// The request forms stay as they are while the run waits on them, so a refresh doesn't clear what's typed.
 		let shownRequests = ''
 
-		const actOneAtATime = oneActionPerRun(dialogs, abortSignal)
+		const actOneAtATime = oneActionPerRun(element, abortSignal)
 		const act = async (record: RunRecord, action: RunAction, label: string) => {
 			const answer = await actOneAtATime(record, action, label)
 			if (answer === undefined || abortSignal.aborted) return
@@ -203,13 +202,13 @@ export const RunPage = component<RunPageOptions>({
 		}
 
 		// While the stream is down: the same, fetched.
-		const fetchRun = async (fetchAbortSignal: AbortSignal) => {
+		const fetchRun = async () => {
 			const started = feed.fetchStarted()
 			const [fetchedRecord, fetchedEvents] = await Promise.all([
-				read(runPath(id), RunRecord, fetchAbortSignal),
-				read(`${runPath(id)}/events`, z.array(RunEvent), fetchAbortSignal),
+				read(runPath(id), RunRecord, abortSignal),
+				read(`${runPath(id)}/events`, z.array(RunEvent), abortSignal),
 			])
-			if (fetchAbortSignal.aborted) return
+			if (abortSignal.aborted) return
 			if (!fetchedRecord.ok) {
 				status.textContent = fetchedRecord.error
 				return

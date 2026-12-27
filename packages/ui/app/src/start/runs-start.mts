@@ -1,19 +1,19 @@
-import { choice, component } from '@rooted/components'
-import { href, Link } from '@rooted/router'
-import { z } from 'zod'
-import { read } from '../_shared/api.mts'
-import { onChange } from '../_shared/live-events.mts'
-import { refresher } from '../_shared/refresher.mts'
+import { choice, component, optional } from '@rooted/components'
+import { href, Link, navigate } from '@rooted/router'
+import { firstPageOf, readMissing } from '../_shared/missing-settings.mts'
 import type { DeployedApp } from '../_shared/runs.mts'
-import { MissingSetting } from '../_shared/settings.mts'
-import { missingPath, readTheApp } from '../_shared/the-app.mts'
-import { NewRunRoute, SetupRoute, StartRoute } from './_routes.mts'
+import { watchSettings } from '../_shared/settings-changes.mts'
+import type { MissingSetting } from '../_shared/settings.mts'
+import { readTheApp } from '../_shared/the-app.mts'
+import { settingsRoutes } from '../settings/settings-pages.mts'
+import { NewRunRoute, StartRoute } from './_routes.mts'
 import styles from './runs-start.css'
 import { userTriggersOf } from './user-triggers.mts'
 
 /**
- * Above the runs: a bar when the app still needs settings before a run can start, and a link to
- * start a new run when the app has a trigger a person starts. Nothing while the engine is down.
+ * Above the runs: a bar when the app still needs settings before a run can start, which links to
+ * the settings page of the first of them, and when the app has a trigger a person starts, a button
+ * to start a new run, off while a setting is missing. Nothing while the engine is down.
  */
 export const RunsStart = component({
 	name: 'runs-start',
@@ -22,65 +22,86 @@ export const RunsStart = component({
 		const missingSlot = append(element('div'))
 		const newRunSlot = append(element('div'))
 
-		const missingBar = (count: number) =>
+		const missingBar = (missing: readonly MissingSetting[]) =>
 			element('p', {
 				classes: styles.bar,
 				role: 'status',
 				children: [
-					`The app still needs ${count} ${choice(count === 1, 'setting', 'settings')} before a run can start. `,
+					`The app still needs ${String(missing.length)} ${choice(missing.length === 1, 'setting', 'settings')} before a run can start. `,
 					create(Link, {
-						href: href.for(SetupRoute),
+						href: href.for(settingsRoutes[firstPageOf(missing)]),
 						children: 'Set them up',
 					}),
 				],
 			})
 
-		const showNewRun = (app: DeployedApp | undefined) => {
+		const showNewRun = (app: DeployedApp | undefined, missing: readonly MissingSetting[]) => {
 			const [only, ...others] = userTriggersOf(app)
 			if (only === undefined) {
 				newRunSlot.replaceChildren()
 				return
 			}
+			const start = choice(others.length === 0, href.for(StartRoute, { trigger: only.id }), href.for(NewRunRoute))
+			// A run can't start while the app still needs a setting, such as a provider's key: the trigger refuses it.
+			const canStart = missing.length === 0
 			newRunSlot.replaceChildren(
 				element('p', {
-					children: create(Link, {
-						href: choice(others.length === 0, href.for(StartRoute, { trigger: only.id }), href.for(NewRunRoute)),
-						children: 'New run',
-					}),
+					classes: styles.newRun,
+					children: [
+						element('button', {
+							type: 'button',
+							textContent: 'New run',
+							disabled: !canStart,
+							on: {
+								click() {
+									navigate(start)
+								},
+							},
+						}),
+						optional(
+							!canStart,
+							element('span', {
+								classes: styles.muted,
+								textContent: 'Set up what the app still needs first.',
+							}),
+						),
+					],
 				}),
 			)
 		}
 
-		const showMissing = (count: number) => {
-			if (count === 0) {
+		// The engine answers, but not what the app needs, such as when a connector's check fails: New run
+		// stays on, since the trigger checks again, and the bar says why the page can't tell.
+		const uncheckedBar = (error: string) =>
+			element('p', {
+				classes: styles.bar,
+				role: 'status',
+				textContent: `Can't tell what the app still needs: ${error}`,
+			})
+
+		const showMissing = (missing: readonly MissingSetting[]) => {
+			if (missing.length === 0) {
 				missingSlot.replaceChildren()
 				return
 			}
-			missingSlot.replaceChildren(missingBar(count))
+			missingSlot.replaceChildren(missingBar(missing))
 		}
 
 		// Both read first and show together, so the bar never comes in below the link a moment later.
-		const show = async (showAbortSignal: AbortSignal) => {
-			const theApp = await readTheApp(showAbortSignal)
-			const app = theApp.ok ? theApp.value : undefined
-			const count = await missingCount(app, showAbortSignal)
-			if (showAbortSignal.aborted) return
-			showNewRun(app)
-			showMissing(count)
+		const show = async () => {
+			const [theApp, missing] = await Promise.all([readTheApp(abortSignal), readMissing(abortSignal)])
+			if (abortSignal.aborted) return
+			// None while the engine can't say: the engine banner says it's down.
+			const needed = missing.ok ? missing.value : []
+			showNewRun(theApp.ok ? theApp.value : undefined, needed)
+			if (theApp.ok && !missing.ok) {
+				missingSlot.replaceChildren(uncheckedBar(missing.error))
+				return
+			}
+			showMissing(needed)
 		}
 
-		const refresh = refresher(show, abortSignal)
-		// A run's status doesn't change what the app needs. A deploy sends no change: it shows on a reconnect or a reload.
-		onChange((change) => {
-			if (change.kind !== 'run') refresh()
-		}, abortSignal)
-		refresh()
+		// A deploy sends no change: it shows on a reconnect, a reload, or the tab coming back into view.
+		watchSettings(show, abortSignal)
 	},
 })
-
-/** How many settings `app` still needs; none without an app, or while the engine can't say. */
-async function missingCount(app: DeployedApp | undefined, abortSignal: AbortSignal): Promise<number> {
-	if (app === undefined) return 0
-	const missing = await read(missingPath, z.array(MissingSetting), abortSignal)
-	return missing.ok ? missing.value.length : 0
-}

@@ -4,3 +4,13 @@
 	border: var(--line);
 	background: var(--color-fill);
 }
+
+.newRun {
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+}
+
+.muted {
+	color: var(--color-muted);
+}

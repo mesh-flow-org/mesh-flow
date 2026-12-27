@@ -7,9 +7,10 @@ import { errorText } from '../_shared/error-text.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { RunRecord } from '../_shared/runs.mts'
+import { shownTime } from '../_shared/shown-time.mts'
 import { RunRoute } from './_routes.mts'
 import { isArchived, oneActionPerRun, runActions, type RunAction } from './run-actions.mts'
-import { inListOrder, shownTime, waitsOn } from './run-labels.mts'
+import { inListOrder, waitsOn } from './run-labels.mts'
 
 /** What a run's row lets a person do: carry it on, or put it away. Stopping is on the run's own page. */
 const rowActions: readonly RunAction[] = ['resume', 'restart', 'archive', 'unarchive']
@@ -40,10 +41,9 @@ export const RunsList = component({
 			}),
 		)
 		const list = append(element('div'))
-		const dialogs = element('div')
-		append(actionError, dialogs)
+		append(actionError)
 
-		const actOneAtATime = oneActionPerRun(dialogs, abortSignal)
+		const actOneAtATime = oneActionPerRun(element, abortSignal)
 		const act = async (record: RunRecord, action: RunAction, label: string) => {
 			const answer = await actOneAtATime(record, action, label)
 			if (answer === undefined || abortSignal.aborted) return
@@ -107,9 +107,9 @@ export const RunsList = component({
 		// A run's events change no record, but tell the list too: it's drawn again only when what it shows changed,
 		// so a busy run doesn't replace the buttons under someone's pointer.
 		let drawn = ''
-		const show = async (showAbortSignal: AbortSignal) => {
-			const runs = await read('/engine/runs', z.array(RunRecord), showAbortSignal)
-			if (showAbortSignal.aborted) return
+		const show = async () => {
+			const runs = await read('/engine/runs', z.array(RunRecord), abortSignal)
+			if (abortSignal.aborted) return
 			const drawing = JSON.stringify({ runs, showArchived })
 			if (drawing === drawn) return
 			drawn = drawing

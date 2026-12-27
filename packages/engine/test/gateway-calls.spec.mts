@@ -32,6 +32,9 @@ const abortSignal = new AbortController().signal
 const cancelAfter = duration.of('300ms')
 const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 
+/** How long a run may take to start or reach a call: a busy runner takes seconds to start its sandbox. */
+const reachTimeout = duration.of('20s')
+
 /** How long a shutdown may take while a part of a run never settles: shorter than its deadlines. */
 const promptly = duration.of('5s')
 
@@ -106,7 +109,7 @@ async function untilStatus(engine: Engine, id: string, status: RunStatus): Promi
 			if (record.status !== status) throw new Error(`Run is ${record.status}${record.error ? `: ${record.error}` : ''}`)
 			return record
 		},
-		{ timeout: duration.of('20s').to('ms'), interval: 50 },
+		{ timeout: reachTimeout.to('ms'), interval: 50 },
 	)
 }
 
@@ -234,9 +237,12 @@ await call('call-1', { type: 'package', request: { registry: ${JSON.stringify(np
 			{ registries: [npmRegistry] },
 		)
 		const run = await engine.startRun({ ...userRun('calls'), abortSignal })
-		await vi.waitFor(() => {
-			expect(staging).toHaveBeenCalled()
-		})
+		await vi.waitFor(
+			() => {
+				expect(staging).toHaveBeenCalled()
+			},
+			{ timeout: reachTimeout.to('ms') },
+		)
 
 		// Act
 		const startedAt = Date.now()
@@ -461,9 +467,12 @@ mailbox.send({ type: 'succeeded' })
 			{ tools: ['echo', 'never'] },
 		)
 		const run = await first.engine.startRun({ ...userRun('calls'), abortSignal })
-		await vi.waitFor(() => {
-			expect(started).toHaveBeenCalled()
-		})
+		await vi.waitFor(
+			() => {
+				expect(started).toHaveBeenCalled()
+			},
+			{ timeout: reachTimeout.to('ms') },
+		)
 
 		// Act
 		await first.engine.close(deadlines())
@@ -643,7 +652,7 @@ mailbox.send({ type: 'succeeded' })
 					throw new Error(`Run is ${record.status}`)
 				return record
 			},
-			{ timeout: duration.of('20s').to('ms'), interval: 50 },
+			{ timeout: reachTimeout.to('ms'), interval: 50 },
 		)
 		await engine.answer(run.id, 'more', true, abortSignal)
 		const over = await untilStatus(engine, run.id, 'succeeded')
