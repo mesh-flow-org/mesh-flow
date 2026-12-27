@@ -1,9 +1,7 @@
 import { component } from '@rooted/components'
 import { z } from 'zod'
-import { CredentialForm } from '../_forms/credential-form.mts'
+import { addCredential } from '../_forms/add-credential.mts'
 import { CredentialRowForm, editButtonName } from '../_forms/credential-row-form.mts'
-import { showFormLightbox } from '../_forms/form-lightbox.mts'
-import { generateHint } from '../_forms/form-parts.mts'
 import { keepRows, Table } from '../_layout/table.mts'
 import { read, type Answer } from '../_shared/api.mts'
 import { errorText } from '../_shared/error-text.mts'
@@ -93,17 +91,19 @@ export const CredentialsPage = component({
 			showProblems(...(providers.ok ? [] : [`Provider keys can't be set now: ${providers.error}`]))
 		}
 
-		// Only the latest refresh is shown, so a slower earlier one can't put older rows back.
+		// Only the latest refresh is shown, so a slower earlier one can't put older rows back. Answers
+		// whether this one was shown.
 		let latestRefresh = 0
-		async function show(): Promise<void> {
+		async function show(): Promise<boolean> {
 			latestRefresh += 1
 			const refresh = latestRefresh
 			const [names, providers] = await Promise.all([
 				read('/settings/credentials', z.array(z.string()), abortSignal),
 				read('/settings/providers', z.array(ListedProvider), abortSignal),
 			])
-			if (abortSignal.aborted || refresh !== latestRefresh) return
+			if (abortSignal.aborted || refresh !== latestRefresh) return false
 			view(names, providers)
+			return true
 		}
 
 		/** The Set or Replace button of the credential `name`'s row, if it has one. */
@@ -112,8 +112,7 @@ export const CredentialsPage = component({
 
 		/** Shows the credentials again, then puts focus on `name`'s row, which a change rebuilt. */
 		const showAndFocus = async (name: string) => {
-			await show()
-			editButtonOf(name)?.focus()
+			if (await show()) editButtonOf(name)?.focus()
 		}
 
 		/**
@@ -123,29 +122,13 @@ export const CredentialsPage = component({
 		 */
 		const openLinked = () => {
 			const linked = location.hash.slice(1)
-			if (linked === '') return
+			if (linked === '' || abortSignal.aborted) return
 			history.replaceState(history.state, '', `${location.pathname}${location.search}`)
 			editButtonOf(linked)?.click()
 		}
 
-		/** Sets a credential that has no row yet, such as a generated webhook secret, in a light box. */
-		const addCredential = async () => {
-			const isCompleted = await showFormLightbox(
-				'Add a credential',
-				(completed) => [
-					element('p', {
-						classes: styles.muted,
-						textContent: `For a webhook secret: ${generateHint}`,
-					}),
-					create(CredentialForm, {
-						on: {
-							completed,
-						},
-					}),
-				],
-				abortSignal,
-			)
-			if (isCompleted) await show()
+		const addAndShow = async () => {
+			if (await addCredential(element, abortSignal)) await show()
 		}
 
 		append(
@@ -163,7 +146,7 @@ export const CredentialsPage = component({
 				textContent: 'Add a credential',
 				on: {
 					click() {
-						void addCredential()
+						void addAndShow()
 					},
 				},
 			}),

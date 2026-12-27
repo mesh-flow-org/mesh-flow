@@ -65,13 +65,16 @@ async function openUi(browser: Browser, options: StandInOptions = {}): Promise<{
 	return { page, url: served.url, engine }
 }
 
-/** The accessible name of what has focus now: its `aria-label`, else its text. */
-const focusedName = "document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? null"
-
-/** Reads `focusedName` on `page`. */
-function focusedLabel(page: Page): Promise<string | null> {
-	return page.evaluate<string | null>(focusedName)
+/** The accessible name of what has focus on `page` now: its `aria-label`, else its text. */
+function focusedName(page: Page): Promise<string | null> {
+	return page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? null")
 }
+
+/** The page's top left corner, which a light box in the middle never covers. */
+const besideTheBox = { x: 5, y: 5 }
+
+/** The code an AWS device sign-in hands out, and where to enter it. */
+const awsPrompt = { url: 'https://device.sso.example.com/', code: 'ABCD-EFGH', expiresAt: '2026-11-23T08:10:00.000Z' }
 
 /** As `follow-bottom.mts` has it: how close to the bottom counts as at the bottom. */
 const bottomSlackPx = 48
@@ -293,8 +296,6 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const { page, url } = await openUi(browser)
 		const dialog = page.getByRole('dialog')
 		const setKey = page.getByRole('button', { name: 'Set provider/anthropic' })
-		// The page's top left corner, which the box in the middle never covers.
-		const besideTheBox = { x: 5, y: 5 }
 
 		// Act
 		await page.goto(url)
@@ -373,7 +374,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await takeScreenshot(page, 'runs-continue-question')
 		await dialog.getByRole('button', { name: 'Cancel' }).click()
 		await dialog.waitFor({ state: 'detached' })
-		const focusedAfterCancel = await focusedLabel(page)
+		const focusedAfterCancel = await focusedName(page)
 		await continueButton.click()
 		await dialog.waitFor()
 		await page.keyboard.press('Escape')
@@ -492,7 +493,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Arrange
 		const { page, url, engine } = await openUi(browser)
 		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
-		const prompt = { url: 'https://device.sso.example.com/', code: 'ABCD-EFGH', expiresAt: '2026-11-23T08:10:00.000Z' }
+		const prompt = awsPrompt
 
 		// Act
 		await page.goto(url)
@@ -517,7 +518,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const reopened = await dialog.count()
 
 		// Assert
-		expect(shown).toContain('ABCD-EFGH')
+		expect(shown).toContain(prompt.code)
 		expect(link).toBe(prompt.url)
 		expect(reopened).toBe(0)
 	})
@@ -526,7 +527,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Arrange
 		const { page, url, engine } = await openUi(browser)
 		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
-		const prompt = { url: 'https://device.sso.example.com/', code: 'ABCD-EFGH', expiresAt: '2026-11-23T08:10:00.000Z' }
+		const prompt = awsPrompt
 		const newCode = 'IJKL-MNOP'
 
 		// Act
@@ -547,28 +548,26 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const { page, url } = await openUi(browser)
 		const dialog = page.getByRole('dialog')
 		const value = dialog.getByLabel('Value of provider/anthropic')
-		const besideTheBox = { x: 5, y: 5 }
 
 		// Act
 		await page.goto(url)
 		await page.goto(new URL('/settings/credentials/', url).href)
 		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
 		await value.fill('sk-test')
-		const field = await value.boundingBox()
-		await page.mouse.move((field?.x ?? 0) + 5, (field?.y ?? 0) + 5)
+		await value.hover()
 		await page.mouse.down()
 		await page.mouse.move(besideTheBox.x, besideTheBox.y)
 		await page.mouse.up()
 		const openAfterDrag = await dialog.count()
 		await page.keyboard.press('Escape')
 		await dialog.waitFor({ state: 'detached' })
-		const focusedAfterEscape = await focusedLabel(page)
+		const focusedAfterEscape = await focusedName(page)
 		await page.getByRole('button', { name: 'Set provider/anthropic' }).click()
 		await value.fill('sk-test')
 		await dialog.getByRole('button', { name: 'Set', exact: true }).click()
 		await dialog.waitFor({ state: 'detached' })
 		await page.getByRole('button', { name: 'Replace provider/anthropic' }).waitFor()
-		const focusedAfterSet = await focusedLabel(page)
+		const focusedAfterSet = await focusedName(page)
 
 		// Assert
 		expect(openAfterDrag).toBe(1)
