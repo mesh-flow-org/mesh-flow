@@ -9,17 +9,7 @@ repository use it, as a dev dependency.
 run sit in one root, in a folder per test file, and the whole root goes when the run ends. Nothing
 is removed per test, so a failed test's files are still there to look at during the run.
 
-The root comes from the global setup, so a package that uses `temporaryDirectory()` adds it to its
-`vitest.config.mts`:
-
-```ts
-export default defineConfig({
-	test: {
-		include: ['test/**/*.{test,spec}.mts'],
-		globalSetup: ['@mesh-flow/test-support/global-setup'],
-	},
-})
-```
+The root comes from the global setup, which the shared vitest config below adds.
 
 And in a test:
 
@@ -100,3 +90,23 @@ const helper = agent({
 `@mesh-flow/test-support/local-remote` has `localRemote()`: a bare repository with one commit on
 `main`, standing in for a forge's git side, and `git(cwd, ...arguments)` to run git the way the
 tests compare files.
+
+## The shared vitest config
+
+`@mesh-flow/test-support/vitest-config` has `testConfig(options)`: tests in `test/`, the temporary
+root, 30 second timeouts, and every `@mesh-flow/*` import resolved to its sources. A package's
+`vitest.config.mts` only says what it does differently:
+
+```ts
+import { testConfig } from '@mesh-flow/test-support/vitest-config'
+import { duration } from '../duration/src/_module/duration.mts'
+
+export default testConfig({
+	testTimeout: duration.of('1m'),
+	test: {
+		unstubEnvs: true,
+	},
+})
+```
+
+`@mesh-flow/duration` is imported by path there: vitest loads its config before the aliases apply.

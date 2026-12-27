@@ -8,7 +8,8 @@
 		".": "./src/_module/test-support.mts",
 		"./global-setup": "./src/_module/global-setup.mts",
 		"./local-remote": "./src/_module/local-remote.mts",
-		"./scripted-model": "./src/_module/scripted-model.mts"
+		"./scripted-model": "./src/_module/scripted-model.mts",
+		"./vitest-config": "./src/_module/vitest-config.mts"
 	},
 	"scripts": {
 		"test": "vitest run",
