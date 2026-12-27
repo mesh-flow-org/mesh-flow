@@ -1,12 +1,10 @@
 import { stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect, test } from 'vitest'
+import { describe, expect } from 'vitest'
 import { credentialsFileName } from '../src/credentials/credential-store.mts'
 import { storeKeyBytes } from '../src/credentials/sealed-file.mts'
 import { defaultStoreKey, keyFile, type StoreKey } from '../src/credentials/store-key.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
-
-const abortSignal = new AbortController().signal
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
 
 /** A keychain that fails, as a locked one does. */
 function lockedKeychain(): StoreKey {
@@ -14,7 +12,7 @@ function lockedKeychain(): StoreKey {
 }
 
 describe('keyFile', () => {
-	test('makes a key on first use, readable by its owner only, and gives the same one after', async () => {
+	test('makes a key on first use, readable by its owner only, and gives the same one after', async ({ abortSignal }) => {
 		// Arrange
 		const file = path.join(await temporaryDirectory(), 'keys', 'store.key')
 
@@ -29,7 +27,7 @@ describe('keyFile', () => {
 		if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600)
 	})
 
-	test("refuses a key file that isn't a key", async () => {
+	test("refuses a key file that isn't a key", async ({ abortSignal }) => {
 		// Arrange
 		const file = path.join(await temporaryDirectory(), 'store.key')
 		await writeFile(file, 'short')
@@ -43,7 +41,7 @@ describe('keyFile', () => {
 })
 
 describe('defaultStoreKey', () => {
-	test('keeps using a key file once there is one', async () => {
+	test('keeps using a key file once there is one', async ({ abortSignal }) => {
 		// Arrange
 		const home = await temporaryDirectory()
 		await keyFile(path.join(home, 'store.key')).read(abortSignal)
@@ -55,7 +53,7 @@ describe('defaultStoreKey', () => {
 		expect(key.where).toBe(path.join(home, 'store.key'))
 	})
 
-	test('refuses to start a key file when the keychain fails and the credentials are sealed already', async () => {
+	test('refuses to start a key file when the keychain fails and the credentials are sealed already', async ({ abortSignal }) => {
 		// Arrange
 		const home = await temporaryDirectory()
 		await writeFile(path.join(home, credentialsFileName), 'sealed')
@@ -67,7 +65,7 @@ describe('defaultStoreKey', () => {
 		await expect(opening).rejects.toThrow("can't be read: locked")
 	})
 
-	test('starts a key file when the keychain fails before anything is sealed', async () => {
+	test('starts a key file when the keychain fails before anything is sealed', async ({ abortSignal }) => {
 		// Arrange
 		const home = await temporaryDirectory()
 
@@ -78,7 +76,7 @@ describe('defaultStoreKey', () => {
 		expect(key.where).toBe(path.join(home, 'store.key'))
 	})
 
-	test('gives two first readers at once the same key', async () => {
+	test('gives two first readers at once the same key', async ({ abortSignal }) => {
 		// Arrange
 		const file = path.join(await temporaryDirectory(), 'store.key')
 

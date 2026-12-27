@@ -1,11 +1,10 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect } from 'vitest'
 import { z } from 'zod'
 import { tool, ToolInputError } from '../src/tool/tool.mts'
-
-const abortSignal = new AbortController().signal
+import { test } from '@mesh-flow/test-support'
 
 describe('tool', () => {
-	test('is a function code can call, outside a run with an abort signal', async () => {
+	test('is a function code can call, outside a run with an abort signal', async ({ abortSignal }) => {
 		// Arrange
 		const search = tool('search', { input: z.object({ query: z.string() }), action: async ({ query }) => [query] })
 
@@ -17,7 +16,7 @@ describe('tool', () => {
 		expect(search.name).toBe('search')
 	})
 
-	test('throws when the input does not fit', async () => {
+	test('throws when the input does not fit', async ({ abortSignal }) => {
 		// Arrange
 		const search = tool('search', { input: z.object({ query: z.string() }), action: async () => [] })
 

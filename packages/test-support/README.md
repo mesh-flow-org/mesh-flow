@@ -36,3 +36,46 @@ test('keeps the run after a restart', async () => {
 	…
 })
 ```
+
+## Abort signals
+
+The `test` from this package has an `abortSignal` fixture: a signal for the test's work, aborted
+once the test and its `onTestFinished` cleanups are done.
+
+```ts
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
+
+test('lists the runs', async ({ abortSignal }) => {
+	// Arrange
+	const engine = await openEngine({
+		home: await temporaryDirectory(),
+		abortSignal,
+	})
+	…
+})
+```
+
+## Work that hangs, and work that has to settle
+
+`neverSettles()` stands in for work that hangs. `settlesWithin(work, limit)` gives what `work` settles
+to, or fails as soon as `limit` passes, so a shutdown that hangs fails on its own line:
+
+```ts
+import { neverSettles, settlesWithin } from '@mesh-flow/test-support'
+
+test('settles promptly while a tool never settles', async () => {
+	// Arrange
+	const stuck = tool('stuck', {
+		input: z.object({}),
+		action: () => neverSettles(),
+	})
+	…
+
+	// Act
+	run.controller.abort(new Error('stop'))
+	const outcome = await settlesWithin(run.outcome, promptly)
+
+	// Assert
+	expect(outcome.status).toBe('failed')
+})
+```

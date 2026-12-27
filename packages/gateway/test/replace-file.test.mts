@@ -1,12 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { describe, expect, test } from 'vitest'
+import { describe, expect } from 'vitest'
 import { replaceFile, retryingBriefRefusals } from '../src/files/replace-file.mts'
-import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
+import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 
 /** A signal that never aborts. */
-const abortSignal = new AbortController().signal
 
 /** How long a stopped retry may take to settle. */
 const promptly = duration.of('1s')
@@ -32,7 +31,7 @@ function refusedAtFirst(code: string, refusals: number): { readonly operation: (
 }
 
 describe('replaceFile', () => {
-	test('replaces the file with the new text', async () => {
+	test('replaces the file with the new text', async ({ abortSignal }) => {
 		// Arrange
 		const file = path.join(await temporaryDirectory(), 'settings.json')
 		await replaceFile(file, 'old', { abortSignal: abortSignal })
@@ -46,7 +45,7 @@ describe('replaceFile', () => {
 })
 
 describe('retryingBriefRefusals', () => {
-	test('tries again on Windows while the rename is refused for a moment', async () => {
+	test('tries again on Windows while the rename is refused for a moment', async ({ abortSignal }) => {
 		// Arrange
 		const refused = refusedAtFirst('EPERM', 2)
 
@@ -57,7 +56,7 @@ describe('retryingBriefRefusals', () => {
 		expect(refused.attempts()).toBe(3)
 	})
 
-	test('fails at once elsewhere, where the same code is no passing refusal', async () => {
+	test('fails at once elsewhere, where the same code is no passing refusal', async ({ abortSignal }) => {
 		// Arrange
 		const refused = refusedAtFirst('EACCES', 1)
 
@@ -69,7 +68,7 @@ describe('retryingBriefRefusals', () => {
 		expect(refused.attempts()).toBe(1)
 	})
 
-	test('fails at once on another error', async () => {
+	test('fails at once on another error', async ({ abortSignal }) => {
 		// Arrange
 		const refused = refusedAtFirst('ENOSPC', 1)
 
@@ -81,7 +80,7 @@ describe('retryingBriefRefusals', () => {
 		expect(refused.attempts()).toBe(1)
 	})
 
-	test('gives up after about 3 s of refusals', async () => {
+	test('gives up after about 3 s of refusals', async ({ abortSignal }) => {
 		// Arrange
 		const refused = refusedAtFirst('EBUSY', Number.POSITIVE_INFINITY)
 

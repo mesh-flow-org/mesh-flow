@@ -2,12 +2,10 @@ import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { minTokenLength, stagedFileName, type Answer, type CallAnswer, type RuntimeMessage } from '@mesh-flow/protocol'
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { gatewayClient, type GatewayChannel } from '../src/gateway/gateway-client.mts'
 import { npmRegistry } from './support/registries.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
-
-const abortSignal = new AbortController().signal
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
 
 /** A token of the length an endpoint takes, numbered `index`. */
 function token(index: number): string {
@@ -56,7 +54,7 @@ async function heldChannel() {
 }
 
 describe('gatewayClient', () => {
-	test('removes the body a package fetch staged when its caller stopped waiting before the answer came', async () => {
+	test('removes the body a package fetch staged when its caller stopped waiting before the answer came', async ({ abortSignal }) => {
 		// Arrange
 		const { channel, sent, answer } = await heldChannel()
 		const grant = { endpoint: 'run', tokens: [token(1)], packages: { endpoint: 'packages', tokens: [token(2)] } }

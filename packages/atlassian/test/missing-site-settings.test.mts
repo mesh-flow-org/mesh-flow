@@ -1,8 +1,7 @@
 import type { CredentialReader } from '@mesh-flow/gateway'
-import { describe, expect, test } from 'vitest'
+import { describe, expect } from 'vitest'
 import { missingSiteSettings } from '../src/host/missing-site-settings.mts'
-
-const abortSignal = new AbortController().signal
+import { test } from '@mesh-flow/test-support'
 
 /** A reader that holds only `values`. */
 function readerWith(values: Readonly<Record<string, string>>): CredentialReader {
@@ -10,7 +9,7 @@ function readerWith(values: Readonly<Record<string, string>>): CredentialReader 
 }
 
 describe('missingSiteSettings', () => {
-	test('asks for the Cloud settings when no product is on Data Center', async () => {
+	test('asks for the Cloud settings when no product is on Data Center', async ({ abortSignal }) => {
 		// Act
 		const missing = await missingSiteSettings(readerWith({ 'atlassian/url': 'https://example.atlassian.net' }), abortSignal)
 
@@ -21,7 +20,7 @@ describe('missingSiteSettings', () => {
 		])
 	})
 
-	test("asks for each Data Center product's token, and not for Cloud", async () => {
+	test("asks for each Data Center product's token, and not for Cloud", async ({ abortSignal }) => {
 		// Act
 		const missing = await missingSiteSettings(readerWith({ 'jira/url': 'https://jira.example.com' }), abortSignal)
 
@@ -29,7 +28,7 @@ describe('missingSiteSettings', () => {
 		expect(missing.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'jira/token' }])
 	})
 
-	test('asks to move an old Cloud setup to the shared site, rather than take it for Data Center', async () => {
+	test('asks to move an old Cloud setup to the shared site, rather than take it for Data Center', async ({ abortSignal }) => {
 		// Arrange
 		const credentials = readerWith({
 			'jira/url': 'https://example.atlassian.net',
@@ -49,7 +48,7 @@ describe('missingSiteSettings', () => {
 		])
 	})
 
-	test('asks for nothing once Cloud is set', async () => {
+	test('asks for nothing once Cloud is set', async ({ abortSignal }) => {
 		// Arrange
 		const credentials = readerWith({
 			'atlassian/url': 'https://example.atlassian.net',

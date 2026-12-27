@@ -1,12 +1,10 @@
 import { readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { PackageRequest } from '@mesh-flow/protocol'
-import { describe, expect, test } from 'vitest'
+import { describe, expect } from 'vitest'
 import { openPackageCache } from '../src/packages/package-cache.mts'
 import { npmRegistry } from './support/registries.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
-
-const abortSignal = new AbortController().signal
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
 
 const tarball: PackageRequest = { registry: npmRegistry, path: '/left-pad/-/left-pad-1.3.0.tgz' }
 const fetched = { status: 200, headers: { 'content-type': 'application/octet-stream' }, body: Buffer.from('tarball') }
@@ -18,7 +16,7 @@ async function filesIn(directory: string): Promise<string[]> {
 }
 
 describe('openPackageCache', () => {
-	test('keeps a package that was fetched whole, and not a version list', async () => {
+	test('keeps a package that was fetched whole, and not a version list', async ({ abortSignal }) => {
 		// Arrange
 		const cache = openPackageCache(await temporaryDirectory())
 		const versions: PackageRequest = { registry: npmRegistry, path: '/left-pad' }
@@ -32,7 +30,7 @@ describe('openPackageCache', () => {
 		expect(await cache.get(versions, abortSignal)).toBeUndefined()
 	})
 
-	test('takes an entry it cannot read for a miss, and writes it anew', async () => {
+	test('takes an entry it cannot read for a miss, and writes it anew', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const cache = openPackageCache(directory)
@@ -48,7 +46,7 @@ describe('openPackageCache', () => {
 		expect(await cache.get(tarball, abortSignal)).toEqual(fetched)
 	})
 
-	test('still resolves when it cannot keep a package', async () => {
+	test('still resolves when it cannot keep a package', async ({ abortSignal }) => {
 		// Arrange
 		const parent = await temporaryDirectory()
 		const directory = path.join(parent, 'packages')

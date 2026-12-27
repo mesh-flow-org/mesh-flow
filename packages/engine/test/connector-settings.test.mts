@@ -1,12 +1,10 @@
 import path from 'node:path'
-import { describe, expect, test } from 'vitest'
+import { describe, expect } from 'vitest'
 import { openConnectorSettings } from '../src/connectors/connector-settings.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
-
-const abortSignal = new AbortController().signal
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
 
 describe('openConnectorSettings', () => {
-	test('lists what was added, once each, and forgets what was removed', async () => {
+	test('lists what was added, once each, and forgets what was removed', async ({ abortSignal }) => {
 		// Arrange
 		const settings = openConnectorSettings(path.join(await temporaryDirectory(), 'connectors.json'))
 
@@ -23,7 +21,7 @@ describe('openConnectorSettings', () => {
 		expect(removedAgain).toBe(false)
 	})
 
-	test('makes the home when there is none yet', async () => {
+	test('makes the home when there is none yet', async ({ abortSignal }) => {
 		// Arrange
 		const settings = openConnectorSettings(path.join(await temporaryDirectory(), 'home', 'connectors.json'))
 
@@ -34,7 +32,7 @@ describe('openConnectorSettings', () => {
 		expect(await settings.list(abortSignal)).toEqual([{ package: '@mesh-flow/github' }])
 	})
 
-	test('refuses what is not a package name', async () => {
+	test('refuses what is not a package name', async ({ abortSignal }) => {
 		// Arrange
 		const settings = openConnectorSettings(path.join(await temporaryDirectory(), 'connectors.json'))
 

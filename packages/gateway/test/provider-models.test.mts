@@ -1,9 +1,7 @@
 import { duration } from '@mesh-flow/duration'
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { providerModels } from '../src/providers/provider-models.mts'
-import { neverSettles } from '@mesh-flow/test-support'
-
-const abortSignal = new AbortController().signal
+import { neverSettles, test } from '@mesh-flow/test-support'
 
 /** A provider of Anthropic's kind, as a config declares it. */
 const anthropic = { name: 'anthropic', kind: 'anthropic' }
@@ -12,7 +10,7 @@ const anthropic = { name: 'anthropic', kind: 'anthropic' }
 const neverAnswers = () => neverSettles()
 
 describe('providerModels', () => {
-	test("says the provider didn't answer in time when it never does", async () => {
+	test("says the provider didn't answer in time when it never does", async ({ abortSignal }) => {
 		// Act
 		const listed = await providerModels(
 			anthropic,
@@ -28,7 +26,7 @@ describe('providerModels', () => {
 		expect(listed).toEqual({ source: 'failed', reason: "Provider anthropic didn't list its models: no answer within 20ms." })
 	})
 
-	test("says why when the provider can't be reached", async () => {
+	test("says why when the provider can't be reached", async ({ abortSignal }) => {
 		// Act
 		const listed = await providerModels(
 			anthropic,
@@ -59,7 +57,7 @@ describe('providerModels', () => {
 		await expect(listing).rejects.toThrow('The run stopped.')
 	})
 
-	test('lets go of the answer of a provider without a model list, and goes by the catalog', async () => {
+	test('lets go of the answer of a provider without a model list, and goes by the catalog', async ({ abortSignal }) => {
 		// Arrange
 		const cancelled = vi.fn()
 		const body = new ReadableStream({ cancel: cancelled })

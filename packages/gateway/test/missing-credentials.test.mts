@@ -1,8 +1,7 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect } from 'vitest'
 import type { CredentialReader } from '../src/credentials/credential-store.mts'
 import { missingCredentials } from '../src/settings/missing-credentials.mts'
-
-const abortSignal = new AbortController().signal
+import { test } from '@mesh-flow/test-support'
 
 /** A reader that holds only `values`. */
 function readerWith(values: Readonly<Record<string, string>>): CredentialReader {
@@ -10,7 +9,7 @@ function readerWith(values: Readonly<Record<string, string>>): CredentialReader 
 }
 
 describe('missingCredentials', () => {
-	test('names each credential that is not set, with its example', async () => {
+	test('names each credential that is not set, with its example', async ({ abortSignal }) => {
 		// Arrange
 		const credentials = readerWith({ 'gitlab/url': 'https://gitlab.example.com' })
 

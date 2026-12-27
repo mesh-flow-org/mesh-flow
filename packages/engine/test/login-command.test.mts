@@ -2,14 +2,12 @@ import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { keyFile, openCredentialStore, type CredentialStore } from '@mesh-flow/gateway'
 import { Command } from 'commander'
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { addLoginCommand, type EngineSignIns } from '../src/cli/login-command.mts'
 import type { LoadedConnector, SignInContext } from '../src/connectors/load-connectors.mts'
 import { ControlError } from '../src/control/control-client.mts'
 import type { SignInState } from '../src/engine/sign-in-state.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
-
-const abortSignal = new AbortController().signal
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
 
 /** How long the command may take to settle once stopped, while the sign-in never does. */
 const promptly = duration.of('3s')
@@ -44,7 +42,7 @@ async function loginProgram(connectors: (credentials: CredentialStore) => readon
 }
 
 describe('mesh-flow login', () => {
-	test("runs the connector's sign-in when no engine serves, and shows where to sign in", async () => {
+	test("runs the connector's sign-in when no engine serves, and shows where to sign in", async ({ abortSignal }) => {
 		// Arrange
 		const { program, lines, credentials } = await loginProgram((store) => [
 			{
@@ -119,7 +117,7 @@ describe('mesh-flow login', () => {
 		])
 	})
 
-	test('signs in here when the engine that serves has no such connector', async () => {
+	test('signs in here when the engine that serves has no such connector', async ({ abortSignal }) => {
 		// Arrange
 		const engine: EngineSignIns = {
 			signIns: () => Promise.resolve([]),

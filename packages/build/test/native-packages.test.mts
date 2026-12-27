@@ -1,13 +1,14 @@
 import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect, test } from 'vitest'
+import { describe, expect } from 'vitest'
 import { nativePackages } from '../src/native-packages.mts'
 import { appRepository } from './support/app-repository.mts'
-
-const abortSignal = new AbortController().signal
+import { test } from '@mesh-flow/test-support'
 
 describe('nativePackages', () => {
-	test('finds packages with an addon, prebuilt binaries or platform packages, also when not direct, and nothing else', async () => {
+	test('finds packages with an addon, prebuilt binaries or platform packages, also when not direct, and nothing else', async ({
+		abortSignal,
+	}) => {
 		// Arrange
 		const directory = await appRepository({
 			packages: {
@@ -32,7 +33,7 @@ describe('nativePackages', () => {
 		])
 	})
 
-	test('follows a package to its real folder, so it finds dependencies pnpm puts next to it', async () => {
+	test('follows a package to its real folder, so it finds dependencies pnpm puts next to it', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await appRepository({ packages: {} })
 		await writeFile(path.join(directory, 'package.json'), JSON.stringify({ name: 'app', dependencies: { wrapper: '1.0.0' } }))
