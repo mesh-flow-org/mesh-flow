@@ -14,9 +14,9 @@ interface RunInputOptions {
 export const RunInput = component<RunInputOptions>({
 	name: 'run-input',
 	styles,
-	async onMount({ append, element, options, signal }) {
-		const answer = await read(`${runPath(options.run)}/input`, RunInputAnswer, signal)
-		if (signal.aborted) return
+	async onMount({ append, element, options, signal: abortSignal }) {
+		const answer = await read(`${runPath(options.run)}/input`, RunInputAnswer, abortSignal)
+		if (abortSignal.aborted) return
 		if (!answer.ok) {
 			append(errorText(element, answer.error))
 			return

@@ -72,7 +72,7 @@ async function untilPending(engine: Engine, id: string, requestId: string): Prom
 function signingInScript(connector: string): string {
 	return runtimeScript(`
 mailbox.send({ type: 'request', request: { kind: 'login', id: 'login-1', connector: ${JSON.stringify(connector)} } })
-await mailbox.answer('login-1', signal)
+await mailbox.answer('login-1', abortSignal)
 event('signed-in', 'signed-in')
 mailbox.send({ type: 'succeeded' })
 `)
@@ -167,7 +167,7 @@ describe.skipIf(process.platform !== 'linux')('runs that wait for a sign-in', ()
 mailbox.send({ type: 'request', request: { kind: 'login', id: 'login-1', connector: 'cloud' } })
 await new Promise((resolve) => setTimeout(resolve, ${String(cancelAfter.to('ms'))}))
 mailbox.send({ type: 'cancel', id: 'login-1' })
-await mailbox.answer('never', signal)
+await mailbox.answer('never', abortSignal)
 `)
 		await deployTestApp(deployment, { cloud: cancelling })
 		const { id } = await engine.startRun({ ...userRun('cloud'), abortSignal })

@@ -17,7 +17,7 @@ import { SettingsMenu } from './settings-menu.mts'
 export const ProvidersPage = component({
 	name: 'providers-page',
 	styles,
-	async onMount({ append, element, create, signal }) {
+	async onMount({ append, element, create, signal: abortSignal }) {
 		const list = element('div', {
 			classes: styles.section,
 		})
@@ -65,7 +65,7 @@ export const ProvidersPage = component({
 				],
 			})
 
-		const readProviders = () => read('/settings/providers', z.array(ListedProvider), signal)
+		const readProviders = () => read('/settings/providers', z.array(ListedProvider), abortSignal)
 
 		const view = (providers: Answer<ListedProvider[]>) => {
 			if (!providers.ok) return errorText(element, providers.error)

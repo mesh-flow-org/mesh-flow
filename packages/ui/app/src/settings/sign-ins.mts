@@ -12,7 +12,7 @@ import styles from './settings.css'
 export const SignInsUnderWay = component({
 	name: 'sign-ins-under-way',
 	styles,
-	onMount({ append, element, create, signal }) {
+	onMount({ append, element, create, signal: abortSignal }) {
 		const signIns = element('div', {
 			classes: styles.section,
 		})
@@ -60,8 +60,8 @@ export const SignInsUnderWay = component({
 			})
 		}
 
-		const showSignIns = async (abortSignal: AbortSignal) => {
-			signIns.replaceChildren(signInsView(await read('/engine/sign-ins', z.array(SignInState), abortSignal)))
+		const showSignIns = async (showAbortSignal: AbortSignal) => {
+			signIns.replaceChildren(signInsView(await read('/engine/sign-ins', z.array(SignInState), showAbortSignal)))
 		}
 
 		append(
@@ -70,10 +70,10 @@ export const SignInsUnderWay = component({
 			}),
 			signIns,
 		)
-		const refresh = refresher(showSignIns, signal)
+		const refresh = refresher(showSignIns, abortSignal)
 		onChange((change) => {
 			if (change.kind !== 'run') refresh()
-		}, signal)
+		}, abortSignal)
 		refresh()
 	},
 })

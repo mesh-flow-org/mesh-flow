@@ -33,8 +33,8 @@ export async function startEngineProcess(home: string): Promise<ChildProcess> {
 export function exitOf(child: ChildProcess): Promise<number | NodeJS.Signals | null> {
 	if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(child.exitCode ?? child.signalCode)
 	return new Promise((resolve) => {
-		child.once('exit', (code, signal) => {
-			resolve(code ?? signal)
+		child.once('exit', (code, processSignal) => {
+			resolve(code ?? processSignal)
 		})
 	})
 }

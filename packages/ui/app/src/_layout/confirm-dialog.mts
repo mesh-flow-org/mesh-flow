@@ -18,7 +18,7 @@ interface ConfirmDialogOptions extends Question {
 /** A modal question with Cancel and a yes button, open as soon as it's on the page. */
 const ConfirmDialog = component<ConfirmDialogOptions>({
 	name: 'confirm-dialog',
-	onMount({ append, element, options, signal }) {
+	onMount({ append, element, options, signal: abortSignal }) {
 		let isConfirmed = false
 		const dialog = element('dialog', {
 			on: {
@@ -51,7 +51,7 @@ const ConfirmDialog = component<ConfirmDialogOptions>({
 		})
 		append(dialog)
 		// Taking an open dialog off the page doesn't close it: that's a no too.
-		signal.addEventListener(
+		abortSignal.addEventListener(
 			'abort',
 			() => {
 				options.answer(false)

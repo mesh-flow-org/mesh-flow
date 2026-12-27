@@ -62,14 +62,14 @@ const sandbox = await backend.create(
 		cpus: 2,
 		memoryMb: 2048,
 	},
-	signal,
+	abortSignal,
 )
 
-const result = await sandbox.exec(['npm', 'test'], { signal, workingDirectory: '/work' })
+const result = await sandbox.exec(['npm', 'test'], { abortSignal, workingDirectory: '/work' })
 if (result.exitCode !== 0) throw new Error(result.stderr)
 
-await sandbox.writeFile('/srv/runtime.mjs', runtimeSource, signal)
-await sandbox.startInBackground(['node', '/srv/runtime.mjs'], { signal, logFile: '/var/log/runtime.log' })
+await sandbox.writeFile('/srv/runtime.mjs', runtimeSource, abortSignal)
+await sandbox.startInBackground(['node', '/srv/runtime.mjs'], { abortSignal, logFile: '/var/log/runtime.log' })
 ```
 
 ### Pause and resume
@@ -79,11 +79,11 @@ A run that waits for a human pauses its sandbox and keeps the paused state in th
 ```ts
 import { PausedSandbox } from '@mesh-flow/sandbox'
 
-const paused = await sandbox.pause(signal)
+const paused = await sandbox.pause(abortSignal)
 await saveRunRecord({ ...record, paused })
 
 // Later, maybe after a restart of the engine or the machine:
-const resumed = await backend.resume(PausedSandbox.parse(record.paused), signal)
+const resumed = await backend.resume(PausedSandbox.parse(record.paused), abortSignal)
 ```
 
 ### Shut down and reconcile
@@ -99,8 +99,8 @@ await backend.close(deadline)
 On start, reconcile: `list` returns every mesh-flow sandbox the backend holds, also ones from a process that died, and `remove` takes away the ones the engine has no record of:
 
 ```ts
-for (const held of await backend.list(signal)) {
-	if (!knownSandboxIds.has(held.id)) await backend.remove(held.id, signal)
+for (const held of await backend.list(abortSignal)) {
+	if (!knownSandboxIds.has(held.id)) await backend.remove(held.id, abortSignal)
 }
 ```
 

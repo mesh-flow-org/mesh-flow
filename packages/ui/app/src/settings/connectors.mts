@@ -37,7 +37,7 @@ function firstEnd(connectors: readonly ShownConnector[]): Date | undefined {
 export const ConnectorsPage = component({
 	name: 'connectors-page',
 	styles,
-	async onMount({ append, element, create, signal }) {
+	async onMount({ append, element, create, signal: abortSignal }) {
 		const packages = element('div', {
 			classes: styles.section,
 		})
@@ -50,8 +50,14 @@ export const ConnectorsPage = component({
 
 		const signIn = async (connector: string) => {
 			status.textContent = `Waiting for you to sign in to ${connector}: the code shows below.`
-			const answer = await send('POST', `/engine/sign-ins/${encodeURIComponent(connector)}`, {}, z.object({ signedIn: z.string() }), signal)
-			if (signal.aborted) return
+			const answer = await send(
+				'POST',
+				`/engine/sign-ins/${encodeURIComponent(connector)}`,
+				{},
+				z.object({ signedIn: z.string() }),
+				abortSignal,
+			)
+			if (abortSignal.aborted) return
 			status.textContent = answer.ok ? `Signed in to ${connector}.` : answer.error
 		}
 
@@ -124,12 +130,12 @@ export const ConnectorsPage = component({
 		}
 
 		const showPackages = async () => {
-			packages.replaceChildren(packagesView(await read('/settings/connectors', z.array(ConnectorPackage), signal)))
+			packages.replaceChildren(packagesView(await read('/settings/connectors', z.array(ConnectorPackage), abortSignal)))
 		}
 		/** Stops the wait for the next session's end, once the table is drawn anew. */
 		let untilEnd: AbortController | undefined
-		const showLoaded = async (abortSignal: AbortSignal) => {
-			const connectors = await read('/engine/connectors', z.array(ShownConnector), abortSignal)
+		const showLoaded = async (showAbortSignal: AbortSignal) => {
+			const connectors = await read('/engine/connectors', z.array(ShownConnector), showAbortSignal)
 			loaded.replaceChildren(loadedView(connectors))
 			untilEnd?.abort()
 			const end = connectors.ok ? firstEnd(connectors.value) : undefined
@@ -137,9 +143,9 @@ export const ConnectorsPage = component({
 			if (end === undefined || end < now) return
 			untilEnd = new AbortController()
 			// The engine says nothing when a session runs out on its own: look again once it should have.
-			void sleep(duration.between(now, end), AbortSignal.any([abortSignal, untilEnd.signal])).then(refreshLoaded, () => undefined)
+			void sleep(duration.between(now, end), AbortSignal.any([showAbortSignal, untilEnd.signal])).then(refreshLoaded, () => undefined)
 		}
-		const refreshLoaded = refresher(showLoaded, signal)
+		const refreshLoaded = refresher(showLoaded, abortSignal)
 
 		append(
 			create(SettingsMenu),
@@ -169,7 +175,7 @@ export const ConnectorsPage = component({
 		// A sign-in that ends may have started a session; a run's own changes say nothing about one.
 		onChange((change) => {
 			if (change.kind !== 'run') refreshLoaded()
-		}, signal)
+		}, abortSignal)
 		refreshLoaded()
 		await showPackages()
 	},

@@ -20,7 +20,7 @@ const rowActions: readonly RunAction[] = ['resume', 'restart', 'archive', 'unarc
  */
 export const RunsList = component({
 	name: 'runs-list',
-	onMount({ append, element, create, signal }) {
+	onMount({ append, element, create, signal: abortSignal }) {
 		const actionError = element('p', {
 			role: 'alert',
 		})
@@ -43,10 +43,10 @@ export const RunsList = component({
 		const dialogs = element('div')
 		append(actionError, dialogs)
 
-		const actOneAtATime = oneActionPerRun(dialogs, signal)
+		const actOneAtATime = oneActionPerRun(dialogs, abortSignal)
 		const act = async (record: RunRecord, action: RunAction, label: string) => {
 			const answer = await actOneAtATime(record, action, label)
-			if (answer === undefined || signal.aborted) return
+			if (answer === undefined || abortSignal.aborted) return
 			actionError.textContent = answer.ok ? '' : answer.error
 			refresh()
 		}
@@ -107,19 +107,19 @@ export const RunsList = component({
 		// A run's events change no record, but tell the list too: it's drawn again only when what it shows changed,
 		// so a busy run doesn't replace the buttons under someone's pointer.
 		let drawn = ''
-		const show = async (abortSignal: AbortSignal) => {
-			const runs = await read('/engine/runs', z.array(RunRecord), abortSignal)
-			if (abortSignal.aborted) return
+		const show = async (showAbortSignal: AbortSignal) => {
+			const runs = await read('/engine/runs', z.array(RunRecord), showAbortSignal)
+			if (showAbortSignal.aborted) return
 			const drawing = JSON.stringify({ runs, showArchived })
 			if (drawing === drawn) return
 			drawn = drawing
 			list.replaceChildren(runsView(runs))
 		}
 
-		const refresh = refresher(show, signal)
+		const refresh = refresher(show, abortSignal)
 		onChange((change) => {
 			if (change.kind === 'run' || change.kind === 'all') refresh()
-		}, signal)
+		}, abortSignal)
 		refresh()
 	},
 })

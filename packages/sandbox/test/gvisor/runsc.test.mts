@@ -24,7 +24,7 @@ describe('runscOrThrow', () => {
 		const config = { command: await failingRunsc(directory), root: directory }
 
 		// Act
-		const call = runscOrThrow(config, ['delete', 'id'], { signal: timeout() })
+		const call = runscOrThrow(config, ['delete', 'id'], { abortSignal: timeout() })
 
 		// Assert
 		await expect(call).rejects.toThrow('runsc delete exited with 1: line 1')
@@ -37,7 +37,7 @@ describe('runscOrThrow', () => {
 		const logFile = path.join(directory, 'init.log')
 
 		// Act
-		const call = runscOrThrow(config, ['run', 'id'], { signal: timeout(), logFile })
+		const call = runscOrThrow(config, ['run', 'id'], { abortSignal: timeout(), logFile })
 
 		// Assert
 		const lines = Array.from({ length: 20 }, (_, index) => `line ${String(index + 6)}`)
@@ -54,7 +54,7 @@ describe('runscOrThrow', () => {
 		await chmod(logFile, 0o444)
 
 		// Act
-		const call = runscOrThrow(config, ['restore', 'id'], { signal: timeout(), logFile })
+		const call = runscOrThrow(config, ['restore', 'id'], { abortSignal: timeout(), logFile })
 
 		// Assert
 		await expect(call).rejects.toThrow('runsc restore exited with 1: line 1')

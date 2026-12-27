@@ -19,12 +19,12 @@ export interface MissingSettingsOptions {
  */
 export const MissingSettings = component<MissingSettingsOptions>({
 	name: 'missing-settings',
-	onMount({ append, element, create, options, signal }) {
+	onMount({ append, element, create, options, signal: abortSignal }) {
 		const { complete } = options
 		const content = append(element('div'))
-		const show = async (abortSignal: AbortSignal): Promise<void> => {
-			const missing = await read(missingPath, z.array(MissingSetting), abortSignal)
-			if (abortSignal.aborted) return
+		const show = async (showAbortSignal: AbortSignal): Promise<void> => {
+			const missing = await read(missingPath, z.array(MissingSetting), showAbortSignal)
+			if (showAbortSignal.aborted) return
 			if (!missing.ok) {
 				content.replaceChildren(errorText(element, missing.error))
 				return
@@ -60,7 +60,7 @@ export const MissingSettings = component<MissingSettingsOptions>({
 			)
 		}
 		// A Set and a Check again close together run one after the other, so an older answer never shows last.
-		const refresh = refresher(show, signal)
+		const refresh = refresher(show, abortSignal)
 		refresh()
 	},
 })

@@ -1,6 +1,6 @@
 import { abortable } from './abortable.mts'
 
-type Remove = (signal: AbortSignal) => Promise<void>
+type Remove = (abortSignal: AbortSignal) => Promise<void>
 
 /**
  * What one backend instance has running, so `close` can stop all of it.
@@ -23,9 +23,9 @@ export class BackendLifetime {
 	}
 
 	/** The caller's signal, aborted on close as well. Throws once the backend is closed. */
-	bind(signal: AbortSignal): AbortSignal {
+	bind(abortSignal: AbortSignal): AbortSignal {
 		if (this.#closeSignal !== undefined) throw new Error('This sandbox backend is closed.')
-		return AbortSignal.any([signal, this.#closed.signal])
+		return AbortSignal.any([abortSignal, this.#closed.signal])
 	}
 
 	/** Work that has to finish before `close` returns, such as removing a sandbox that came too late. */
@@ -73,34 +73,34 @@ export class BackendLifetime {
 	}
 
 	/** Removes a tracked sandbox now, then forgets it. */
-	async destroy(id: string, signal: AbortSignal): Promise<void> {
-		await this.#running.get(id)?.(this.bind(signal))
+	async destroy(id: string, abortSignal: AbortSignal): Promise<void> {
+		await this.#running.get(id)?.(this.bind(abortSignal))
 		this.#running.delete(id)
 	}
 
 	/**
 	 * Aborts calls in flight, removes every tracked sandbox, and waits for the cleanup that is
-	 * still going, as long as `signal` allows. Failures don't stop the others; they are thrown
+	 * still going, as long as `abortSignal` allows. Failures don't stop the others; they are thrown
 	 * together at the end.
 	 */
-	async close(signal: AbortSignal): Promise<void> {
-		this.#closeSignal = signal
+	async close(abortSignal: AbortSignal): Promise<void> {
+		this.#closeSignal = abortSignal
 		this.#closed.abort(new Error('The sandbox backend was closed.'))
 		const removals = [...this.#running].map(async ([id, remove]) => {
-			await remove(signal)
+			await remove(abortSignal)
 			this.#running.delete(id)
 		})
 		const failures = (await Promise.allSettled(removals))
 			.filter((result) => result.status === 'rejected')
 			.map((result) => result.reason as unknown)
-		await this.#settlePending(signal)
+		await this.#settlePending(abortSignal)
 		if (failures.length > 0) throw new AggregateError(failures, 'Some sandboxes could not be removed on close.')
 	}
 
 	/** Pending work can add more pending work, so this waits until none is left. */
-	async #settlePending(signal: AbortSignal): Promise<void> {
-		while (this.#pending.size > 0 && !signal.aborted) {
-			await abortable(Promise.allSettled(this.#pending), signal).catch(() => undefined)
+	async #settlePending(abortSignal: AbortSignal): Promise<void> {
+		while (this.#pending.size > 0 && !abortSignal.aborted) {
+			await abortable(Promise.allSettled(this.#pending), abortSignal).catch(() => undefined)
 		}
 	}
 }

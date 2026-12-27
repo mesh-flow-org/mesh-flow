@@ -21,7 +21,7 @@ export interface StartPageOptions {
  */
 export const StartPage = component<StartPageOptions>({
 	name: 'start-page',
-	async onMount({ append, element, create, options, signal }) {
+	async onMount({ append, element, create, options, signal: abortSignal }) {
 		const { trigger: triggerId } = options
 		const heading = append(
 			element('h1', {
@@ -30,7 +30,7 @@ export const StartPage = component<StartPageOptions>({
 		)
 		const content = append(element('div'))
 
-		const theApp = await readTheApp(signal)
+		const theApp = await readTheApp(abortSignal)
 		if (!theApp.ok) {
 			content.replaceChildren(errorText(element, theApp.error))
 			return
@@ -50,8 +50,14 @@ export const StartPage = component<StartPageOptions>({
 
 		// One key for this page, so a start sent again, such as after the engine restarted, starts one run.
 		const key = `ui-${crypto.randomUUID()}`
-		const start = async (input: unknown, abortSignal: AbortSignal) => {
-			const started = await send('POST', '/engine/runs', { trigger: { kind: 'user', id: triggerId }, input, key }, RunRecord, abortSignal)
+		const start = async (input: unknown, startAbortSignal: AbortSignal) => {
+			const started = await send(
+				'POST',
+				'/engine/runs',
+				{ trigger: { kind: 'user', id: triggerId }, input, key },
+				RunRecord,
+				startAbortSignal,
+			)
 			if (started.ok) navigate(href.for(RunRoute, { id: started.value.id }))
 			return started
 		}

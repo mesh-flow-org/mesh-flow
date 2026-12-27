@@ -18,7 +18,7 @@ export interface ProviderKeyFormOptions {
 export const ProviderKeyForm = component<ProviderKeyFormOptions>({
 	name: 'provider-key-form',
 	styles,
-	onMount({ append, element, options, signal }) {
+	onMount({ append, element, options, signal: abortSignal }) {
 		const { provider, done } = options
 		const status = formStatus(element)
 		append(
@@ -42,8 +42,9 @@ export const ProviderKeyForm = component<ProviderKeyFormOptions>({
 				on: {
 					submit: submitForm({
 						status,
-						abortSignal: signal,
-						send: (form, abortSignal) => send('PUT', providerKeyPath(provider), { key: formText(form, 'key') }, NoContent, abortSignal),
+						abortSignal,
+						send: (form, sendAbortSignal) =>
+							send('PUT', providerKeyPath(provider), { key: formText(form, 'key') }, NoContent, sendAbortSignal),
 						done,
 					}),
 				},

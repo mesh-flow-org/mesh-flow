@@ -15,7 +15,7 @@ import { temporaryDirectory } from './support/temporary-directory.mts'
 import { deployThroughApi } from './support/test-app.mts'
 import { triggerEntry } from './support/trigger-entry.mts'
 
-const signal = new AbortController().signal
+const abortSignal = new AbortController().signal
 
 /**
  * A backend deadline a busy runner can't run out of, for a shutdown test about the pause deadline:
@@ -96,9 +96,9 @@ async function serve({ body, triggers = declared.triggers, wrap = (backend) => b
 	const created = vi.fn()
 	const backend = wrap({
 		...host,
-		create: (specification, createSignal) => {
+		create: (specification, createAbortSignal) => {
 			created()
-			return host.create(specification, createSignal)
+			return host.create(specification, createAbortSignal)
 		},
 	})
 	const log = vi.fn<(message: string) => void>()
@@ -109,14 +109,14 @@ async function serve({ body, triggers = declared.triggers, wrap = (backend) => b
 		webhooks: { port: 0 },
 		log,
 		keychain: false,
-		abortSignal: signal,
+		abortSignal,
 	})
 	const close = (pauseDeadline = duration.of('5s'), backendDeadline = duration.of('10s')) =>
 		served.close({ pause: pauseDeadline.toAbortSignal(), backend: backendDeadline.toAbortSignal() })
 	onTestFinished(() => close())
 	const secrets = openWebhookSecrets(served.gateway.credentials)
-	await secrets.set('fix-issue', secret, signal)
-	await secrets.set('signed', secret, signal)
+	await secrets.set('fix-issue', secret, abortSignal)
+	await secrets.set('signed', secret, abortSignal)
 	const client = controlClient(served.socketPath)
 	if (deployed) await deployThroughApi(client, { main: triggerEntry(body) }, { workflows: declared.workflows, triggers })
 	const deliver = (webhook: string, delivery: string, headers: Record<string, string>) =>
@@ -131,7 +131,7 @@ async function serve({ body, triggers = declared.triggers, wrap = (backend) => b
 async function untilStatus(client: ReturnType<typeof controlClient>, id: string, status: RunRecord['status']): Promise<RunRecord> {
 	return vi.waitFor(
 		async () => {
-			const record = await client.get(id, signal)
+			const record = await client.get(id, abortSignal)
 			if (record.status !== status) throw new Error(`Run is ${record.status}${record.error ? `: ${record.error}` : ''}`)
 			return record
 		},
@@ -159,10 +159,10 @@ describe.skipIf(process.platform !== 'linux')('webhook triggers', () => {
 			trigger: { kind: 'webhook', id: 'fix-issue' },
 			key: 'webhook fix-issue/delivery-1',
 		})
-		expect(await client.events(run, signal)).toEqual([
+		expect(await client.events(run, abortSignal)).toEqual([
 			expect.objectContaining({ trigger: { kind: 'webhook', id: 'fix-issue' }, input: payload }),
 		])
-		expect(await client.list(signal)).toHaveLength(1)
+		expect(await client.list(abortSignal)).toHaveLength(1)
 	})
 
 	test('skip a signed payload that does not fit with a 2xx, so the sender keeps the webhook on, and make no sandbox for it', async () => {
@@ -181,7 +181,7 @@ describe.skipIf(process.platform !== 'linux')('webhook triggers', () => {
 			problems: ["/ must have required property 'issue'"],
 		})
 		expect(created).not.toHaveBeenCalled()
-		expect(await client.list(signal)).toEqual([])
+		expect(await client.list(abortSignal)).toEqual([])
 		const skips = log.mock.calls.filter(([message]) => message.startsWith('Skipped a delivery'))
 		expect(skips).toEqual([[expect.stringContaining("must have required property 'issue'")]])
 	})
@@ -197,7 +197,7 @@ describe.skipIf(process.platform !== 'linux')('webhook triggers', () => {
 		// Assert
 		expect([unsigned.status, wrong.status]).toEqual([401, 401])
 		expect(created).not.toHaveBeenCalled()
-		expect(await client.list(signal)).toEqual([])
+		expect(await client.list(abortSignal)).toEqual([])
 		expect(log).toHaveBeenCalledWith(expect.stringContaining("isn't signed with the secret"))
 	})
 
@@ -234,7 +234,7 @@ describe.skipIf(process.platform !== 'linux')('webhook triggers', () => {
 		// Arrange
 		const withApp = await serve()
 		const withoutApp = await serve({ deployed: false })
-		await withApp.secrets.set('deploy', secret, signal)
+		await withApp.secrets.set('deploy', secret, abortSignal)
 
 		// Act
 		const unknownWebhook = await withApp.deliver('deploy', JSON.stringify(payload), { 'x-webhook-secret': secret })
@@ -303,7 +303,7 @@ describe.skipIf(process.platform !== 'linux')('webhook triggers', () => {
 describe.skipIf(process.platform !== 'linux')('schedule triggers', () => {
 	test('skip a tick while the previous run of the schedule is still going', async () => {
 		// Arrange
-		const waitsForever = `mailbox.send({ type: 'request', request: { kind: 'input', id: 'hold', question: 'Go on?', fields: {} } })\nawait mailbox.answer('hold', signal)`
+		const waitsForever = `mailbox.send({ type: 'request', request: { kind: 'input', id: 'hold', question: 'Go on?', fields: {} } })\nawait mailbox.answer('hold', abortSignal)`
 
 		// Act
 		const { client, log } = await serve({ body: waitsForever, triggers: [everySecond] })
@@ -315,7 +315,7 @@ describe.skipIf(process.platform !== 'linux')('schedule triggers', () => {
 		)
 
 		// Assert
-		const runs = await client.list(signal)
+		const runs = await client.list(abortSignal)
 		expect(runs).toHaveLength(1)
 		expect(runs[0]).toMatchObject({ trigger: { kind: 'schedule', id: 'fix-issue * * * * * *' } })
 	})
@@ -327,7 +327,7 @@ describe.skipIf(process.platform !== 'linux')('schedule triggers', () => {
 		// Assert
 		await vi.waitFor(
 			async () => {
-				const runs = await client.list(signal)
+				const runs = await client.list(abortSignal)
 				expect(runs.filter((run) => run.status === 'succeeded').length).toBeGreaterThanOrEqual(2)
 			},
 			{ timeout: duration.of('10s').to('ms'), interval: 100 },
@@ -339,18 +339,18 @@ describe.skipIf(process.platform !== 'linux')('schedule triggers', () => {
 		const { client } = await serve({ triggers: [everySecond] })
 		await vi.waitFor(
 			async () => {
-				expect(await client.list(signal)).not.toEqual([])
+				expect(await client.list(abortSignal)).not.toEqual([])
 			},
 			{ timeout: duration.of('10s').to('ms'), interval: 100 },
 		)
 
 		// Act
 		await deployThroughApi(client, { main: triggerEntry() }, { workflows: declared.workflows, triggers: [] })
-		const afterDeploying = (await client.list(signal)).length
-		await sleep(moreThanTwoTicks, signal)
+		const afterDeploying = (await client.list(abortSignal)).length
+		await sleep(moreThanTwoTicks, abortSignal)
 
 		// Assert
-		expect((await client.list(signal)).length).toBe(afterDeploying)
+		expect((await client.list(abortSignal)).length).toBe(afterDeploying)
 	})
 
 	test('fire a schedule by hand, with the parameters it is given', async () => {
@@ -361,11 +361,11 @@ describe.skipIf(process.platform !== 'linux')('schedule triggers', () => {
 		const run = await client.startRun({
 			trigger: { kind: 'schedule', id: 'fix-issue 0 0 1 1 *' },
 			input: { issue: 9 },
-			abortSignal: signal,
+			abortSignal,
 		})
 		await untilStatus(client, run.id, 'succeeded')
 
 		// Assert
-		expect(await client.events(run.id, signal)).toEqual([expect.objectContaining({ input: { issue: 9 } })])
+		expect(await client.events(run.id, abortSignal)).toEqual([expect.objectContaining({ input: { issue: 9 } })])
 	})
 })

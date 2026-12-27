@@ -72,10 +72,10 @@ export async function runCommand(command: readonly [string, ...string[]], option
 }
 
 /** Stops the command and what it started. */
-function killTree(pid: number | undefined, signal: NodeJS.Signals = 'SIGTERM'): void {
+function killTree(pid: number | undefined, processSignal: NodeJS.Signals = 'SIGTERM'): void {
 	if (pid === undefined) return
 	try {
-		if (hasProcessGroups) process.kill(-pid, signal)
+		if (hasProcessGroups) process.kill(-pid, processSignal)
 		else void execa('taskkill', ['/pid', String(pid), '/T', '/F'], { reject: false })
 	} catch {
 		// Already gone.

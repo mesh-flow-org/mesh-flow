@@ -47,7 +47,7 @@ export function e2bBackend(options: E2bBackendOptions): SandboxBackend {
 	return {
 		name: 'e2b',
 
-		async create(input: SandboxSpecification, signal: AbortSignal): Promise<Sandbox> {
+		async create(input: SandboxSpecification, abortSignal: AbortSignal): Promise<Sandbox> {
 			const specification = SandboxSpecification.parse(input)
 			const template = options.templates[specification.image]
 			if (template === undefined) throw new Error(`No E2B template is configured for the image '${specification.image}'.`)
@@ -58,23 +58,23 @@ export function e2bBackend(options: E2bBackendOptions): SandboxBackend {
 				timeoutMs: timeout.to('ms'),
 				lifecycle: { onTimeout: 'pause' },
 				allowInternetAccess: false,
-				signal: lifetime.bind(signal),
+				signal: lifetime.bind(abortSignal),
 			})
 			return new E2bSandbox(sandbox, specification, lifetime)
 		},
 
-		async resume(input: PausedSandbox, signal: AbortSignal): Promise<Sandbox> {
+		async resume(input: PausedSandbox, abortSignal: AbortSignal): Promise<Sandbox> {
 			const paused = PausedSandbox.parse(input)
 			assertPausedBy(paused, 'e2b')
-			const bound = lifetime.bind(signal)
+			const bound = lifetime.bind(abortSignal)
 			return lifetime.startOnce(paused.id, async () => {
 				const sandbox = await E2bSdkSandbox.connect(paused.id, { ...connection, timeoutMs: timeout.to('ms'), signal: bound })
 				return new E2bSandbox(sandbox, paused.specification, lifetime)
 			})
 		},
 
-		async list(signal: AbortSignal): Promise<HeldSandbox[]> {
-			const bound = lifetime.bind(signal)
+		async list(abortSignal: AbortSignal): Promise<HeldSandbox[]> {
+			const bound = lifetime.bind(abortSignal)
 			const paginator = E2bSdkSandbox.list({ ...connection, query: { metadata: ownerMetadata } })
 			const held: HeldSandbox[] = []
 			while (paginator.hasNext) {
@@ -83,12 +83,12 @@ export function e2bBackend(options: E2bBackendOptions): SandboxBackend {
 			return held
 		},
 
-		async remove(id: string, signal: AbortSignal): Promise<void> {
+		async remove(id: string, abortSignal: AbortSignal): Promise<void> {
 			// Returns false when the sandbox is already gone, which is fine here.
-			await E2bSdkSandbox.kill(id, { ...connection, signal: lifetime.bind(signal) })
+			await E2bSdkSandbox.kill(id, { ...connection, signal: lifetime.bind(abortSignal) })
 			lifetime.untrack(id)
 		},
 
-		close: (signal: AbortSignal) => lifetime.close(signal),
+		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}
 }

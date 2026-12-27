@@ -36,9 +36,9 @@ export function microsandboxBackend(): SandboxBackend {
 	return {
 		name: 'microsandbox',
 
-		async create(input: SandboxSpecification, signal: AbortSignal): Promise<Sandbox> {
+		async create(input: SandboxSpecification, abortSignal: AbortSignal): Promise<Sandbox> {
 			// Before the SDK call: once that starts, a VM can come of it.
-			const bound = lifetime.bind(signal)
+			const bound = lifetime.bind(abortSignal)
 			const specification = SandboxSpecification.parse(input)
 			const builder = MicrosandboxSdkSandbox.builder(newSandboxId())
 				.image(specification.image)
@@ -49,12 +49,12 @@ export function microsandboxBackend(): SandboxBackend {
 			return await start(builder.create(), specification, bound)
 		},
 
-		async resume(input: PausedSandbox, signal: AbortSignal): Promise<Sandbox> {
+		async resume(input: PausedSandbox, abortSignal: AbortSignal): Promise<Sandbox> {
 			const paused = PausedSandbox.parse(input)
 			assertPausedBy(paused, 'microsandbox')
 			const { snapshot } = paused
 			if (snapshot === undefined) throw new Error(`The paused sandbox ${paused.id} names no snapshot.`)
-			const bound = lifetime.bind(signal)
+			const bound = lifetime.bind(abortSignal)
 			return await lifetime.startOnce(paused.id, () => {
 				// A full restore needs the CPU and memory settings of the capture.
 				const restoring = MicrosandboxSdkSandbox.restore(snapshot)
@@ -66,8 +66,8 @@ export function microsandboxBackend(): SandboxBackend {
 			})
 		},
 
-		async list(signal: AbortSignal): Promise<HeldSandbox[]> {
-			const bound = lifetime.bind(signal)
+		async list(abortSignal: AbortSignal): Promise<HeldSandbox[]> {
+			const bound = lifetime.bind(abortSignal)
 			const running = (await abortable(allSandboxes(), bound)).filter((handle) => isSandboxId(handle.name))
 			const held = new Map<string, HeldSandbox>(running.map((handle) => [handle.name, { id: handle.name, state: 'running' }]))
 			for (const { id } of await abortable(ownedSnapshots(), bound)) {
@@ -76,12 +76,12 @@ export function microsandboxBackend(): SandboxBackend {
 			return [...held.values()]
 		},
 
-		async remove(id: string, signal: AbortSignal): Promise<void> {
+		async remove(id: string, abortSignal: AbortSignal): Promise<void> {
 			assertSandboxId(id)
-			await abortable(lifetime.keep(removeSandboxAndSnapshots(id)), lifetime.bind(signal))
+			await abortable(lifetime.keep(removeSandboxAndSnapshots(id)), lifetime.bind(abortSignal))
 			lifetime.untrack(id)
 		},
 
-		close: (signal: AbortSignal) => lifetime.close(signal),
+		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}
 }

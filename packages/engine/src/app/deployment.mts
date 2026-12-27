@@ -72,11 +72,11 @@ const removeMaxRetries = 3
  */
 export async function openDeployment(
 	root: string,
-	openSignal: AbortSignal,
+	openAbortSignal: AbortSignal,
 	log: (message: string) => void = () => undefined,
 ): Promise<Deployment> {
 	await mkdir(root, { recursive: true })
-	openSignal.throwIfAborted()
+	openAbortSignal.throwIfAborted()
 	let current = await loadCurrent(root).catch((error: unknown) => {
 		log(`Left out the app: ${messageOf(error)} Deploy it again.`)
 		return undefined
@@ -118,8 +118,8 @@ export async function openDeployment(
 		}
 	}
 	// Removed when a crash or a failed removal left them, before anything can hold one.
-	if (current !== undefined) await removeOldVersions(openSignal)
-	openSignal.throwIfAborted()
+	if (current !== undefined) await removeOldVersions(openAbortSignal)
+	openAbortSignal.throwIfAborted()
 	return Object.freeze({
 		deploy: (tarball, abortSignal) =>
 			queued(async () => {

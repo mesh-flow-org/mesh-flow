@@ -55,7 +55,7 @@ export function handleShutdown(options: HandleShutdownOptions): void {
 	const pauseTimeout = options.pauseTimeout ?? defaultPauseTimeout
 	const closeTimeout = options.closeTimeout ?? defaultCloseTimeout
 	const skipPauses = new AbortController()
-	let signals = 0
+	let processSignals = 0
 	let started = false
 
 	const begin = (exitCode: number) => {
@@ -86,12 +86,12 @@ export function handleShutdown(options: HandleShutdownOptions): void {
 		)
 	}
 
-	const onSignal = () => {
-		signals += 1
-		if (signals === 1) {
+	const onProcessSignal = () => {
+		processSignals += 1
+		if (processSignals === 1) {
 			log('Shutting down: pausing running sandboxes. Press Ctrl+C again to skip the pauses.')
 			begin(0)
-		} else if (signals === 2) {
+		} else if (processSignals === 2) {
 			log('Skipping the pauses. Press Ctrl+C once more to exit right away.')
 			skipPauses.abort(new Error('The pauses were skipped.'))
 		} else {
@@ -103,9 +103,9 @@ export function handleShutdown(options: HandleShutdownOptions): void {
 		begin(1)
 	}
 
-	target.on('SIGINT', onSignal)
-	target.on('SIGTERM', onSignal)
-	target.on('SIGHUP', onSignal)
+	target.on('SIGINT', onProcessSignal)
+	target.on('SIGTERM', onProcessSignal)
+	target.on('SIGHUP', onProcessSignal)
 	target.on('uncaughtException', onError)
 	target.on('unhandledRejection', onError)
 }

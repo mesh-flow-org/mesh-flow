@@ -32,7 +32,7 @@ const pageActions: readonly RunAction[] = ['stop', 'resume', 'restart', 'archive
 export const RunPage = component<RunPageOptions>({
 	name: 'run-page',
 	styles,
-	onMount({ append, element, create, options, signal }) {
+	onMount({ append, element, create, options, signal: abortSignal }) {
 		const { id } = options
 		const heading = element('h1', {
 			textContent: `Run ${id}`,
@@ -72,7 +72,7 @@ export const RunPage = component<RunPageOptions>({
 				},
 			},
 		})
-		const bottom = followBottom(signal, (isFollowing) => {
+		const bottom = followBottom(abortSignal, (isFollowing) => {
 			tailButton.hidden = isFollowing
 		})
 		append(heading, facts, buttons, status, input, steps, waiting, usage, tailButton, dialogs)
@@ -87,10 +87,10 @@ export const RunPage = component<RunPageOptions>({
 		// The request forms stay as they are while the run waits on them, so a refresh doesn't clear what's typed.
 		let shownRequests = ''
 
-		const actOneAtATime = oneActionPerRun(dialogs, signal)
+		const actOneAtATime = oneActionPerRun(dialogs, abortSignal)
 		const act = async (record: RunRecord, action: RunAction, label: string) => {
 			const answer = await actOneAtATime(record, action, label)
-			if (answer === undefined || signal.aborted) return
+			if (answer === undefined || abortSignal.aborted) return
 			status.textContent = answer.ok ? '' : answer.error
 		}
 
@@ -195,7 +195,7 @@ export const RunPage = component<RunPageOptions>({
 			queueMicrotask(() => {
 				drawing = false
 				const { record, events } = feed.snapshot()
-				if (record === undefined || signal.aborted) return
+				if (record === undefined || abortSignal.aborted) return
 				showRecord(record)
 				showSteps(record, events)
 				bottom.follow()
@@ -203,13 +203,13 @@ export const RunPage = component<RunPageOptions>({
 		}
 
 		// While the stream is down: the same, fetched.
-		const fetchRun = async (abortSignal: AbortSignal) => {
+		const fetchRun = async (fetchAbortSignal: AbortSignal) => {
 			const started = feed.fetchStarted()
 			const [fetchedRecord, fetchedEvents] = await Promise.all([
-				read(runPath(id), RunRecord, abortSignal),
-				read(`${runPath(id)}/events`, z.array(RunEvent), abortSignal),
+				read(runPath(id), RunRecord, fetchAbortSignal),
+				read(`${runPath(id)}/events`, z.array(RunEvent), fetchAbortSignal),
 			])
-			if (abortSignal.aborted) return
+			if (fetchAbortSignal.aborted) return
 			if (!fetchedRecord.ok) {
 				status.textContent = fetchedRecord.error
 				return
@@ -221,8 +221,8 @@ export const RunPage = component<RunPageOptions>({
 			if (feed.fetched(started, { record: fetchedRecord.value, events: fetchedEvents.value })) draw()
 		}
 
-		const refreshRun = refresher(fetchRun, signal)
-		withOwnStream(signal)
+		const refreshRun = refresher(fetchRun, abortSignal)
+		withOwnStream(abortSignal)
 		followStream(`/api${runPath(id)}/events`, {
 			on: {
 				run: (data) => {
@@ -250,7 +250,7 @@ export const RunPage = component<RunPageOptions>({
 				refreshRun()
 				announce({ kind: 'all' })
 			},
-			abortSignal: signal,
+			abortSignal,
 		})
 	},
 })

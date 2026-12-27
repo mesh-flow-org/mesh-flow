@@ -11,7 +11,7 @@ import { deferred } from './support/deferred.mts'
 import { temporaryDirectory } from './support/temporary-directory.mts'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
-const signal = new AbortController().signal
+const abortSignal = new AbortController().signal
 const never = () => new Promise<never>(() => undefined)
 const specification = { image: 'host', cpus: 1, memoryMb: 256 }
 const sandboxId = 'mesh-flow-000000000001'
@@ -83,12 +83,12 @@ const ampleDeadlines = () => ({ pause: duration.of('10s').toAbortSignal(), backe
  */
 async function startRun(backend: SandboxBackend, withStore: (store: RunStore) => RunStore = (store) => store) {
 	const home = await temporaryDirectory()
-	const deployment = await openDeployment(path.join(home, 'app'), signal)
+	const deployment = await openDeployment(path.join(home, 'app'), abortSignal)
 	onTestFinished(() => deployment.close())
 	await deployTestApp(deployment, { hello: runtimeScript('') })
-	const engine = await Engine.open({ backend, store: withStore(openRunStore(path.join(home, 'runs'))), deployment }, signal)
+	const engine = await Engine.open({ backend, store: withStore(openRunStore(path.join(home, 'runs'))), deployment }, abortSignal)
 	onTestFinished(() => engine.close(shortDeadlines()))
-	const { id } = await engine.startRun({ ...userRun('hello'), abortSignal: signal })
+	const { id } = await engine.startRun({ ...userRun('hello'), abortSignal })
 	return { engine, id }
 }
 
@@ -138,7 +138,7 @@ describe('Engine.close', () => {
 		await engine.close(shortPauseDeadlines())
 
 		// Act
-		created.resolve(await stubBackend({}).backend.create(specification, signal))
+		created.resolve(await stubBackend({}).backend.create(specification, abortSignal))
 		await delay(duration.of('100ms').to('ms'))
 
 		// Assert
@@ -172,7 +172,7 @@ describe('Engine.close', () => {
 		await engine.close(ampleDeadlines())
 
 		// Act
-		const starting = engine.startRun({ ...userRun('hello'), abortSignal: signal })
+		const starting = engine.startRun({ ...userRun('hello'), abortSignal })
 
 		// Assert
 		await expect(starting).rejects.toThrow('shutting down')

@@ -47,7 +47,7 @@ function removeValue(name: string, abortSignal: AbortSignal): Promise<Answer<unk
 export const CredentialRowForm = component<CredentialRowFormOptions>({
 	name: 'credential-row-form',
 	styles,
-	onMount({ append, element, options, signal }) {
+	onMount({ append, element, options, signal: abortSignal }) {
 		const { name, stored, settable, done } = options
 		const action = choice(stored, 'Replace', 'Set')
 		const status = formStatus(element)
@@ -109,8 +109,8 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 			on: {
 				submit: submitForm({
 					status,
-					abortSignal: signal,
-					send: (sent, abortSignal) => sendValue(name, formText(sent, 'value'), abortSignal),
+					abortSignal,
+					send: (sent, sendAbortSignal) => sendValue(name, formText(sent, 'value'), sendAbortSignal),
 					done() {
 						value.type = 'password'
 						done?.()
@@ -124,9 +124,9 @@ export const CredentialRowForm = component<CredentialRowFormOptions>({
 			const buttons = [...form.querySelectorAll('button')]
 			status.textContent = ''
 			for (const button of buttons) button.disabled = true
-			const answer = await removeValue(name, signal)
+			const answer = await removeValue(name, abortSignal)
 			for (const button of buttons) button.disabled = false
-			if (signal.aborted) return
+			if (abortSignal.aborted) return
 			if (!answer.ok) {
 				status.textContent = answer.error
 				return

@@ -51,37 +51,37 @@ export function parseImage(image: string): { name: string; reference: string } {
 }
 
 /** An anonymous pull token for one repository. */
-export async function openRepository(name: string, signal: AbortSignal): Promise<Repository> {
+export async function openRepository(name: string, abortSignal: AbortSignal): Promise<Repository> {
 	const url = `https://auth.docker.io/token?service=registry.docker.io&scope=repository:${name}:pull`
-	const response = await fetch(url, { signal })
+	const response = await fetch(url, { signal: abortSignal })
 	if (!response.ok) throw new Error(`Docker Hub refused a pull token for ${name}: ${String(response.status)}`)
 	return { name, token: Token.parse(await response.json()).token }
 }
 
 /** The manifest for this machine's architecture, also when the reference names an index. */
-export async function platformManifest(repository: Repository, reference: string, signal: AbortSignal): Promise<Manifest> {
+export async function platformManifest(repository: Repository, reference: string, abortSignal: AbortSignal): Promise<Manifest> {
 	const architecture = process.arch === 'arm64' ? 'arm64' : 'amd64'
 	const manifestUrl = (manifestReference: string) => `${registry}/v2/${repository.name}/manifests/${manifestReference}`
-	let body: unknown = await (await get(repository, manifestUrl(reference), signal, manifestMediaTypes)).json()
+	let body: unknown = await (await get(repository, manifestUrl(reference), abortSignal, manifestMediaTypes)).json()
 	const index = Index.safeParse(body)
 	if (index.success) {
 		const match = index.data.manifests.find((entry) => entry.platform?.os === 'linux' && entry.platform.architecture === architecture)
 		if (!match) throw new Error(`${repository.name}:${reference} has no linux/${architecture} image.`)
-		body = await (await get(repository, manifestUrl(match.digest), signal, manifestMediaTypes)).json()
+		body = await (await get(repository, manifestUrl(match.digest), abortSignal, manifestMediaTypes)).json()
 	}
 	return Manifest.parse(body)
 }
 
 /** A small blob, such as the image config, checked against its digest. */
-export async function blob(repository: Repository, digest: string, signal: AbortSignal): Promise<Buffer> {
-	const content = Buffer.from(await (await get(repository, blobUrl(repository, digest), signal, '*/*')).arrayBuffer())
+export async function blob(repository: Repository, digest: string, abortSignal: AbortSignal): Promise<Buffer> {
+	const content = Buffer.from(await (await get(repository, blobUrl(repository, digest), abortSignal, '*/*')).arrayBuffer())
 	assertDigest(digest, createHash('sha256').update(content).digest('hex'))
 	return content
 }
 
 /** A blob such as a layer, streamed to `file` and checked against its digest. */
-export async function download(repository: Repository, digest: string, file: string, signal: AbortSignal): Promise<void> {
-	const response = await get(repository, blobUrl(repository, digest), signal, '*/*')
+export async function download(repository: Repository, digest: string, file: string, abortSignal: AbortSignal): Promise<void> {
+	const response = await get(repository, blobUrl(repository, digest), abortSignal, '*/*')
 	if (!response.body) throw new Error(`The blob ${digest} is empty.`)
 	const hash = createHash('sha256')
 	const hashing = new Transform({
@@ -90,12 +90,12 @@ export async function download(repository: Repository, digest: string, file: str
 			done(null, chunk)
 		},
 	})
-	await pipeline(Readable.fromWeb(response.body), hashing, createWriteStream(file), { signal })
+	await pipeline(Readable.fromWeb(response.body), hashing, createWriteStream(file), { signal: abortSignal })
 	assertDigest(digest, hash.digest('hex'))
 }
 
-async function get(repository: Repository, url: string, signal: AbortSignal, accept: string): Promise<Response> {
-	const response = await fetch(url, { headers: { authorization: `Bearer ${repository.token}`, accept }, signal })
+async function get(repository: Repository, url: string, abortSignal: AbortSignal, accept: string): Promise<Response> {
+	const response = await fetch(url, { headers: { authorization: `Bearer ${repository.token}`, accept }, signal: abortSignal })
 	if (!response.ok) throw new Error(`GET ${url}: ${String(response.status)} ${response.statusText}`)
 	return response
 }
