@@ -1,5 +1,6 @@
 {
 	"name": "@mesh-flow/test-support",
+	"version": "0.0.0",
 	"private": true,
 	"description": "Helpers the repository's own tests share, such as temporary directories; never published",
 	"type": "module",

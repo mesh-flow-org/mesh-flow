@@ -60,17 +60,18 @@ export async function readPackageJson(folder: string): Promise<unknown> {
 	return JSON.parse(await readFile(packageJsonFile(folder), 'utf8'))
 }
 
-/** Every package in `packages/` that gets published. */
+/** Every package in `packages/` that gets published: all but the private ones, which need no version. */
 export async function readPublishedPackages(): Promise<readonly PackageFile[]> {
 	const packages = await Promise.all(
 		(await packageFolders()).map(async (folder) => {
 			const packageJson = JsonObject.parse(await readPackageJson(folder))
+			if (packageJson.private === true) return []
 			// Spread over the file's own object, so writing it back keeps the order of its fields.
 			const manifest = { ...packageJson, ...PackageManifest.parse(packageJson) }
-			return { file: packageJsonFile(folder), manifest }
+			return [{ file: packageJsonFile(folder), manifest }]
 		}),
 	)
-	return packages.filter(({ manifest }) => manifest.private !== true)
+	return packages.flat()
 }
 
 /** `value` as a JSON file, formatted the way the repository writes them. YAML reads it too. */
