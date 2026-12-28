@@ -1,5 +1,8 @@
 import { choice, component, cssClass, type CssClass } from '@rooted/components'
 import { shownTime } from '../_shared/shown-time.mts'
+import { ConnectorView } from '../connector-views/connector-view.mts'
+import { shownViewOf, type ShownView } from '../connector-views/shown-view.mts'
+import type { ToolViews } from '../connector-views/tool-views.mts'
 import { statusLabel } from './run-labels.mts'
 import type { Call, Step, StreamItem } from './run-steps.mts'
 import styles from './step-bar.css'
@@ -18,6 +21,8 @@ export interface StepBarOptions {
 	/** Open unless someone closed it: the latest step. Failed steps are open too. */
 	readonly latest: boolean
 	readonly open: OpenState
+	/** The views the installed connectors ship. */
+	readonly views: ToolViews
 }
 
 /**
@@ -25,12 +30,14 @@ export interface StepBarOptions {
  * input and result, an agent its text with its calls as chips that open their input and result, a
  * group its own steps as bars. Closed but for the latest and failed ones, so a long run reads as a
  * list of what happened.
+ *
+ * A call its connector has a view for shows that instead of its input and result, always in full.
  */
 export const StepBar = component<StepBarOptions>({
 	name: 'step-bar',
 	styles,
 	onMount({ append, element, create, options }) {
-		const { step, latest, open } = options
+		const { step, latest, open, views } = options
 
 		const detail = (label: string, value: unknown) =>
 			value === undefined
@@ -40,10 +47,18 @@ export const StepBar = component<StepBarOptions>({
 						textContent: `${label}\n${typeof value === 'string' ? value : JSON.stringify(value, undefined, 2)}`,
 					})
 
-		const callDetails = (call: Call | undefined) => {
+		const callDetails = (call: Call | undefined): HTMLElement[] => {
 			if (call === undefined) return []
-			return [detail('Input', call.input), detail('Result', call.result), detail('Error', call.error)]
+			return [detail('Input', call.input), detail('Result', call.result), detail('Error', call.error)].filter(
+				(shown) => shown !== undefined,
+			)
 		}
+
+		const connectorView = (call: Call, shown: ShownView) =>
+			create(ConnectorView, {
+				shown,
+				instead: () => callDetails(call),
+			})
 
 		const remembered = (id: string, otherwise: boolean, classes: CssClass[], children: (HTMLElement | undefined)[]) => {
 			const details = element('details', {
@@ -59,18 +74,35 @@ export const StepBar = component<StepBarOptions>({
 			return details
 		}
 
-		const chip = (call: Call, id: string) =>
-			remembered(
+		const chip = (call: Call, id: string) => {
+			const heading = `${call.title} · ${statusLabel(call.status)}`
+			const shown = shownViewOf(call, views)
+			if (shown !== undefined)
+				return element('div', {
+					classes: styles.bar,
+					children: [
+						element('div', {
+							classes: styles.header,
+							textContent: heading,
+						}),
+						element('div', {
+							classes: styles.body,
+							children: connectorView(call, shown),
+						}),
+					],
+				})
+			return remembered(
 				id,
 				false,
 				[styles.chip],
 				[
 					element('summary', {
-						textContent: `${call.title} · ${statusLabel(call.status)}`,
+						textContent: heading,
 					}),
 					...callDetails(call),
 				],
 			)
+		}
 
 		const streamItem = (item: StreamItem, index: number) => {
 			if (item.kind === 'text')
@@ -88,21 +120,48 @@ export const StepBar = component<StepBarOptions>({
 
 		// A poll's bar is a wait to the reader, whatever it looked at.
 		const shownKind = choice(step.kind === 'poll', 'wait', step.kind)
+		const shown = step.call === undefined ? undefined : shownViewOf(step.call, views)
 		const body = element('div', {
 			classes: styles.body,
 			children: [
-				...callDetails(step.call),
+				...(step.call !== undefined && shown !== undefined ? [connectorView(step.call, shown)] : callDetails(step.call)),
 				...step.stream.map(streamItem),
 				...step.steps.map((inner, index) =>
 					create(StepBar, {
 						step: inner,
 						latest: index === step.steps.length - 1,
 						open,
+						views,
 					}),
 				),
 			],
 		})
 
+		const heading = [
+			element('span', {
+				classes: styles.title,
+				textContent: step.title,
+			}),
+			element('span', {
+				classes: styles.meta,
+				textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
+			}),
+		]
+		if (shown !== undefined) {
+			append(
+				element('div', {
+					classes: styles.bar,
+					children: [
+						element('div', {
+							classes: styles.header,
+							children: heading,
+						}),
+						body,
+					],
+				}),
+			)
+			return
+		}
 		append(
 			remembered(
 				step.id,
@@ -110,16 +169,8 @@ export const StepBar = component<StepBarOptions>({
 				[styles.bar, cssClass(step.status === 'failed', styles.failed)],
 				[
 					element('summary', {
-						children: [
-							element('span', {
-								classes: styles.title,
-								textContent: step.title,
-							}),
-							element('span', {
-								classes: styles.meta,
-								textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
-							}),
-						],
+						classes: styles.header,
+						children: heading,
 					}),
 					body,
 				],

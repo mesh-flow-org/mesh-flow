@@ -5,6 +5,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { describe, expect, onTestFinished, test as baseTest } from 'vitest'
 import { serveUiFrom } from '../src/_module/server.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
+import { installConnectors, type FixtureConnector } from './support/fixture-connector.mts'
 import { takeScreenshot } from './support/screenshot.mts'
 import {
 	inputTokensPerRequest,
@@ -47,12 +48,16 @@ const test = baseTest.extend('browser', { scope: 'file' }, async ({}, { onCleanu
 })
 
 /** The built page, served against a stand-in engine, in a new browser page. Opening `url` signs the page in. */
-async function openUi(browser: Browser, options: StandInOptions = {}): Promise<{ page: Page; url: string; engine: StandInEngine }> {
+async function openUi(
+	browser: Browser,
+	options: StandInOptions & { readonly installed?: readonly FixtureConnector[] } = {},
+): Promise<{ page: Page; url: string; engine: StandInEngine }> {
 	if (!existsSync(builtPage)) throw new Error('Build the page first: pnpm --filter @mesh-flow/ui build')
 	const home = await temporaryDirectory()
 	const engine = await standInEngine(home, options)
+	const connectorsFrom = await installConnectors(home, options.installed ?? [])
 	const stopping = new AbortController()
-	const served = await serveUiFrom(builtPage, { home, keychain: false, port: 0, abortSignal: stopping.signal })
+	const served = await serveUiFrom(builtPage, { home, keychain: false, port: 0, connectorsFrom, abortSignal: stopping.signal })
 	onTestFinished(async () => {
 		stopping.abort()
 		await served.closed
@@ -63,6 +68,49 @@ async function openUi(browser: Browser, options: StandInOptions = {}): Promise<{
 	// Fail on the step that hangs, not on the test's own timeout.
 	page.setDefaultTimeout(stepTimeout.to('ms'))
 	return { page, url: served.url, engine }
+}
+
+/** A connector's `./ui` as built: rooted and zod by name, which the page's import map points at its own copies. */
+const diceUi = `
+import { component } from '@rooted/components'
+import { z } from 'zod'
+
+const display = z.object({ sides: z.number() })
+const DieCard = component({
+	name: 'die-card',
+	onMount({ append, element, create, options }) {
+		append(element('p', { className: 'dice-die-card', textContent: 'A die with ' + options.display.sides + ' sides' }), create(DieFooter))
+	},
+})
+const DieFooter = component({
+	name: 'die-footer',
+	onMount({ append, element }) {
+		append(element('small', { textContent: 'Fair.' }))
+	},
+})
+const Broken = component({
+	name: 'broken-card',
+	onMount({ append, element }) {
+		append(element('p', { textContent: 'Half a card' }))
+		throw new Error('This card is broken.')
+	},
+})
+const styles = '.dice-die-card { font-weight: 700; }'
+export const ui = {
+	rollDie: { display, styles, view: DieCard },
+	loseDie: { display, styles, view: Broken },
+}
+`
+
+const eventAt = '2026-11-23T08:00:00.000Z'
+
+/** The events of a call from code of `tool`, which gave `display`. */
+function callEvents(position: number, tool: string, display: unknown) {
+	const id = `1-${String(position)}`
+	return [
+		{ id, type: 'tool-call', at: eventAt, tool, from: 'code', input: { tool } },
+		{ id: `${id}0`, type: 'tool-call-succeeded', at: eventAt, parentId: id, title: `Called ${tool}`, result: `result of ${tool}`, display },
+	]
 }
 
 /** The accessible name of what has focus on `page` now: its `aria-label`, else its text. */
@@ -243,6 +291,52 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(menu).toEqual(['Credentials2 missing', 'Connectors2 missing', 'Providers1 missing'])
 		expect(connectorsShowSetup).toBe(1)
 		expect(providersShowConnector).toBe(0)
+	})
+
+	test("shows a call through its connector's view, and the generic bar when the view can't", async ({ browser }) => {
+		// Arrange
+		const { page, url } = await openUi(browser, {
+			installed: [{ name: '@mesh-flow/dice', ui: diceUi, peerDependencies: { '@rooted/components': '>=1.0.0-beta.1', zod: '^4.0.0' } }],
+			runs: [
+				{
+					status: 'succeeded',
+					events: [
+						...callEvents(1, 'rollDie', { sides: 6 }),
+						...callEvents(2, 'rollDie', { sides: 20 }),
+						...callEvents(3, 'rollDie', { sides: 'many' }),
+						...callEvents(4, 'loseDie', { sides: 6 }),
+					],
+				},
+			],
+		})
+		const problems: string[] = []
+		page.on('console', (message) => {
+			if (message.type() === 'error') problems.push(message.text())
+		})
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${standInRunId(1)}/`, url).href)
+		await page.getByText('A die with 6 sides').waitFor()
+		await takeScreenshot(page, 'run-connector-view')
+		const cards = await page.locator('.dice-die-card').allTextContents()
+		const weight = await page.evaluate<string>("getComputedStyle(document.querySelector('.dice-die-card')).fontWeight")
+		const styleElements = await page.locator('head style').count()
+		const footers = await page.getByText('Fair.').count()
+		const generic = await page.locator('details > summary').allTextContents()
+		const brokenResult = await page.getByText('result of loseDie').isVisible()
+		const halfCards = await page.getByText('Half a card').count()
+
+		// Assert
+		expect(cards).toEqual(['A die with 6 sides', 'A die with 20 sides'])
+		expect(weight).toBe('700')
+		expect(styleElements).toBe(1)
+		expect(footers).toBe(2)
+		expect(generic).toEqual([expect.stringContaining('Called rollDie')])
+		expect(brokenResult).toBe(true)
+		expect(halfCards).toBe(0)
+		// Only the broken view's own error: the import map and the styles pass the page's policy.
+		expect(problems).toEqual([expect.stringContaining('The view broken-card failed')])
 	})
 
 	test('turns New run on once what was missing is set from elsewhere and the tab is back in view', async ({ browser }) => {

@@ -3,11 +3,14 @@
 	margin-bottom: var(--space-s);
 }
 
-.bar > summary {
+.header {
 	display: flex;
 	gap: var(--space-s);
 	padding: var(--space-xs) var(--space-s);
 	background: var(--color-fill);
+}
+
+summary.header {
 	cursor: pointer;
 }
 

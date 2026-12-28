@@ -10,11 +10,23 @@ import { accessCookieName } from '../../src/server/ui-access.mts'
 /** The page a test serves instead of the built one. */
 export const testPage = '<!doctype html><title>test page</title>'
 
+/** The versions of the shared packages the test page was built with. */
+const testVersions = { '@rooted/components': '1.0.0-beta.17', zod: '4.6.7' }
+
 /** A UI served on a fresh home with no engine, and a stand-in page; closed when the test ends. */
-export async function servedUi(options: { readonly home?: string; readonly port?: number; readonly strictPort?: boolean } = {}) {
-	const { home = await temporaryDirectory(), ...listening } = options
+export async function servedUi(
+	options: {
+		readonly home?: string
+		readonly port?: number
+		readonly strictPort?: boolean
+		readonly page?: string
+		readonly connectorsFrom?: string
+	} = {},
+) {
+	const { home = await temporaryDirectory(), page = testPage, ...listening } = options
 	const assets = await temporaryDirectory()
-	await writeFile(path.join(assets, 'index.html'), testPage)
+	await writeFile(path.join(assets, 'index.html'), page)
+	await writeFile(path.join(assets, 'shared-modules.json'), JSON.stringify(testVersions))
 	const stopping = new AbortController()
 	const served = await serveUiFrom(assets, { home, keychain: false, port: 0, ...listening, abortSignal: stopping.signal })
 	onTestFinished(async () => {

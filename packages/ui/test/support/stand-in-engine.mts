@@ -95,11 +95,20 @@ const app = {
 	},
 }
 
+/** An event of a run's tree. */
+interface StandInEvent {
+	readonly id: string
+	readonly type: string
+	readonly at: string
+	readonly parentId?: string
+	readonly [field: string]: unknown
+}
+
 interface StandInRun {
 	id: string
 	status: string
 	pending: unknown[]
-	events: { id: string; type: string; at: string; parentId?: string; [field: string]: unknown }[]
+	events: StandInEvent[]
 	updatedAt: string
 	archivedAt?: string | undefined
 	input?: unknown
@@ -128,6 +137,8 @@ interface StandInRunSeed {
 	readonly status: string
 	/** The app version it started on, the deployed one unless given. */
 	readonly version?: string
+	/** What it did so far, as the runtime's events. Default: nothing. */
+	readonly events?: readonly StandInEvent[]
 }
 
 /** What a test can do to the stand-in engine while the UI runs against it. */
@@ -179,9 +190,9 @@ function listenUntilAborted<Value>(added: Set<(value: Value) => void>) {
  */
 export async function standInEngine(home: string, options: StandInOptions = {}): Promise<StandInEngine> {
 	const runs = new Map<string, StandInRun>(
-		(options.runs ?? []).map(({ status, version = app.version }, index) => {
+		(options.runs ?? []).map(({ status, version = app.version, events = [] }, index) => {
 			const id = standInRunId(index + 1)
-			return [id, { id, status, pending: [], events: [], updatedAt: builtAt, version }]
+			return [id, { id, status, pending: [], events: [...events], updatedAt: builtAt, version }]
 		}),
 	)
 	const listeners = new Set<(id: string) => void>()

@@ -9,5 +9,5 @@
 		"customConditions": ["source"],
 		"erasableSyntaxOnly": true
 	},
-	"include": ["src", "vite.config.mts"]
+	"include": ["src", "plugins", "vite.config.mts"]
 }

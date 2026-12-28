@@ -82,7 +82,7 @@ export const ui = connectorUi({
   this step builds only `jiraIssue`'s. A connector test checks every key is one of its host tools'
   names, so a renamed tool fails there and not silently in the run view.
 - `display` is a zod schema for the event's `display`. `view` is a rooted component that gets
-  `{ input, display }` (both checked) and renders the bar's body. The header and status stay the
+  `{ display }`, checked, and renders the bar's body. The header and status stay the
   UI's.
 - `styles` is the view's CSS as a string; the UI adds each one once, however many cards show. Its
   rules sit under one root class named after the connector (`.atlassian-issue-card { .summary { …
@@ -119,17 +119,18 @@ Server (`@mesh-flow/ui/server`):
 
 Page:
 
-- The Vite build marks `@rooted/*` and `zod` external for the app and builds them once into
-  `vendor/`, with stable names. The static import map points the bare names at those files, so the
-  app and every connector view share one rooted and one zod.
-- At startup the page reads `/api/connector-ui` and imports each module. A failed import, a module
+- The Vite build has an entry for each package it shares (`@rooted/components`, `@rooted/store` and
+  `zod`) next to the page's own, so the page and those entries use the same copies. The static
+  import map points the bare names at the entries' files.
+- When the first run is opened the page reads `/api/connector-ui` and imports each module. A failed import, a module
   that isn't a `connectorUi`, or two connectors claiming one tool name: logged and skipped (for a
   claimed name, neither is used). Each view's `styles` goes into one style element in the head,
   once.
 - `Call` keeps its tool name and `display`. `StepBar` renders the view as the body when the tool
   has one and `display` passes its schema, inside a `try`; otherwise, or when it throws, today's
-  Input/Result. A failed call always gets the generic body, so a view never hides an error. A bar
-  with a view is open, since the card is all there is to see.
+  Input/Result. rooted catches what a mount throws, so the UI runs the view's mount itself to see
+  it. A failed call always gets the generic body, so a view never hides an error. A bar with a view
+  has nothing to open or close, since the card is all there is to see.
 
 ### 5. Atlassian
 
