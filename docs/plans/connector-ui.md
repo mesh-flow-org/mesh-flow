@@ -7,52 +7,57 @@ Not agreed yet. Changes the UI plan's "Connectors don't ship UI" ([ui.md](ui.md)
 
 A first-party connector (`@mesh-flow/*`) can render its own tool calls in the run view. The generic
 bar (title, status, Input/Result) stays, and is what shows whenever the connector's view can't:
-no view, data it doesn't accept, a view that throws, a rooted version it wasn't built for.
+no view, data it doesn't accept, a view that throws, a failed call, a rooted version it wasn't
+built for.
 
 Done when:
 
-- `jiraIssue` called from code (what `jira.collect` runs) renders through the Atlassian
-  connector's view: key, summary, status, type, labels, links and subtasks, and how many comments
-  and attachments, with a link to the issue.
+- `jiraIssue` called from code (what `jira.collect` runs) renders as a Jira card: key, type,
+  status, summary, assignee and labels, always shown in full, with a link that opens the issue in
+  Jira in a new tab.
 - An event whose data fails the view's schema, and a view that throws, both show the generic bar
   (tested).
 - A connector without a `./ui` export behaves exactly as today.
 - `ui.md` and `decisions.md` record the changed position.
 
-## What the code showed (and changes against the issue)
+## Why it looks like this
 
-The issue's wiring holds in outline. Four things in the code change the details:
-
-1. **The result on the event is text, cut at 4000 characters** (`callOutcome` in core). A Jira
-   issue with a description and comments goes past that, so its result doesn't parse as JSON and
-   a schema check on it would fall back almost every time. The view needs its own small,
-   structured data on the event (section 1).
-2. **Tools are named `jiraIssue`, not `jira.collect`.** `collect` is a plain function around the
-   `jiraIssue` host tool stub, and the bar is that stub's call. Views are keyed by tool name.
-3. **rooted's `cssLoader` is a Vite plugin, not a rolldown one.** It needs `configResolved` and
-   writes `config.base` into each stylesheet's `href`. Under tsdown there is no Vite config, so the
-   connector's `./ui` is built with Vite in library mode, with its `base` set to the path the UI
-   serves it on (section 3).
-4. **The page's CSP is `script-src 'self'`.** An inline import map is blocked unless its hash is
-   in the policy. The map only ever names the UI's own shared modules, never a connector, so it is
-   static: written into `index.html` at build time, its hash added to `script-src` (section 4).
+- **The event's result is text, cut at 4000 characters** (`callOutcome` in core), for reading,
+  not parsing. A Jira issue with a description and comments goes past that, so a view can't parse
+  it. The tool hands its view the few fields it needs instead, as structured data on the event
+  (section 1).
+- **Views are keyed by tool name.** `jira.collect` is a plain function around the `jiraIssue`
+  host tool stub, and the bar is that stub's call.
+- **A card, not the story.** The card is thin, so it shows in full; the details are one click away
+  in Jira. Not a light box: Jira Cloud refuses to be framed outside Atlassian (not checked from
+  here: the sandbox can't reach Atlassian), and the page's CSP would need a `frame-src` per site.
+- **rooted external, shared through an import map.** The view is an ordinary rooted component,
+  mounted by the UI's own `create()`, so it has to be the UI's copy of rooted. The import map only
+  names the UI's own modules, never a connector, so it is static and written into `index.html` at
+  build time, its hash added to the CSP's `script-src`.
+- **CSS as one style element per connector, not rooted's `cssLoader`.** `cssLoader` is a Vite
+  plugin (it needs `configResolved` and writes `config.base` into each stylesheet's `href`), so
+  tsdown can't run it. The CSP already allows inline styles (`style-src 'unsafe-inline'`), which
+  covers a style element. The connector keeps its CSS in a `.css` file, imported as a string with
+  tsdown's `?inline`, and its rules sit under one root class. Not StyleX: a second styling system
+  for one card, and it expects the app to compile libraries' styles, while the UI is prebuilt.
 
 ## What gets built
 
 ### 1. Data for views (core)
 
-A tool may give `show(input, output)`, next to `describe`, which returns a small JSON value for
-the run view. It lands on the call's `-succeeded` event as `shown`, next to `result` and `title`.
+A tool may give `display(input, output)`, next to `describe`, which returns a small JSON value for
+its view. It lands on the call's `-succeeded` event as `display`, next to `result` and `title`.
 
 - Its JSON is capped (4000 characters, the same as `result`); past that it is left out and the event
   says so, never cut, since a view parses it.
 - Like `describe`: when it throws, the field is left out and the call still succeeds.
 - `hostToolStub` takes it from the host tool definition, as it takes `describe`. It runs in the
   sandbox on the checked output, so the host side doesn't change.
-- Without `show`, nothing changes. Calls from agents get it too (their chips).
+- Without `display`, nothing changes. Calls from agents get it too (their chips).
 
-For `jiraIssue`, `show` picks the fields above and drops description, comment bodies and
-attachment bytes.
+For `jiraIssue`, `display` returns `{ key, type, status, summary, assignee, labels, url }`, all
+already in its output.
 
 ### 2. The contract (`@mesh-flow/ui/connector`)
 
@@ -60,35 +65,39 @@ A new subpath of `@mesh-flow/ui`, a dev dependency of a connector:
 
 ```ts
 import { connectorUi } from '@mesh-flow/ui/connector'
-import { IssueView } from './issue-view.mts'
+import styles from './issue-card.css?inline'
+import { IssueCard } from './issue-card.mts'
 import { ShownIssue } from './shown-issue.mts'
 
 export const ui = connectorUi({
+	styles,
 	tools: {
 		jiraIssue: {
-			shown: ShownIssue,
-			view: IssueView,
+			display: ShownIssue,
+			view: IssueCard,
 		},
 	},
 })
 ```
 
-- `shown` is a zod schema for the event's `shown`. `view` is a rooted component that gets
-  `{ input, shown }` (both checked) and renders the bar's body. The header and status stay the
+- `display` is a zod schema for the event's `display`. `view` is a rooted component that gets
+  `{ input, display }` (both checked) and renders the bar's body. The header and status stay the
   UI's.
+- `styles` is the connector's CSS as a string. Its rules sit under one root class named after the
+  connector (`.atlassian-issue-card { .summary { … } }`, CSS nesting, which the UI's minimum
+  browsers support; not `@scope`, which Firefox only added after the UI's minimum of 119).
 - `connectorUi` checks the shape and returns it frozen; it is small and bundled into the
   connector's `ui.mjs`.
 - Tool calls only, from code (bars) and from agents (chips). Nothing else in the run view.
 
 ### 3. The connector package (`./ui`)
 
-- Source in `src/_module/ui.mts`, built by a second Vite config in library mode into `dist/ui/`:
-  `ui.mjs` plus its CSS. `base` is `/connector-ui/<package>/`, the path the UI serves it on.
+- Source in `src/_module/ui.mts`, one more tsdown entry, built for the browser (`platform:
+  'browser'`, its own config entry) into `dist/ui.mjs`.
 - `@rooted/*` and `zod` are external, and peer dependencies pinned to the UI's exact versions.
-- `package.json` gets a `./ui` export with `browser`/`import` pointing at `dist/ui/ui.mjs`.
-  tsdown keeps building the node entries as today; `build` runs both.
+- `package.json` gets a `./ui` export.
 - The view writes data with `textContent` only, never HTML: events are written in the sandbox and
-  can carry injected text.
+  can carry injected text. The Jira link's `href` is checked to be `https:` before it's set.
 
 ### 4. The UI (server and page)
 
@@ -100,7 +109,7 @@ Server (`@mesh-flow/ui/server`):
 - Checks the package's peer ranges for `@rooted/*` and `zod` against the UI's own versions. A
   mismatch leaves that connector's view off and logs why.
 - `GET /api/connector-ui` lists the views it can serve: package and module URL.
-- Serves `dist/ui/` under `/connector-ui/<package>/`, behind the same access middleware as `/api`.
+- Serves each `ui.mjs` under `/connector-ui/<package>/`, behind the same access middleware as `/api`.
 
 Page:
 
@@ -109,16 +118,17 @@ Page:
   app and every connector view share one rooted and one zod.
 - At startup the page reads `/api/connector-ui` and imports each module. A failed import, a module
   that isn't a `connectorUi`, or two connectors claiming one tool name: logged and skipped (for a
-  claimed name, neither is used).
-- `Call` keeps its tool name and `shown`. `StepBar` renders the view as the body when the tool has
-  one and `shown` passes its schema, inside a `try`; otherwise, or when it throws, today's
-  Input/Result. A view never hides the error of a failed call: failed calls always get the generic
-  body.
+  claimed name, neither is used). Each loaded connector's `styles` goes into one style element in
+  the head, once.
+- `Call` keeps its tool name and `display`. `StepBar` renders the view as the body when the tool
+  has one and `display` passes its schema, inside a `try`; otherwise, or when it throws, today's
+  Input/Result. A failed call always gets the generic body, so a view never hides an error. A bar
+  with a view is open, since the card is all there is to see.
 
 ### 5. Atlassian
 
-`ShownIssue`, `show` on `getIssue`, and `IssueView` with its CSS in the wireframe look. The first and
-only view in this step.
+`ShownIssue`, `display` on `getIssue`, and `IssueCard` with its CSS in the wireframe look, using
+the UI's tokens through `var(--…)`. The first and only view in this step.
 
 ## Not in this step
 
@@ -126,37 +136,36 @@ only view in this step.
   `postMessage`.
 - Views for anything but tool calls (waits, polls, groups, agents).
 - Views for the other connectors (GitHub, GitLab, Confluence). Each is a follow-up.
-- A hot-reload story for a connector view under `mesh-flow dev --ui`: a rebuild of the connector and
-  a page reload.
+- Hot reload of a connector view under `mesh-flow dev --ui`: a rebuild of the connector and a page
+  reload.
 
 ## Tests
 
-- Core: `show` lands as `shown`; over the cap it is left out and marked; a throwing `show` leaves
-  the call succeeded. Abort while `show` never settles is not a case: `show` is synchronous.
+- Core: `display` lands on the event; over the cap it is left out and marked; a throwing `display`
+  leaves the call succeeded. No abort case: `display` is synchronous.
 - UI server: a connector with `./ui` is listed and served; without it, not listed; a rooted
-  version mismatch is not listed; the served files need the access cookie.
-- Page (vitest + DOM, like `run-steps.test`): view renders for valid `shown`; generic body for
-  `shown` failing the schema, for a throwing view, for a failed call, and for a tool without a
-  view.
-- Atlassian: `show` on a full issue picks the fields and stays under the cap.
-- One Playwright screenshot of the Jira bar, next to the existing UI screenshots.
+  version mismatch is not listed; the served file needs the access cookie.
+- Page (vitest + DOM, like `run-steps.test`): view renders for a valid `display`; generic body for
+  a `display` failing the schema, for a throwing view, for a failed call, and for a tool without a
+  view; styles added once for two cards.
+- The built page: the import map's hash is in the CSP (a browser test that loads a fixture
+  connector view without a CSP error).
+- Atlassian: `display` on a full issue picks the fields and stays under the cap; a non-`https:` URL
+  renders no link.
+- One Playwright screenshot of the Jira card, next to the existing UI screenshots.
 
 ## Delivery
 
 A stack, each PR on the previous branch:
 
-1. **core:** `show` and the `shown` field.
+1. **core:** `display` on the event.
 2. **ui:** `@mesh-flow/ui/connector`, the shared vendor chunks and import map with its CSP hash,
    serving and listing connector views, `StepBar` with the fallback. Tested with a fixture
    connector.
-3. **atlassian:** `./ui` with `IssueView`; `ui.md` and `decisions.md` updated.
+3. **atlassian:** `./ui` with `IssueCard`; `ui.md` and `decisions.md` updated.
 
-## Open questions
+## Open question
 
-1. **`show` in core vs. parsing `result`.** Raising the cut or keeping full results would also feed
-   a view, but puts whole issues (and attachment sizes) into the event store. `show` keeps events
-   small. Recommended: `show`.
-2. **Peer pins.** rooted is in beta, so the connector pins the UI's exact rooted version. Every
-   rooted bump then means a release of every connector with a view. Acceptable through alpha?
-3. **The name `show`.** Next to `describe`, it says what it is for. Alternatives: `summary`,
-   `viewData`.
+**Peer pins.** rooted is in beta, so a connector's view pins the UI's exact rooted version, and a
+rooted bump means a release of every connector with a view. Through alpha all `@mesh-flow/*`
+packages are updated together anyway, so this costs little now. Revisit before 1.0.
