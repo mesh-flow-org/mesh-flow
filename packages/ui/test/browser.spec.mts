@@ -332,7 +332,8 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(weight).toBe('700')
 		expect(styleElements).toBe(1)
 		expect(footers).toBe(2)
-		expect(generic).toEqual([expect.stringContaining('Called rollDie')])
+		// The event that doesn't fit the view, and the view that throws.
+		expect(generic).toEqual([expect.stringContaining('Called rollDie'), expect.stringContaining('Called loseDie')])
 		expect(brokenResult).toBe(true)
 		expect(halfCards).toBe(0)
 		// Only the broken view's own error: the import map and the styles pass the page's policy.

@@ -31,7 +31,8 @@ export interface StepBarOptions {
  * group its own steps as bars. Closed but for the latest and failed ones, so a long run reads as a
  * list of what happened.
  *
- * A call its connector has a view for shows that instead of its input and result, always in full.
+ * A call its connector has a view for shows that instead of a bar, always in full, with only the time
+ * next to it.
  */
 export const StepBar = component<StepBarOptions>({
 	name: 'step-bar',
@@ -54,11 +55,28 @@ export const StepBar = component<StepBarOptions>({
 			)
 		}
 
-		const connectorView = (call: Call, shown: ShownView) =>
-			create(ConnectorView, {
-				shown,
-				instead: () => callDetails(call),
+		/** A connector's view, after `before` and followed by `after`, until it throws: then `instead` takes the place of it all. */
+		const connectorView = (
+			shown: ShownView,
+			{ before = [], after = [], instead }: { before?: HTMLElement[]; after?: HTMLElement[]; instead: () => HTMLElement },
+		) => {
+			const container = element('div', {
+				classes: styles.view,
+				children: [
+					...before,
+					create(ConnectorView, {
+						shown,
+						on: {
+							failed() {
+								container.replaceWith(instead())
+							},
+						},
+					}),
+					...after,
+				],
 			})
+			return container
+		}
 
 		const remembered = (id: string, otherwise: boolean, classes: CssClass[], children: (HTMLElement | undefined)[]) => {
 			const details = element('details', {
@@ -75,33 +93,21 @@ export const StepBar = component<StepBarOptions>({
 		}
 
 		const chip = (call: Call, id: string) => {
-			const heading = `${call.title} · ${statusLabel(call.status)}`
-			const shown = shownViewOf(call, views)
-			if (shown !== undefined)
-				return element('div', {
-					classes: styles.bar,
-					children: [
-						element('div', {
-							classes: styles.header,
-							textContent: heading,
+			const genericChip = () =>
+				remembered(
+					id,
+					false,
+					[styles.chip],
+					[
+						element('summary', {
+							textContent: `${call.title} · ${statusLabel(call.status)}`,
 						}),
-						element('div', {
-							classes: styles.body,
-							children: connectorView(call, shown),
-						}),
+						...callDetails(call),
 					],
-				})
-			return remembered(
-				id,
-				false,
-				[styles.chip],
-				[
-					element('summary', {
-						textContent: heading,
-					}),
-					...callDetails(call),
-				],
-			)
+				)
+			const shown = shownViewOf(call, views)
+			if (shown === undefined) return genericChip()
+			return connectorView(shown, { instead: genericChip })
 		}
 
 		const streamItem = (item: StreamItem, index: number) => {
@@ -118,51 +124,19 @@ export const StepBar = component<StepBarOptions>({
 			return chip(item.call, `${step.id}/${String(index)}`)
 		}
 
-		// A poll's bar is a wait to the reader, whatever it looked at.
-		const shownKind = choice(step.kind === 'poll', 'wait', step.kind)
-		const shown = step.call === undefined ? undefined : shownViewOf(step.call, views)
-		const body = element('div', {
-			classes: styles.body,
-			children: [
-				...(step.call !== undefined && shown !== undefined ? [connectorView(step.call, shown)] : callDetails(step.call)),
-				...step.stream.map(streamItem),
-				...step.steps.map((inner, index) =>
-					create(StepBar, {
-						step: inner,
-						latest: index === step.steps.length - 1,
-						open,
-						views,
-					}),
-				),
-			],
-		})
-
-		const heading = [
-			element('span', {
-				classes: styles.title,
-				textContent: step.title,
-			}),
-			element('span', {
-				classes: styles.meta,
-				textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
-			}),
-		]
-		if (shown !== undefined) {
-			append(
-				element('div', {
-					classes: styles.bar,
-					children: [
-						element('div', {
-							classes: styles.header,
-							children: heading,
-						}),
-						body,
-					],
+		const innerBars = () =>
+			step.steps.map((inner, index) =>
+				create(StepBar, {
+					step: inner,
+					latest: index === step.steps.length - 1,
+					open,
+					views,
 				}),
 			)
-			return
-		}
-		append(
+
+		// A poll's bar is a wait to the reader, whatever it looked at.
+		const shownKind = choice(step.kind === 'poll', 'wait', step.kind)
+		const genericBar = () =>
 			remembered(
 				step.id,
 				latest || step.status === 'failed',
@@ -170,11 +144,40 @@ export const StepBar = component<StepBarOptions>({
 				[
 					element('summary', {
 						classes: styles.header,
-						children: heading,
+						children: [
+							element('span', {
+								classes: styles.title,
+								textContent: step.title,
+							}),
+							element('span', {
+								classes: styles.meta,
+								textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
+							}),
+						],
 					}),
-					body,
+					element('div', {
+						classes: styles.body,
+						children: [...callDetails(step.call), ...step.stream.map(streamItem), ...innerBars()],
+					}),
 				],
-			),
+			)
+
+		const shown = step.call === undefined ? undefined : shownViewOf(step.call, views)
+		if (shown === undefined) {
+			append(genericBar())
+			return
+		}
+		append(
+			connectorView(shown, {
+				before: [
+					element('div', {
+						classes: styles.time,
+						textContent: shownTime(step.at),
+					}),
+				],
+				after: innerBars(),
+				instead: genericBar,
+			}),
 		)
 	},
 })
