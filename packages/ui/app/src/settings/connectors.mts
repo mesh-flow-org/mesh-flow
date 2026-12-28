@@ -55,14 +55,18 @@ export const ConnectorsPage = component({
 			// The click may open the sign-in window, which shows the sign-in page once the code is there.
 			const untilAnswered = new AbortController()
 			prepareSignInWindow(connector, AbortSignal.any([abortSignal, untilAnswered.signal]))
-			const answer = await send(
-				'POST',
-				`/engine/sign-ins/${encodeURIComponent(connector)}`,
-				{},
-				z.object({ signedIn: z.string() }),
-				abortSignal,
-			)
-			untilAnswered.abort()
+			let answer
+			try {
+				answer = await send(
+					'POST',
+					`/engine/sign-ins/${encodeURIComponent(connector)}`,
+					{},
+					z.object({ signedIn: z.string() }),
+					abortSignal,
+				)
+			} finally {
+				untilAnswered.abort()
+			}
 			if (abortSignal.aborted) return
 			status.textContent = answer.ok ? `Signed in to ${connector}.` : answer.error
 		}

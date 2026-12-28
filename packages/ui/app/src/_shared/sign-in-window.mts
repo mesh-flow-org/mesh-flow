@@ -1,59 +1,62 @@
-/** The name of the sign-in window, so a second click shows the same window instead of another. */
-const windowName = 'mesh-flow-sign-in'
+/** How big a sign-in window opens, in CSS pixels: room for a service's sign-in form. */
+const windowSizePx = { width: 520, height: 720 }
 
-/** How big the sign-in window opens, in CSS pixels: room for a service's sign-in form. */
-const windowSize = { width: 520, height: 720 }
+/** How far a sign-in window opens from the browser's left edge, in CSS pixels, so the light box with the code stays in sight. */
+const windowInsetPx = 24
 
-/** A blank sign-in window opened by a click, for the connector whose sign-in page it waits for. */
-let prepared: { readonly connector: string; readonly signInWindow: Window } | undefined
+/** A connector's sign-in window, and the sign-in page it shows once it has one. */
+interface SignInWindow {
+	readonly window: Window
+	url: string | undefined
+}
 
-/** Opens `url` in a small window in the middle of the browser's, with no handle back to this page. */
-function openWindow(url: string): Window | undefined {
-	const left = Math.round(window.screenX + (window.outerWidth - windowSize.width) / 2)
-	const top = Math.round(window.screenY + (window.outerHeight - windowSize.height) / 2)
-	const features = `popup,width=${String(windowSize.width)},height=${String(windowSize.height)},left=${String(left)},top=${String(top)}`
-	const signInWindow = window.open(url, windowName, features)
-	if (signInWindow === null) return undefined
-	// The service's page has no business with this one.
-	signInWindow.opener = null
+/**
+ * The open sign-in window of each connector. Module-level because the connectors page opens one
+ * on Sign in and the layout's sign-in light box, a separate component, shows the page in it.
+ */
+const signInWindows = new Map<string, SignInWindow>()
+
+/** Opens `url` in a small window at the browser's left, named for `connector`. */
+function openWindow(connector: string, url: string): Window | undefined {
+	const left = Math.round(window.screenX + windowInsetPx)
+	const top = Math.round(window.screenY + (window.outerHeight - windowSizePx.height) / 2)
+	const features = `popup,width=${String(windowSizePx.width)},height=${String(windowSizePx.height)},left=${String(left)},top=${String(top)}`
+	const opened = window.open(url, `mesh-flow-sign-in-${connector}`, features)
+	// Some blockers hand back a window that is closed already.
+	if (opened === null || opened.closed) return undefined
+	return opened
+}
+
+/** The open sign-in window of `connector`, if it has one. */
+function openWindowOf(connector: string): SignInWindow | undefined {
+	const signInWindow = signInWindows.get(connector)
+	if (signInWindow === undefined || signInWindow.window.closed) return undefined
 	return signInWindow
 }
 
-/** Closes `signInWindow` once the person comes back to this page, or once `abortSignal` aborts. */
-function closeWhenOver(signInWindow: Window, abortSignal: AbortSignal): void {
+/** Closes `signInWindow` once `abortSignal` aborts, or this page goes away, if it's still `connector`'s. */
+function closeOnAbort(connector: string, signInWindow: SignInWindow, abortSignal: AbortSignal): void {
 	const untilClosed = new AbortController()
 	const close = () => {
-		signInWindow.close()
 		untilClosed.abort()
+		if (signInWindows.get(connector) !== signInWindow) return
+		signInWindows.delete(connector)
+		signInWindow.window.close()
 	}
 	if (abortSignal.aborted) {
 		close()
 		return
 	}
 	abortSignal.addEventListener('abort', close, { once: true, signal: untilClosed.signal })
-	// The window takes focus as it opens: this page getting it back means the person came back.
-	let hasLeft = !document.hasFocus()
-	window.addEventListener(
-		'blur',
-		() => {
-			hasLeft = true
-		},
-		{ signal: untilClosed.signal },
-	)
-	window.addEventListener(
-		'focus',
-		() => {
-			if (hasLeft) close()
-		},
-		{ signal: untilClosed.signal },
-	)
+	window.addEventListener('pagehide', close, { once: true, signal: untilClosed.signal })
 }
 
 /**
- * Opens a blank sign-in window for `connector`'s sign-in from a click that starts it, since a
+ * Opens a blank sign-in window for `connector` from the click that starts its sign-in, since a
  * browser only lets a click open a window, and the sign-in page comes later. The first
- * `openSignInWindow` for that connector shows its page there. Unused once `abortSignal` aborts,
- * such as when the sign-in answered, it's closed.
+ * `openSignInWindow` for that connector shows its page there. If `abortSignal` aborts while the
+ * window still waits for its page, such as when the sign-in answered, the window closes. A
+ * connector with a sign-in window open already gets that one in front instead.
  *
  * ```ts
  * const untilAnswered = new AbortController()
@@ -64,35 +67,50 @@ function closeWhenOver(signInWindow: Window, abortSignal: AbortSignal): void {
  */
 export function prepareSignInWindow(connector: string, abortSignal: AbortSignal): void {
 	if (abortSignal.aborted) return
-	const signInWindow = openWindow('about:blank')
-	if (signInWindow === undefined) return
-	const thisOne = { connector, signInWindow }
-	prepared = thisOne
+	const open = openWindowOf(connector)
+	if (open !== undefined) {
+		open.window.focus()
+		return
+	}
+	const opened = openWindow(connector, 'about:blank')
+	if (opened === undefined) return
+	const prepared: SignInWindow = { window: opened, url: undefined }
+	signInWindows.set(connector, prepared)
+	const untilClosed = new AbortController()
 	abortSignal.addEventListener(
 		'abort',
 		() => {
-			if (prepared !== thisOne) return
-			prepared = undefined
-			signInWindow.close()
+			untilClosed.abort()
+			// One that shows its page by now closes with the sign-in instead.
+			if (prepared.url !== undefined || signInWindows.get(connector) !== prepared) return
+			signInWindows.delete(connector)
+			opened.close()
 		},
-		{ once: true },
+		{ once: true, signal: untilClosed.signal },
+	)
+	window.addEventListener(
+		'pagehide',
+		() => {
+			untilClosed.abort()
+			opened.close()
+		},
+		{ once: true, signal: untilClosed.signal },
 	)
 }
 
-/** Whether a click opened a sign-in window for `connector` that waits for its page. */
-export function hasPreparedSignInWindow(connector: string): boolean {
-	return prepared?.connector === connector && !prepared.signInWindow.closed
+/** Whether `connector` has a sign-in window open, which a click opened. */
+export function hasSignInWindow(connector: string): boolean {
+	return openWindowOf(connector) !== undefined
 }
 
 /**
- * Shows `connector`'s sign-in page `url` in the window a click prepared for it, or in a new small
- * window in the middle of the browser's, which only a click may open. It closes once the person
- * comes back to this page, which they do once they signed in there, or once `abortSignal`
- * aborts, such as when the sign-in is over. Answers whether it opened.
+ * Shows `connector`'s sign-in page `url` in its sign-in window, in front: the one a click
+ * prepared, or a new small window, which only a click may open. A window that shows `url`
+ * already keeps the person's progress there. The window closes once `abortSignal` aborts, such
+ * as when the sign-in is over, or when this page goes away. Answers whether it is open.
  *
- * The page keeps its handle to the window, and the window gets none to the page. A service whose
- * sign-in page cuts that handle, with a `Cross-Origin-Opener-Policy`, keeps its window open: it
- * then has to be closed by hand.
+ * The window keeps its handle back to this page, since a browser only lets a page close a
+ * window that has one. The sign-in page comes from a connector, so it's a page we trust.
  *
  * ```ts
  * const isOpen = openSignInWindow(signIn.connector, prompt.url, untilOver.signal)
@@ -100,11 +118,21 @@ export function hasPreparedSignInWindow(connector: string): boolean {
  */
 export function openSignInWindow(connector: string, url: string, abortSignal: AbortSignal): boolean {
 	if (abortSignal.aborted) return false
-	const ready = hasPreparedSignInWindow(connector) ? prepared?.signInWindow : undefined
-	prepared = undefined
-	if (ready !== undefined) ready.location.href = url
-	const signInWindow = ready ?? openWindow(url)
-	if (signInWindow === undefined) return false
-	closeWhenOver(signInWindow, abortSignal)
+	const open = openWindowOf(connector)
+	if (open !== undefined) {
+		const isNewPage = open.url !== url
+		if (isNewPage) {
+			open.window.location.href = url
+			open.url = url
+			closeOnAbort(connector, open, abortSignal)
+		}
+		open.window.focus()
+		return true
+	}
+	const opened = openWindow(connector, url)
+	if (opened === undefined) return false
+	const signInWindow: SignInWindow = { window: opened, url }
+	signInWindows.set(connector, signInWindow)
+	closeOnAbort(connector, signInWindow, abortSignal)
 	return true
 }
