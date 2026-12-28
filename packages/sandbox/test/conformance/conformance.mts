@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { duration } from '@mesh-flow/duration'
 import { writeOciArchive } from '@mesh-flow/sandbox-image'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { afterAll, describe, expect, onTestFinished, test } from 'vitest'
 import ts from 'typescript'
 import { z } from 'zod'
@@ -33,6 +33,9 @@ const Done = Waiting.extend({ answer: z.object({ approved: z.boolean() }), stack
 export function conformanceEnabled(backend: BackendName): boolean {
 	return (process.env.MESH_FLOW_SANDBOX_TESTS ?? '').split(',').includes(backend)
 }
+
+/** How long a step with a whole image, such as unpacking or importing it, may take. */
+const imageStep = duration.of('5m')
 
 function timeout(time = duration.of('1m')): AbortSignal {
 	return time.toAbortSignal()
@@ -205,18 +208,15 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			'creates a sandbox from an imported image, and not once it is removed',
 			async () => {
 				// Arrange
-				const scratch = await mkdtemp(path.join(tmpdir(), 'mesh-flow-built-image-'))
-				onTestFinished(() => rm(scratch, { recursive: true, force: true }))
-				const rootfs = await step('unpack the base image', () => prepareRootfs(scratch, image, timeout(duration.of('5m'))))
+				const scratch = await temporaryDirectory()
+				const rootfs = await step('unpack the base image', () => prepareRootfs(scratch, image, timeout(imageStep)))
 				await writeFile(path.join(rootfs.path, 'built-by-mesh-flow'), 'yes\n')
 				const archive = path.join(scratch, 'image.tar')
-				await step('pack the archive', () =>
-					writeOciArchive({ ...rootfs, rootfs: rootfs.path, out: archive, abortSignal: timeout(duration.of('5m')) }),
-				)
+				await step('pack the archive', () => writeOciArchive({ ...rootfs, rootfs: rootfs.path, archive, abortSignal: timeout(imageStep) }))
 				const reference = builtImageReference('d'.repeat(64))
 
 				// Act
-				await step('import the image', () => backend.importImage(archive, reference, timeout(duration.of('5m'))))
+				await step('import the image', () => backend.importImage(archive, reference, timeout(imageStep)))
 				const imported = await backend.hasImage(reference, timeout())
 				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))
 				cleanUp(sandbox.id)
