@@ -5,7 +5,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { describe, expect, onTestFinished, test as baseTest } from 'vitest'
 import { serveUiFrom } from '../src/_module/server.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
-import { installConnectors, type FixtureConnector } from './support/fixture-connector.mts'
+import { builtConnector, installConnectors, type FixtureConnector } from './support/fixture-connector.mts'
 import { takeScreenshot } from './support/screenshot.mts'
 import {
 	inputTokensPerRequest,
@@ -337,6 +337,47 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(halfCards).toBe(0)
 		// Only the broken view's own error: the import map and the styles pass the page's policy.
 		expect(problems).toEqual([expect.stringContaining('The view broken-card failed')])
+	})
+
+	test('shows a Jira issue as a card that opens it in a new tab', async ({ browser }) => {
+		// Arrange
+		const issue = {
+			key: 'PROJ-123',
+			url: 'https://example.atlassian.net/browse/PROJ-123',
+			type: 'Bug',
+			status: 'In Progress',
+			summary: 'The dice roll a 7',
+			assignee: 'Ada',
+			labels: ['dice', 'web'],
+		}
+		const { page, url } = await openUi(browser, {
+			installed: [await builtConnector('atlassian')],
+			runs: [
+				{
+					status: 'succeeded',
+					// The address is written in the sandbox, so it can be anything.
+					events: [...callEvents(1, 'jiraIssue', issue), ...callEvents(2, 'jiraIssue', { ...issue, url: 'javascript:alert(1)' })],
+				},
+			],
+		})
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${standInRunId(1)}/`, url).href)
+		const card = page.getByRole('link', { name: /PROJ-123/ })
+		await card.waitFor()
+		await takeScreenshot(page, 'run-jira-card')
+		const text = await card.textContent()
+		const [href, target, relationship] = await Promise.all(['href', 'target', 'rel'].map((name) => card.getAttribute(name)))
+		const cards = await page.locator('.atlassian-issue-card').count()
+		const links = await page.locator('a.atlassian-issue-card').count()
+
+		// Assert
+		for (const shown of ['PROJ-123 · Bug · In Progress', 'The dice roll a 7', 'Assigned to Ada', 'dice', 'web'])
+			expect(text).toContain(shown)
+		expect([href, target, relationship]).toEqual([issue.url, '_blank', 'noopener noreferrer'])
+		expect(cards).toBe(2)
+		expect(links).toBe(1)
 	})
 
 	test('turns New run on once what was missing is set from elsewhere and the tab is back in view', async ({ browser }) => {

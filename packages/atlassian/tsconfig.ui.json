@@ -1,0 +1,9 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		// The views run in the browser.
+		"lib": ["ES2024", "DOM", "DOM.Iterable"]
+	},
+	"include": ["src/_module/ui.mts", "src/ui"],
+	"exclude": []
+}

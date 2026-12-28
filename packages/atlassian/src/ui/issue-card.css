@@ -1,0 +1,35 @@
+.atlassian-issue-card {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-xs) var(--space-s);
+	max-width: var(--form-width);
+	padding: var(--space-s) var(--space-m);
+	border: var(--line);
+	color: var(--color-fg);
+	text-decoration: none;
+
+	&:any-link:hover {
+		background: var(--color-fill);
+	}
+
+	.facts,
+	.summary {
+		flex-basis: 100%;
+	}
+
+	.facts,
+	.assignee {
+		color: var(--color-muted);
+		font-size: var(--font-size-small);
+	}
+
+	.summary {
+		font-weight: 600;
+	}
+
+	.label {
+		padding: 0 var(--space-xs);
+		border: var(--line);
+		font-size: var(--font-size-small);
+	}
+}

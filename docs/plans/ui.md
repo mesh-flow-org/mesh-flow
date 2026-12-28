@@ -118,8 +118,9 @@ Vertical slices, as rooted lays an app out, one folder per page with its `_route
   Everything in the tree is written in the sandbox and can carry prompt-injected text, so the page
   shows it as text only (no HTML, no Markdown rendered to HTML), and the server sends a
   `Content-Security-Policy` that allows only its own scripts. Bars are collapsed except the latest
-  and failed ones; opening one shows more. Connectors don't ship UI: every step gets these bars from
-  the tree. Other views come later; see Not in this step.
+  and failed ones; opening one shows more. Every step gets these bars from the tree. A
+  first-party connector can show its own tool calls as cards instead, with the bar as the fallback:
+  agreed 2026-12-28, in [connector-ui.md](connector-ui.md). Other views come later; see Not in this step.
 - **The wizard** is the start page asking the engine what the app is missing first, and showing
   one form per `fix` before the parameters. Nothing missing, no wizard.
 - **Forms** come from JSON Schema, which both workflow parameters and input request `fields` are.

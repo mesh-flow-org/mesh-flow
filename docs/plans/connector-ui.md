@@ -1,6 +1,6 @@
 # Plan: connector UI in the run view
 
-Status: agreed 2026-12-28, for [issue #89](https://github.com/mesh-flow-org/mesh-flow/issues/89).
+Status: agreed and built 2026-12-28, for [issue #89](https://github.com/mesh-flow-org/mesh-flow/issues/89).
 Changes the UI plan's "Connectors don't ship UI" ([ui.md](ui.md), section 4).
 
 ## Goal
@@ -39,7 +39,7 @@ Done when:
   plugin (it needs `configResolved` and writes `config.base` into each stylesheet's `href`), so
   tsdown can't run it. The CSP already allows inline styles (`style-src 'unsafe-inline'`), which
   covers a style element. The connector keeps its CSS in a `.css` file, imported as a string with
-  tsdown's `?inline`, and its rules sit under one root class. Not StyleX: a second styling system
+  `?inline` (tsdown's own CSS plugin, `@tsdown/css`), and its rules sit under one root class. Not StyleX: a second styling system
   for one card, and it expects the app to compile libraries' styles, while the UI is prebuilt.
 
 ## What gets built
@@ -96,8 +96,9 @@ export const ui = connectorUi({
 
 - Source in `src/_module/ui.mts`, one more tsdown entry, built for the browser (`platform:
   'browser'`, its own config entry) into `dist/ui.mjs`.
-- What it shares with the UI is external: `@rooted/*` and `zod`, peer dependencies pinned to the
-  UI's exact versions, resolved through the UI's import map. Any other dependency a view needs is
+- What it shares with the UI is external: `@rooted/components`, a peer dependency pinned to
+  the UI's exact version and optional, since only the UI needs it, and `zod`, the dependency the
+  connector has already. Both resolve through the UI's import map. Any other dependency a view needs is
   bundled into `ui.mjs`, since the import map only knows the UI's own modules.
 - `package.json` gets a `./ui` export.
 - The view writes data with `textContent` only, never HTML: events are written in the sandbox and
@@ -122,8 +123,8 @@ Page:
 - The Vite build has an entry for each package it shares (`@rooted/components`, `@rooted/store` and
   `zod`) next to the page's own, so the page and those entries use the same copies. The static
   import map points the bare names at the entries' files.
-- When the first run is opened the page reads `/api/connector-ui` and imports each module. A failed import, a module
-  that isn't a `connectorUi`, or two connectors claiming one tool name: logged and skipped (for a
+- When the first run is opened the page reads `/api/connector-ui` and imports each module. A failed
+  import, a module that isn't a `connectorUi`, or two connectors claiming one tool name: logged and skipped (for a
   claimed name, neither is used). Each view's `styles` goes into one style element in the head,
   once.
 - `Call` keeps its tool name and `display`. `StepBar` renders the view as the body when the tool
@@ -159,7 +160,7 @@ the UI's tokens through `var(--…)`. The first and only view in this step.
   connector view without a CSP error).
 - Atlassian: `display` on a full issue picks the fields and stays under the cap; a non-`https:` URL
   renders the card without a link.
-- One Playwright screenshot of the Jira card, next to the existing UI screenshots.
+- One Playwright test and screenshot of the built Jira card, next to the existing UI ones.
 
 ## Delivery
 

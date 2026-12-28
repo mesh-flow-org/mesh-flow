@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { IssueKey } from './issue-key.mts'
+import type { ShownIssue } from './shown-issue.mts'
 
 /** Another issue in passing: a parent, a subtask or a linked issue. */
 export const RelatedIssue = z.object({
@@ -66,6 +67,15 @@ export const getIssue = {
 	description: 'Reads a Jira issue with its comments, links and subtasks',
 	input: z.object({ key: IssueKey }),
 	output: IssueData,
+	display: (_input: unknown, { key, url, type, status, summary, assignee, labels }: IssueData): ShownIssue => ({
+		key,
+		url,
+		type,
+		status,
+		summary,
+		assignee,
+		labels,
+	}),
 }
 
 /** A comment that was posted or updated. */

@@ -310,6 +310,20 @@ Came out of building `@mesh-flow/engine` in November 2026; its
 - **A separate project for the UI** (as design section 3 first had it). Rejected 2026-11-18: it
   shares the engine's types and settings functions, so it lives in this repository as
   `@mesh-flow/ui`.
+- **Connectors ship data, never UI.** Agreed 2026-11-18, superseded 2026-12-28
+  ([plan](plans/connector-ui.md), #89): a first-party connector can show its own tool calls in the
+  run view, from a `./ui` entry point built with the package. What changed is that the reasons
+  against it turned out to have answers: the views are built ahead, so the UI needs no build per set
+  of connectors; each view has a schema, so an old event that doesn't fit gets the generic bar; and
+  only `@mesh-flow/*` packages load, reviewed here like their host half. Views of other packages stay
+  off. The rejected `.view()` was UI code in workflows, and stays rejected.
+- **How a view gets its CSS and rooted.** Rejected 2026-12-28: rooted's `cssLoader` (a Vite plugin,
+  so tsdown can't run it), StyleX (a second styling system for one card), `style` attributes (no
+  `:hover`), and a copy of rooted in each connector (the view would no longer be a component the UI
+  can mount). A view's CSS is a string the page adds once, and rooted comes from the page through an
+  import map.
+- **Parsing a call's `result` for its view.** Rejected 2026-12-28: it's text, cut at 4000 characters.
+  A tool's `display` picks the few fields a view needs instead.
 
 ## Sandboxes
 
