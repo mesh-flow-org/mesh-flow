@@ -148,10 +148,13 @@ export function searchToolName({ kind, source }: Pick<SearchTarget, 'kind' | 'so
 	return words.length === 0 ? 'searchMount' : `search${words.join('')}`.slice(0, maxToolNameLength)
 }
 
-function refuseBadRegex(input: { readonly query?: string | undefined; readonly regex: boolean }, context: z.RefinementCtx): void {
-	const { query, regex } = input
+function refuseBadRegex(
+	input: { readonly query?: string | undefined; readonly regex: boolean; readonly caseSensitive: boolean },
+	context: z.RefinementCtx,
+): void {
+	const { query, regex, caseSensitive } = input
 	if (!regex || query === undefined) return
-	const problem = problemOf(() => lineMatcher({ query, regex, caseSensitive: true }))
+	const problem = problemOf(() => lineMatcher({ query, regex, caseSensitive }))
 	if (problem !== undefined)
 		context.addIssue({ code: 'custom', path: ['query'], message: `Not a usable RE2 regular expression: ${problem}` })
 }

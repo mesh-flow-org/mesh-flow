@@ -13,7 +13,8 @@ export type LineMatcher = (line: string) => number | undefined
 
 /**
  * The most steps a regular expression may compile to. The time a line takes grows with them, and a
- * short pattern can hold a hundred thousand, such as `\w{900}` a few dozen times. Ordinary ones have under 100.
+ * short pattern can hold a hundred thousand, such as `\w{900}` a few dozen times. Ordinary
+ * ones have under 100, so this leaves plenty of room.
  */
 const maxPatternSteps = 2000
 
