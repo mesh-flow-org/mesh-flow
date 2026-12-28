@@ -65,7 +65,7 @@ describe('gVisor backend, on a fake runsc', () => {
 		const sandbox = await backend.create(specification, timeout())
 
 		// Act
-		const result = await sandbox.exec(['sh', '-c', 'echo out; echo err >&2; exit 3'], { signal: timeout() })
+		const result = await sandbox.exec(['sh', '-c', 'echo out; echo err >&2; exit 3'], { abortSignal: timeout() })
 
 		// Assert
 		expect(result).toEqual({ exitCode: 3, stdout: 'out\n', stderr: 'err\n' })
@@ -77,7 +77,7 @@ describe('gVisor backend, on a fake runsc', () => {
 		const sandbox = await backend.create(specification, timeout())
 
 		// Act
-		const result = await sandbox.exec(['sh', '-c', 'sleep 5 & echo started'], { signal: timeout() })
+		const result = await sandbox.exec(['sh', '-c', 'sleep 5 & echo started'], { abortSignal: timeout() })
 
 		// Assert
 		expect(result).toEqual({ exitCode: 0, stdout: 'started\n', stderr: '' })
@@ -128,7 +128,7 @@ describe('gVisor backend, on a fake runsc', () => {
 		const { backend } = await backendOnFakeRunsc()
 		const sandbox = await backend.create(specification, timeout())
 		const controller = new AbortController()
-		const running = sandbox.exec(['sleep', '3600'], { signal: controller.signal })
+		const running = sandbox.exec(['sleep', '3600'], { abortSignal: controller.signal })
 
 		// Act
 		controller.abort(new Error('shutting down'))
@@ -141,7 +141,7 @@ describe('gVisor backend, on a fake runsc', () => {
 		// Arrange
 		const { backend, directory, reopen } = await backendOnFakeRunsc()
 		const sandbox = await backend.create(specification, timeout())
-		const running = sandbox.exec(['sleep', '3600'], { signal: new AbortController().signal })
+		const running = sandbox.exec(['sleep', '3600'], { abortSignal: new AbortController().signal })
 		running.catch(() => undefined)
 
 		// Act

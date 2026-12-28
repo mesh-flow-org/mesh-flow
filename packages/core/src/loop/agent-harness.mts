@@ -71,7 +71,7 @@ const LoopRecords = defineDoc<{ byKey: Record<string, ConversationId>; results: 
  * the workspace. There is no compaction: a loop that hits the context limit fails
  * ([design: Context](https://github.com/mesh-flow-org/mesh-flow/blob/main/docs/design.md#context)).
  */
-export async function openAgentHarness(options: AgentHarnessOptions, runSignal: AbortSignal): Promise<AgentHarness> {
+export async function openAgentHarness(options: AgentHarnessOptions, runAbortSignal: AbortSignal): Promise<AgentHarness> {
 	const registry = createRegistry()
 	registry.install(CodingTools)
 	const harness = await Harness.open(
@@ -83,9 +83,9 @@ export async function openAgentHarness(options: AgentHarnessOptions, runSignal: 
 			env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? options.workspace }),
 			onReport: options.onReport,
 		},
-		context(runSignal),
+		context(runAbortSignal),
 	)
-	await stopLeftoverWork(harness, runSignal)
+	await stopLeftoverWork(harness, runAbortSignal)
 
 	return {
 		async conversation(key, agent, abortSignal) {

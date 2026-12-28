@@ -18,16 +18,16 @@ export interface HeldSandbox {
 export interface SandboxBackend {
 	readonly name: BackendName
 	/** Starts a new sandbox. Every call makes a new one, with a new id. */
-	create(specification: SandboxSpecification, signal: AbortSignal): Promise<Sandbox>
+	create(specification: SandboxSpecification, abortSignal: AbortSignal): Promise<Sandbox>
 	/**
 	 * Starts a paused sandbox again, with the same id. Throws a `BackendMismatchError` when another
 	 * backend made the pause, and refuses a sandbox that is already running here.
 	 */
-	resume(paused: PausedSandbox, signal: AbortSignal): Promise<Sandbox>
+	resume(paused: PausedSandbox, abortSignal: AbortSignal): Promise<Sandbox>
 	/** Every mesh-flow sandbox this backend holds, running or paused, also from earlier processes. */
-	list(signal: AbortSignal): Promise<HeldSandbox[]>
+	list(abortSignal: AbortSignal): Promise<HeldSandbox[]>
 	/** Removes a sandbox by id, running or paused. Removing one that is already gone is fine. */
-	remove(id: string, signal: AbortSignal): Promise<void>
-	/** Destroys every running sandbox and waits for cleanup in flight, as long as `signal` allows. */
-	close(signal: AbortSignal): Promise<void>
+	remove(id: string, abortSignal: AbortSignal): Promise<void>
+	/** Destroys every running sandbox and waits for cleanup in flight, as long as `abortSignal` allows. */
+	close(abortSignal: AbortSignal): Promise<void>
 }
