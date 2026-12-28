@@ -20,6 +20,7 @@ import {
 import { git } from './support/local-remote.mts'
 import { scriptedWriter } from './support/scripted-writer.mts'
 import { runOnGateway } from './support/test-run.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 describe('describe', () => {
 	test('asks the agent about the commits, the diff, the issue, the template and the lint settings', async () => {
@@ -346,7 +347,7 @@ describe('describe', () => {
 		api.hold = (method, requestPath) => {
 			if (method !== 'GET' || !requestPath.endsWith('/pulls')) return undefined
 			resolve(undefined)
-			return new Promise(() => undefined)
+			return neverSettles()
 		}
 
 		// Act
@@ -373,7 +374,7 @@ describe('describe', () => {
 		api.hold = (method, requestPath) => {
 			if (method !== 'GET' || !requestPath.endsWith(`/pulls/${String(firstPullRequest)}`)) return undefined
 			resolve(undefined)
-			return new Promise(() => undefined)
+			return neverSettles()
 		}
 
 		// Act

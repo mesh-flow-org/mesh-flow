@@ -8,11 +8,11 @@ import { Engine } from '../src/engine/engine.mts'
 import { pollScript } from '../src/mailbox/poll-script.mts'
 import { openRunStore, type RunStore } from '../src/runs/run-store.mts'
 import { deferred } from './support/deferred.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { neverSettles, settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal
-const never = () => new Promise<never>(() => undefined)
+const never = () => neverSettles()
 const specification = { image: 'host', cpus: 1, memoryMb: 256 }
 const sandboxId = 'mesh-flow-000000000001'
 const pausesAtOnce: Sandbox['pause'] = () => Promise.resolve({ backend: 'gvisor', id: sandboxId, specification })
@@ -104,13 +104,11 @@ describe('Engine.close', () => {
 		})
 		const { engine, id } = await startRun(backend)
 		await unpacking.promise
-		const started = Date.now()
 
 		// Act
-		await engine.close(shortDeadlines())
+		await settlesWithin(engine.close(shortDeadlines()), promptly)
 
 		// Assert
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
 		expect(engine.get(id)).toMatchObject({ status: 'restartable' })
 		expect(close).toHaveBeenCalledOnce()
 	})
@@ -119,13 +117,11 @@ describe('Engine.close', () => {
 		// Arrange
 		const { backend, close } = stubBackend({ create: never })
 		const { engine, id } = await startRun(backend)
-		const started = Date.now()
 
 		// Act
-		await engine.close(shortDeadlines())
+		await settlesWithin(engine.close(shortDeadlines()), promptly)
 
 		// Assert
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
 		expect(engine.get(id)).toMatchObject({ status: 'restartable' })
 		expect(close).toHaveBeenCalledOnce()
 	})
@@ -153,13 +149,11 @@ describe('Engine.close', () => {
 		await vi.waitFor(() => {
 			expect(engine.get(id).status).toBe('running')
 		})
-		const started = Date.now()
 
 		// Act
-		await engine.close(shortDeadlines())
+		await settlesWithin(engine.close(shortDeadlines()), promptly)
 
 		// Assert
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
 		expect(engine.get(id).status).toBe('restartable')
 		expect(engine.get(id).error).toContain('Pausing on shutdown failed')
 		expect(close).toHaveBeenCalledOnce()

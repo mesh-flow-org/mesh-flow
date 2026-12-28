@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { serveInForeground, type ForegroundEngine } from '../src/cli/serve-in-foreground.mts'
 import type { CloseDeadlines } from '../src/engine/engine.mts'
 import type { ShutdownProcess } from '../src/shutdown/handle-shutdown.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 /** Short deadlines, so a shutdown that waits on them ends within the test's timeout. */
 const shortDeadlines = {
@@ -64,7 +65,7 @@ describe('serveInForeground', () => {
 		const { engine, close } = fakeEngine()
 		await serveInForeground({
 			start: () => Promise.resolve(engine),
-			stopFirst: () => new Promise(() => undefined),
+			stopFirst: () => neverSettles(),
 			log: vi.fn(),
 			process: target,
 			...shortDeadlines,

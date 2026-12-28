@@ -1,9 +1,8 @@
 import { duration } from '@mesh-flow/duration'
 import type { ConnectorSession } from '@mesh-flow/gateway'
-import { describe, expect, test } from 'vitest'
+import { describe, expect } from 'vitest'
 import { connectorSessionsOf, type SessionConnector } from '../src/engine/connector-sessions.mts'
-
-const abortSignal = new AbortController().signal
+import { neverSettles, test } from '@mesh-flow/test-support'
 
 /** A connector that signs in, with `session` to say whether it is signed in. */
 function signingIn(name: string, session?: SessionConnector['session']): SessionConnector {
@@ -17,11 +16,11 @@ function signingIn(name: string, session?: SessionConnector['session']): Session
 
 /** A session check that never answers, whatever its abort signal does. */
 function neverAnswers(): Promise<ConnectorSession> {
-	return new Promise(() => undefined)
+	return neverSettles()
 }
 
 describe('connectorSessionsOf', () => {
-	test('lists each connector with its session, and leaves it out where the connector has none', async () => {
+	test('lists each connector with its session, and leaves it out where the connector has none', async ({ abortSignal }) => {
 		// Arrange
 		const expiresAt = new Date('2026-12-23T18:00:00.000Z')
 		const sessions = connectorSessionsOf([
@@ -43,7 +42,7 @@ describe('connectorSessionsOf', () => {
 		])
 	})
 
-	test("says why a connector couldn't tell, and lists the others", async () => {
+	test("says why a connector couldn't tell, and lists the others", async ({ abortSignal }) => {
 		// Arrange
 		const sessions = connectorSessionsOf(
 			[

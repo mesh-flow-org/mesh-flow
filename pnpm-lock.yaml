@@ -707,6 +707,10 @@ importers:
         version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/test-support:
+    dependencies:
+      '@mesh-flow/duration':
+        specifier: workspace:^
+        version: link:../duration
     devDependencies:
       '@types/node':
         specifier: ^26.6.6

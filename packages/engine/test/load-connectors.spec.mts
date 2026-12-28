@@ -1,11 +1,9 @@
 import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { keyFile, openCredentialStore, signInOf } from '@mesh-flow/gateway'
-import { describe, expect, onTestFinished, test } from 'vitest'
+import { describe, expect, onTestFinished } from 'vitest'
 import { loadConnectors } from '../src/connectors/load-connectors.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
-
-const abortSignal = new AbortController().signal
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
 
 /** A credential store of its own, in a fresh directory. */
 async function credentialStore() {
@@ -64,7 +62,7 @@ describe('loadConnectors', () => {
 		await expect(loaded[0]?.tools[0]?.run({}, context)).resolves.toBe(path.join(directory, 'github'))
 	})
 
-	test("carries a connector's sign-in, which only has the connector's own credentials", async () => {
+	test("carries a connector's sign-in, which only has the connector's own credentials", async ({ abortSignal }) => {
 		// Arrange
 		const withLogin = `export const connector = {
 	name: 'cloud',
@@ -93,7 +91,7 @@ describe('loadConnectors', () => {
 		expect(await credentials.get('cloud/session', abortSignal)).toBe('token')
 	})
 
-	test("carries a connector's registries and settings check", async () => {
+	test("carries a connector's registries and settings check", async ({ abortSignal }) => {
 		// Arrange
 		const withRegistries = `export const connector = {
 	name: 'cloud',
@@ -121,7 +119,7 @@ describe('loadConnectors', () => {
 		expect(missing).toEqual([{ message: 'Set cloud/start-url.', fix: { kind: 'credential', name: 'cloud/start-url' } }])
 	})
 
-	test("lets a connector's settings check read credentials outside its own, such as Atlassian's jira/url", async () => {
+	test("lets a connector's settings check read credentials outside its own, such as Atlassian's jira/url", async ({ abortSignal }) => {
 		// Arrange
 		const readsOtherNames = `export const connector = {
 	name: 'wiki',
@@ -142,7 +140,7 @@ describe('loadConnectors', () => {
 		expect(missing).toEqual([])
 	})
 
-	test("runs a tool once more when its connector's sign-in finished while it ran", async () => {
+	test("runs a tool once more when its connector's sign-in finished while it ran", async ({ abortSignal }) => {
 		// Arrange
 		const signingIn = `let signedIn = false
 let runs = 0
@@ -187,7 +185,7 @@ export const connector = {
 		await expect(fetching).resolves.toBe(2)
 	})
 
-	test("resolves a registry once more when its connector's sign-in finished while it resolved", async () => {
+	test("resolves a registry once more when its connector's sign-in finished while it resolved", async ({ abortSignal }) => {
 		// Arrange
 		const signingIn = `let signedIn = false
 let resolves = 0
@@ -231,7 +229,7 @@ export const connector = {
 		await expect(resolving).resolves.toEqual({ url: 'https://packages.cloud.example/npm/left-pad', headers: {} })
 	})
 
-	test("turns a tool's ask for another connector's sign-in into a plain failure", async () => {
+	test("turns a tool's ask for another connector's sign-in into a plain failure", async ({ abortSignal }) => {
 		// Arrange
 		const foreign = `export const connector = {
 	name: 'tracker',
@@ -255,7 +253,7 @@ export const connector = {
 		expect(signInOf(await searching?.catch((rejected: unknown) => rejected))).toBeUndefined()
 	})
 
-	test("turns a registry's ask for another connector's sign-in into a plain failure", async () => {
+	test("turns a registry's ask for another connector's sign-in into a plain failure", async ({ abortSignal }) => {
 		// Arrange
 		const foreign = `export const connector = {
 	name: 'cloud',
@@ -280,7 +278,9 @@ export const connector = {
 		expect(signInOf(await resolving?.catch((rejected: unknown) => rejected))).toBeUndefined()
 	})
 
-	test('asks the connector for its session with its own credentials, and says when the session may have changed', async () => {
+	test('asks the connector for its session with its own credentials, and says when the session may have changed', async ({
+		abortSignal,
+	}) => {
 		// Arrange
 		const withSession = `export const connector = {
 	name: 'cloud',

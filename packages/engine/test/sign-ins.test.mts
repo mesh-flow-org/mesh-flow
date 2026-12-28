@@ -1,10 +1,9 @@
 import { duration } from '@mesh-flow/duration'
-import { describe, expect, onTestFinished, test, vi } from 'vitest'
+import { describe, expect, onTestFinished, vi } from 'vitest'
 import type { SignInContext } from '../src/connectors/load-connectors.mts'
 import { openSignIns, type SignIns, type SignInsOptions } from '../src/engine/sign-ins.mts'
 import { approvableSignIn, prompt } from './support/approvable-sign-in.mts'
-
-const abortSignal = new AbortController().signal
+import { test } from '@mesh-flow/test-support'
 
 /** How long a sign-in nobody waits for goes on in these tests. */
 const shortIdle = duration.of('50ms')
@@ -19,7 +18,7 @@ function testSignIns(options: SignInsOptions): SignIns {
 }
 
 describe('sign-ins', () => {
-	test('shares one sign-in between everyone who waits for it, and shows where to sign in', async () => {
+	test('shares one sign-in between everyone who waits for it, and shows where to sign in', async ({ abortSignal }) => {
 		// Arrange
 		const { signIn, approve } = approvableSignIn()
 		const signIns = testSignIns({ connectors: [{ name: 'cloud', signIn }] })
@@ -38,7 +37,7 @@ describe('sign-ins', () => {
 		expect(signIns.list()).toEqual([])
 	})
 
-	test('says when a sign-in starts, shows its code and ends, until the listener stops', async () => {
+	test('says when a sign-in starts, shows its code and ends, until the listener stops', async ({ abortSignal }) => {
 		// Arrange
 		const { signIn, approve } = approvableSignIn()
 		const signIns = testSignIns({ connectors: [{ name: 'cloud', signIn }] })
@@ -71,7 +70,7 @@ describe('sign-ins', () => {
 		expect(heard).toHaveLength(heardWhileListening)
 	})
 
-	test('tries again after a failed try, and says why it failed meanwhile', async () => {
+	test('tries again after a failed try, and says why it failed meanwhile', async ({ abortSignal }) => {
 		// Arrange
 		const { signIn: approvable, approve } = approvableSignIn()
 		const signIn = vi
@@ -97,7 +96,7 @@ describe('sign-ins', () => {
 		expect(failed).toEqual([{ connector: 'cloud', error: 'The code ran out.' }])
 	})
 
-	test('waits longer after each try that fails before a code, and starts over once a try got one', async () => {
+	test('waits longer after each try that fails before a code, and starts over once a try got one', async ({ abortSignal }) => {
 		// Arrange
 		const retryWaits = [duration.of('50ms'), duration.of('100ms'), duration.of('200ms')] as const
 		/** Timers may fire up to a millisecond early. */
@@ -146,7 +145,7 @@ describe('sign-ins', () => {
 		expect(signIns.list()).toEqual([])
 	})
 
-	test('keeps the code of a sign-in nobody waited for a moment, for a package manager that tries again', async () => {
+	test('keeps the code of a sign-in nobody waited for a moment, for a package manager that tries again', async ({ abortSignal }) => {
 		// Arrange
 		const { signIn, approve } = approvableSignIn()
 		const signIns = testSignIns({ connectors: [{ name: 'cloud', signIn }] })
@@ -181,7 +180,7 @@ describe('sign-ins', () => {
 		expect(signIns.list()).toEqual([])
 	})
 
-	test('refuses a connector that does not sign in', async () => {
+	test('refuses a connector that does not sign in', async ({ abortSignal }) => {
 		// Arrange
 		const signIns = testSignIns({ connectors: [{ name: 'tracker' }] })
 

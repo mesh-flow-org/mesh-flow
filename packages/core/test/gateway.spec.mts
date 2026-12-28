@@ -21,7 +21,7 @@ import { gatewayChannel } from './support/gateway-channel.mts'
 import { npmRegistry } from './support/registries.mts'
 import { runBody } from './support/run-body.mts'
 import { callsTool, says, scriptedModel } from './support/scripted-model.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { neverSettles, settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 const runId = 'run-1'
@@ -59,7 +59,7 @@ const hostTools: readonly HostTool[] = [
 	}),
 	hostTool(neverDefinition, (_input, context) => {
 		neverStarted(context.abortSignal)
-		return new Promise<never>(() => undefined)
+		return neverSettles()
 	}),
 ]
 
@@ -259,7 +259,7 @@ describe('gateway', () => {
 
 	test('cancels the sign-in once no call waits for it any more', async () => {
 		// Arrange
-		const signIn = vi.fn((_connector: string) => new Promise<void>(() => undefined))
+		const signIn = vi.fn((_connector: string) => neverSettles())
 		const signInCancelled = vi.fn<(connector: string) => void>()
 		const { client } = await withGateway({ signIn, signInCancelled })
 		const gateway = client(abortSignal)
@@ -280,20 +280,19 @@ describe('gateway', () => {
 
 	test('settles promptly when the run stops while it waits for a sign-in', async () => {
 		// Arrange
-		const signIn = vi.fn((_connector: string) => new Promise<void>(() => undefined))
+		const signIn = vi.fn((_connector: string) => neverSettles())
 		const { client } = await withGateway({ signIn })
 		const run = await runBody(() => cloudSession({}), { gateway: client })
 		await vi.waitFor(() => {
 			expect(signIn).toHaveBeenCalled()
 		})
-		const started = Date.now()
 
 		// Act
 		run.controller.abort(new Error('stop'))
+		const outcome = await settlesWithin(run.outcome, promptly)
 
 		// Assert
-		expect(await run.outcome).toMatchObject({ status: 'failed' })
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
+		expect(outcome).toMatchObject({ status: 'failed' })
 	})
 
 	test("runs an agent's host tool on the loop's own endpoint, and closes it after the loop", async () => {
@@ -411,14 +410,13 @@ describe('gateway', () => {
 		await vi.waitFor(() => {
 			expect(neverStarted).toHaveBeenCalled()
 		})
-		const started = Date.now()
 
 		// Act
 		run.controller.abort(new Error('stop'))
+		const outcome = await settlesWithin(run.outcome, promptly)
 
 		// Assert
-		expect(await run.outcome).toMatchObject({ status: 'failed' })
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
+		expect(outcome).toMatchObject({ status: 'failed' })
 		expect(neverStarted.mock.calls[0]?.[0].aborted).toBe(true)
 	})
 
@@ -430,13 +428,12 @@ describe('gateway', () => {
 		await vi.waitFor(() => {
 			expect(neverStarted).toHaveBeenCalledTimes(tokensPerEndpoint)
 		})
-		const started = Date.now()
 
 		// Act
 		run.controller.abort(new Error('stop'))
+		const outcome = await settlesWithin(run.outcome, promptly)
 
 		// Assert
-		expect(await run.outcome).toMatchObject({ status: 'failed' })
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
+		expect(outcome).toMatchObject({ status: 'failed' })
 	})
 })

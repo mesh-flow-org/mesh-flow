@@ -2,20 +2,18 @@ import { constants } from 'node:fs'
 import { chmod, mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { appMountsFolder } from '@mesh-flow/protocol'
-import { describe, expect, onTestFinished, test } from 'vitest'
+import { describe, expect, onTestFinished } from 'vitest'
 import { uploadApp } from '../src/app/upload-app.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { hostBackend } from './support/host-backend.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
 import { builtApp, runtimeScript } from './support/test-app.mts'
-
-const abortSignal = new AbortController().signal
 
 /** Read, write and enter for the owner, read and enter for the rest. */
 const ownerAll = 0o755
 
 describe.skipIf(process.platform !== 'linux')('uploadApp', () => {
-	test('unpacks into a folder whose parent the image does not have, like /mesh-flow/app', async () => {
+	test('unpacks into a folder whose parent the image does not have, like /mesh-flow/app', async ({ abortSignal }) => {
 		// Arrange
 		const root = await temporaryDirectory()
 		const sandbox = await hostBackend(root).create({ image: 'host', cpus: 1, memoryMb: 256 }, abortSignal)
@@ -31,7 +29,7 @@ describe.skipIf(process.platform !== 'linux')('uploadApp', () => {
 		expect(unpacked).toContain('mesh-flow.json')
 		expect(unpacked).not.toContain('.app.tgz.b64')
 	})
-	test('makes what the app mounts read only', async () => {
+	test('makes what the app mounts read only', async ({ abortSignal }) => {
 		// Arrange
 		const root = await temporaryDirectory()
 		const sandbox = await hostBackend(root).create({ image: 'host', cpus: 1, memoryMb: 256 }, abortSignal)

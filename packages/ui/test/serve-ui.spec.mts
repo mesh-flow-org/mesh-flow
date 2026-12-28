@@ -5,6 +5,7 @@ import { controlSocketPath, openEngineGatewayHome } from '@mesh-flow/engine'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { send, servedUi, testPage } from './support/served-ui.mts'
 import { standInEngine } from './support/stand-in-engine.mts'
+import { settlesWithin } from '@mesh-flow/test-support'
 
 const abortSignal = duration.of('20s').toAbortSignal()
 
@@ -380,12 +381,10 @@ describe.skipIf(process.platform === 'win32')('closing', () => {
 		await expect.poll(() => engine.sockets.length).toBe(1)
 
 		// Act
-		const started = Date.now()
 		stopping.abort()
-		await served.closed
+		await settlesWithin(served.closed, duration.of('2s'))
 
 		// Assert
-		expect(Date.now() - started).toBeLessThan(duration.of('2s').to('ms'))
 		expect(await open).toBeInstanceOf(Error)
 		await expect.poll(() => engine.closedSockets.length).toBe(1)
 	})
@@ -435,12 +434,10 @@ describe.skipIf(process.platform === 'win32')("the engine's change stream", () =
 		const { text } = await stream
 
 		// Act
-		const started = Date.now()
 		stopping.abort()
-		await served.closed
+		await settlesWithin(served.closed, duration.of('2s'))
 
 		// Assert
 		expect(text()).toContain('event: ready')
-		expect(Date.now() - started).toBeLessThan(duration.of('2s').to('ms'))
 	})
 })

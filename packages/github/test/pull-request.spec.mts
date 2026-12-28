@@ -14,6 +14,7 @@ import {
 	sameSite,
 } from './support/connected-github.mts'
 import { askedForInput, runOnGateway } from './support/test-run.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 /** What a person wrote over the description while a new one was written. */
 const personsEdit = { title: 'Keep the session', description: 'Do not merge before Friday.' }
@@ -142,7 +143,7 @@ describe('openPullRequest', () => {
 		api.hold = (method, requestPath) => {
 			if (method !== 'PATCH' || !requestPath.endsWith(`/pulls/${String(firstPullRequest)}`)) return undefined
 			resolve(undefined)
-			return new Promise(() => undefined)
+			return neverSettles()
 		}
 
 		// Act
@@ -293,7 +294,7 @@ describe('updatePullRequest', () => {
 		api.hold = (method, requestPath) => {
 			if (method !== 'PATCH' || !requestPath.endsWith(`/pulls/${String(firstPullRequest)}`)) return undefined
 			resolve(undefined)
-			return new Promise(() => undefined)
+			return neverSettles()
 		}
 
 		// Act

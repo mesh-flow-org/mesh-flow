@@ -19,7 +19,7 @@ import { stubs } from '../src/stubs.mts'
 import { fakeGithub, reactionsOf, shaOf, type FakeCheckRun, type FakeComment } from './support/fake-github.mts'
 import { git, localRemote } from './support/local-remote.mts'
 import { beingRead, replyingTo } from './support/review-items.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { neverSettles, temporaryDirectory } from '@mesh-flow/test-support'
 import { runOnGateway, testGateway, testToken } from './support/test-run.mts'
 
 const repositoryName = 'team/app'
@@ -596,7 +596,7 @@ describe('github', () => {
 		api.hold = (method, requestPath) => {
 			if (method !== 'GET' || !requestPath.includes('/issues/comments/')) return undefined
 			resolve(undefined)
-			return new Promise(() => undefined)
+			return neverSettles()
 		}
 
 		// Act
@@ -777,7 +777,7 @@ describe('github', () => {
 		api.hold = (_method, requestPath) => {
 			if (!requestPath.endsWith('/reactions')) return undefined
 			resolve(undefined)
-			return new Promise(() => undefined)
+			return neverSettles()
 		}
 		const comments = vi.fn(async () => undefined)
 

@@ -6,7 +6,7 @@ import type { HostToolContext } from '@mesh-flow/gateway'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { gitRemote } from '../src/host/git-remote.mts'
 import { git, localRemote } from './support/local-remote.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { testToken } from './support/test-run.mts'
 
 /** A host tool context whose credential store has the token. */
@@ -123,7 +123,6 @@ describe('gitRemote', () => {
 		const hanging = await hangingServer()
 		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${hanging}/team/app.git` })
 		const stop = new AbortController()
-		const started = Date.now()
 
 		// Act
 		const fetching = host.fetchBundle('team/app', 'fix/1', context(stop.signal))
@@ -132,8 +131,7 @@ describe('gitRemote', () => {
 		}, duration.of('200ms').to('ms'))
 
 		// Assert
-		await expect(fetching).rejects.toThrow('The run was stopped.')
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
+		await expect(settlesWithin(fetching, promptly)).rejects.toThrow('The run was stopped.')
 	})
 
 	test('keeps the token out of the arguments and sends it as a header', async () => {

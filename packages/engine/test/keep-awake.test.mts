@@ -2,6 +2,7 @@ import { duration } from '@mesh-flow/duration'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { keepAwake, powerRequestReason } from '../src/serve/keep-awake.mts'
 import type { PowerApi } from '../src/serve/windows-power.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 /** A stand-in for kernel32 that records what it was asked. */
 function fakePowerApi(overrides: Partial<PowerApi> = {}) {
@@ -49,7 +50,7 @@ describe('keepAwake', () => {
 			abortSignal: lifetime.signal,
 			log: vi.fn(),
 			platform: 'win32',
-			loadPowerApi: () => new Promise(() => undefined),
+			loadPowerApi: () => neverSettles(),
 		})
 		setTimeout(() => {
 			lifetime.abort(new Error('The engine is shutting down.'))

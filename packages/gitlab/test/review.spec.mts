@@ -10,6 +10,7 @@ import { branch, connectedGitlab, projectPath, promptly } from './support/connec
 import type { FakeNote } from './support/fake-gitlab.mts'
 import { scriptedWriter } from './support/scripted-writer.mts'
 import { runOnGateway } from './support/test-run.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 const where = { repository: projectPath, number: 3 }
 
@@ -126,7 +127,7 @@ describe('review', () => {
 		api.hold = (_method, requestPath) => {
 			if (!requestPath.endsWith('/discussions')) return undefined
 			resolve(undefined)
-			return new Promise(() => undefined)
+			return neverSettles()
 		}
 
 		// Act

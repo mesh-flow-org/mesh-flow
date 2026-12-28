@@ -1,11 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { describe, expect, test } from 'vitest'
+import { describe, expect } from 'vitest'
 import { answerFile, mailboxLayout, stagedFile } from '../src/mailbox-layout.mts'
 import { RuntimeMailbox } from '../src/runtime-mailbox.mts'
 import { RuntimeMessage } from '../src/runtime-message.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
 
 /**
  * Answers a request as the engine does: written whole beside the answer file, then moved onto it,
@@ -16,8 +16,6 @@ async function writeAnswer(file: string, answer: unknown): Promise<void> {
 	await writeFile(partial, JSON.stringify(answer))
 	await rename(partial, file)
 }
-
-const abortSignal = new AbortController().signal
 /** Past the mailbox's first look for an answer and well before its next one (it looks every 250 ms). */
 const pastFirstLook = duration.of('50ms')
 
@@ -67,7 +65,7 @@ describe('RuntimeMailbox', () => {
 		expect(lines.slice(0, 2).map((line) => RuntimeMessage.parse(JSON.parse(line)).type)).toEqual(['event', 'succeeded'])
 	})
 
-	test('reads what the engine started it to do', async () => {
+	test('reads what the engine started it to do', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		await writeFile(mailboxLayout(directory).startFile, JSON.stringify({ mode: 'describe' }))
@@ -114,7 +112,7 @@ describe('RuntimeMailbox', () => {
 		expect(lines).toEqual([JSON.stringify(request)])
 	})
 
-	test('picks up an answer once the engine has written it', async () => {
+	test('picks up an answer once the engine has written it', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		await mkdir(mailboxLayout(directory).inbox)
@@ -156,7 +154,7 @@ describe('RuntimeMailbox', () => {
 		await expect(waiting).rejects.toThrow('The run was stopped (SIGTERM).')
 	})
 
-	test('takes the gateway grant once, and removes the file', async () => {
+	test('takes the gateway grant once, and removes the file', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const grant = { endpoint: 'run', tokens: ['a'.repeat(32)] }
@@ -171,7 +169,7 @@ describe('RuntimeMailbox', () => {
 		expect(await mailbox.takeGrant(abortSignal)).toBeUndefined()
 	})
 
-	test("takes a call's answer and removes it from the inbox", async () => {
+	test("takes a call's answer and removes it from the inbox", async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const layout = mailboxLayout(directory)

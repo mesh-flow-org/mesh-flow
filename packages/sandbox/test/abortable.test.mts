@@ -1,8 +1,9 @@
 import { describe, expect, test, vi } from 'vitest'
 import { abortable } from '../src/abortable.mts'
+import { neverSettles } from '@mesh-flow/test-support'
 
 function never<Value>(): Promise<Value> {
-	return new Promise<Value>(() => undefined)
+	return neverSettles<Value>()
 }
 
 function deferred<Value>(): { promise: Promise<Value>; resolve: (value: Value) => void } {

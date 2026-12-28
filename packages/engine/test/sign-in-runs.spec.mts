@@ -9,7 +9,7 @@ import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore } from '../src/runs/run-store.mts'
 import { approvableSignIn, prompt } from './support/approvable-sign-in.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal
@@ -150,11 +150,9 @@ describe.skipIf(process.platform !== 'linux')('runs that wait for a sign-in', ()
 		await untilCalled(signIn)
 
 		// Act
-		const startedAt = Date.now()
-		await engine.close(deadlines())
+		await settlesWithin(engine.close(deadlines()), promptly)
 
 		// Assert
-		expect(Date.now() - startedAt).toBeLessThan(promptly.to('ms'))
 		expect(contexts[0]?.abortSignal.aborted).toBe(true)
 		expect(engine.get(id).status).toBe('paused')
 	})

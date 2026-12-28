@@ -19,6 +19,7 @@ import { tool } from '../src/tool/tool.mts'
 import { workspace } from '../src/workspace/workspace.mts'
 import { runBody } from './support/run-body.mts'
 import { asInRequest, callsTool, neverAnswers, says, scriptedModel, textOf } from './support/scripted-model.mts'
+import { neverSettles, settlesWithin } from '@mesh-flow/test-support'
 
 /** For waits in tests that nothing stops. */
 const neverAborted = new AbortController().signal
@@ -522,29 +523,27 @@ describe('stopping a run', () => {
 		await expect.poll(() => model.calls()).toBe(1)
 
 		// Act
-		const started = Date.now()
 		run.controller.abort(new Error('stop'))
+		const outcome = await settlesWithin(run.outcome, promptly)
 
 		// Assert
-		expect((await run.outcome).status).toBe('failed')
-		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
+		expect(outcome.status).toBe('failed')
 	})
 
 	test('settles promptly while a tool never settles and ignores its abort signal', async () => {
 		// Arrange
-		const stuck = tool('stuck', { input: z.object({}), action: () => new Promise<never>(() => {}) })
+		const stuck = tool('stuck', { input: z.object({}), action: () => neverSettles() })
 		const model = scriptedModel([callsTool('stuck')])
 		const helper = agent({ model: model.id })
 		const run = await runBody(() => helper.loop`Use ${stuck}.`, model)
 		await expect.poll(() => run.channel.events.some((event) => event.type === 'tool-call')).toBe(true)
 
 		// Act
-		const started = Date.now()
 		run.controller.abort(new Error('stop'))
+		const outcome = await settlesWithin(run.outcome, promptlyWithStuckTool)
 
 		// Assert
-		expect((await run.outcome).status).toBe('failed')
-		expect(Date.now() - started).toBeLessThan(promptlyWithStuckTool.to('ms'))
+		expect(outcome.status).toBe('failed')
 	})
 
 	test('settles promptly while waiting on a human', async () => {
