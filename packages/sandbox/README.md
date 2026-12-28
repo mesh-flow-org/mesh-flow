@@ -99,7 +99,7 @@ await backend.buildImage({
 const image = builtImageReference(randomBytes(tagBytes).toString('hex'))
 await backend.importImage(archive, image, abortSignal)
 
-const built = await backend.create(
+const sandbox = await backend.create(
 	{
 		image,
 		cpus: 2,
@@ -121,7 +121,7 @@ What such a build needs and does differently from a Docker build:
 - A `RUN` reaches the network directly, without the host's proxy settings, so on a host that only reaches the internet through a proxy, a step that downloads something fails.
 - A step's output is logged once the step is done, not as it goes.
 - gVisor starts a sandbox as root whatever the image's `USER` says; the user only applies to the build's own `RUN` steps there.
-- The base image is pulled pinned to the digest the engine looked up, when it could, and that pull is removed once the build is done.
+- The base image is pulled pinned to the digest the engine looked up, when it could. That pull is removed once the build is done, unless the image was there before, as when an app names that very reference.
 - Closing the backend stops a build and removes its sandbox, and the next build removes one that a crash left.
 
 ### Pause and resume

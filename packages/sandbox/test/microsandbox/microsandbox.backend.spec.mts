@@ -147,6 +147,19 @@ describe('microsandbox backend, on a fake SDK', () => {
 		expect(sdk.Image.remove).toHaveBeenCalledOnce()
 	})
 
+	test('stops waiting for an image removal the SDK never finishes, once its signal aborts', async () => {
+		// Arrange
+		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
+		sdk.Image.remove.mockImplementationOnce(() => neverSettles())
+
+		// Act
+		const removing = backend.removeImage(builtImageReference('d'.repeat(64)), duration.of('100ms').toAbortSignal())
+
+		// Assert
+		await expect(settlesWithin(removing, promptly)).rejects.toThrow()
+	})
+
 	test('loads an image once when several callers import it at the same time', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()

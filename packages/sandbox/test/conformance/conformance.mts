@@ -392,6 +392,43 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 		)
 
 		test.skipIf(!buildsImagesItself)(
+			'keeps a pinned base image that was there before the build, for the sandboxes on it',
+			async () => {
+				// Arrange
+				const scratch = await temporaryDirectory()
+				const dockerfile = path.join(scratch, 'Dockerfile')
+				await writeFile(dockerfile, `FROM ${image}\nRUN true\n`)
+				const lookedUp = await baseImageDigest(image, timeout())
+				if (!lookedUp.success) throw new Error(lookedUp.problem)
+				const pinned = pinnedImage(image, lookedUp.digest)
+				const sandbox = await step('create a sandbox on the pinned image', () =>
+					backend.create({ ...specification, image: pinned }, timeout(imageStep)),
+				)
+				cleanUp(sandbox.id)
+				const paused = await sandbox.pause(timeout())
+
+				// Act
+				await backend.buildImage({
+					dockerfile,
+					context: scratch,
+					archive: path.join(scratch, 'image.tar'),
+					baseDigest: lookedUp.digest,
+					cpus: 1,
+					memoryMb: 1024,
+					log: () => undefined,
+					abortSignal: timeout(duration.of('8m')),
+				})
+
+				// Assert
+				const resumed = await backend.resume(paused, timeout())
+				const answer = await resumed.exec(['echo', 'still here'], { abortSignal: timeout() })
+				expect(answer.stdout).toBe('still here\n')
+				expect(await backend.hasImage(pinned, timeout())).toBe(true)
+			},
+			duration.of('10m').to('ms'),
+		)
+
+		test.skipIf(!buildsImagesItself)(
 			'stops building an image promptly when the build is aborted halfway',
 			async () => {
 				// Arrange

@@ -55,8 +55,11 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 	const directory = path.join(layout.builds, id)
 	const outputFolder = path.join(directory, 'output')
 	const { image: base, pinnedByBuild } = buildBase(dockerfile.base, build.baseDigest)
+	let pulledByBuild = false
 	try {
 		await removeLeftOverBuilds(config, layout, abortSignal)
+		// One that's there already may be another's, such as an app that names this very image.
+		pulledByBuild = pinnedByBuild && !(await images.has(base, abortSignal))
 		build.log(`Pulling ${base}.`)
 		const rootfs = await images.get(base, abortSignal)
 		await mkdir(outputFolder, { recursive: true })
@@ -118,7 +121,7 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 		await lifetime.keep(removeBuild(config, id, directory, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
 			build.log(`Removing the build ${id} failed: ${messageOf(error)}`)
 		})
-		if (pinnedByBuild) {
+		if (pulledByBuild) {
 			await lifetime.keep(images.remove(base, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
 				build.log(`Removing the base image ${base} failed: ${messageOf(error)}`)
 			})

@@ -122,7 +122,7 @@ export function microsandboxBackend(): SandboxBackend {
 		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
 			await abortable(
-				queue(reference, bound, () => removeImageIfThere(reference)),
+				queue(reference, bound, () => removeImageIfThere(reference, bound)),
 				bound,
 			)
 		},

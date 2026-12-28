@@ -2,24 +2,32 @@ import { test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { buildBase } from '../../src/image-build/build-base.mts'
 
+const base = 'node:26-slim'
 const digest = `sha256:${'a'.repeat(64)}`
+const otherDigest = `sha256:${'b'.repeat(64)}`
 
 describe('buildBase', () => {
 	test('pins a tag to the digest it is given, as a pull of its own', () => {
 		// Act
-		const base = buildBase('node:26-slim', digest)
+		const built = buildBase(base, digest)
 
 		// Assert
-		expect(base).toEqual({ image: `node:26-slim@${digest}`, pinnedByBuild: true })
+		expect(built).toEqual({ image: `${base}@${digest}`, pinnedByBuild: true })
 	})
 
-	test('keeps a tag as it is without a digest, and a pinned image as the Dockerfile pins it', () => {
+	test('keeps a tag as it is without a digest', () => {
 		// Act
-		const unpinned = buildBase('node:26-slim', undefined)
-		const pinnedInDockerfile = buildBase(`node:26-slim@${digest}`, `sha256:${'b'.repeat(64)}`)
+		const built = buildBase(base, undefined)
 
 		// Assert
-		expect(unpinned).toEqual({ image: 'node:26-slim', pinnedByBuild: false })
-		expect(pinnedInDockerfile).toEqual({ image: `node:26-slim@${digest}`, pinnedByBuild: false })
+		expect(built).toEqual({ image: base, pinnedByBuild: false })
+	})
+
+	test('keeps an image as the Dockerfile pins it', () => {
+		// Act
+		const built = buildBase(`${base}@${digest}`, otherDigest)
+
+		// Assert
+		expect(built).toEqual({ image: `${base}@${digest}`, pinnedByBuild: false })
 	})
 })
