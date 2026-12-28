@@ -105,11 +105,11 @@ export const ui = {
 const eventAt = '2026-11-23T08:00:00.000Z'
 
 /** The events of a call from code of `tool`, which gave `display`. */
-function callEvents(position: number, tool: string, display: unknown) {
+function callEvents(position: number, tool: string, display: unknown, title = `Called ${tool}`) {
 	const id = `1-${String(position)}`
 	return [
 		{ id, type: 'tool-call', at: eventAt, tool, from: 'code', input: { tool } },
-		{ id: `${id}0`, type: 'tool-call-succeeded', at: eventAt, parentId: id, title: `Called ${tool}`, result: `result of ${tool}`, display },
+		{ id: `${id}0`, type: 'tool-call-succeeded', at: eventAt, parentId: id, title, result: `result of ${tool}`, display },
 	]
 }
 
@@ -345,6 +345,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 
 	test('shows a Jira issue as a card that opens it in a new tab', async ({ browser }) => {
 		// Arrange
+		const title = 'Read PROJ-123 from Jira'
 		const issue = {
 			key: 'PROJ-123',
 			url: 'https://example.atlassian.net/browse/PROJ-123',
@@ -362,7 +363,10 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 				{
 					status: 'succeeded',
 					// The address is written in the sandbox, so it can be anything.
-					events: [...callEvents(1, 'jiraIssue', issue), ...callEvents(2, 'jiraIssue', { ...issue, url: 'javascript:alert(1)' })],
+					events: [
+						...callEvents(1, 'jiraIssue', issue, title),
+						...callEvents(2, 'jiraIssue', { ...issue, url: 'javascript:alert(1)' }, title),
+					],
 				},
 			],
 		})
@@ -376,6 +380,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const text = await card.textContent()
 		const [href, target, relationship] = await Promise.all(['href', 'target', 'rel'].map((name) => card.getAttribute(name)))
 		const cards = await page.locator('.atlassian-issue-card').count()
+		const titles = await page.getByText(title).count()
 		const links = await page.locator('a.atlassian-issue-card').count()
 
 		// Assert
@@ -383,6 +388,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 			expect(text).toContain(shown)
 		expect([href, target, relationship]).toEqual([issue.url, '_blank', 'noopener noreferrer'])
 		expect(cards).toBe(2)
+		expect(titles).toBe(2)
 		expect(links).toBe(1)
 	})
 

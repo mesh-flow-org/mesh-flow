@@ -117,7 +117,7 @@ On Data Center, a webhook has a secret, and so a signature, only on recent versi
 
 ## In the run view
 
-`mesh-flow ui` shows each issue that `jira.collect` read as a card: its key, type, status, summary, priority, assignee and labels, in the look of Jira's own cards. The card opens the issue in Jira, in a new tab. The UI loads it from the package's `./ui` entry point, so there's nothing to set up. When the UI has another version of rooted than this package was built for, the call shows as a plain bar, so update the two together.
+`mesh-flow ui` shows each issue that `jira.collect` read as a card: its key, type, status, summary, priority, assignee and labels, in the look of Jira's own cards, under a line such as "Read PROJ-123 from Jira". The card opens the issue in Jira, in a new tab. The UI loads it from the package's `./ui` entry point, so there's nothing to set up. When the UI has another version of rooted than this package was built for, the call shows as a plain bar, so update the two together.
 
 ## The host half
 

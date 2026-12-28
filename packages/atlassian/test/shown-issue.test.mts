@@ -26,6 +26,14 @@ const issue: IssueData = {
 }
 
 describe('what the run view shows of an issue', () => {
+	test('is titled by what was read', () => {
+		// Act
+		const title = getIssue.describe({ key: issue.key })
+
+		// Assert
+		expect(title).toBe('Read PROJ-123 from Jira')
+	})
+
 	test("is the card's fields, without the story, as the card takes them", () => {
 		// Act
 		const shown = getIssue.display({ key: issue.key }, issue)

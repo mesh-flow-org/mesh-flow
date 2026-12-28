@@ -69,6 +69,7 @@ export const getIssue = {
 	description: 'Reads a Jira issue with its comments, links and subtasks',
 	input: z.object({ key: IssueKey }),
 	output: IssueData,
+	describe: ({ key }: { readonly key: string }) => `Read ${key} from Jira`,
 	display: (_input: unknown, { key, url, type, status, statusCategory, priority, summary, assignee, labels }: IssueData): ShownIssue => ({
 		key,
 		url,
