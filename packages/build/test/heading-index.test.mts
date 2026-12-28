@@ -31,7 +31,7 @@ describe('mountHeadingIndex', () => {
 			'docs/nested.md': '>'.repeat(100),
 			'docs/large.md': '',
 		})
-		await truncate(source.files.at(-1)?.absolute ?? '', maxMarkdownBytes + 1)
+		await truncate(absoluteOf(source, 'docs/large.md'), maxMarkdownBytes + 1)
 
 		// Act
 		const { index, unread } = await mountHeadingIndex(source, abortSignal)
@@ -42,6 +42,12 @@ describe('mountHeadingIndex', () => {
 		expect(unreadHeadingsWarnings('docs', unread)[0]).toMatch(/^docs\/table\.md is searched without its headings/u)
 	})
 })
+
+function absoluteOf(source: MountSource, name: string): string {
+	const file = source.files.find(({ relative }) => relative === name)
+	if (file === undefined) throw new Error(`${name} isn't in the mount.`)
+	return file.absolute
+}
 
 /** A mounted folder of a repository that holds `files`, by their path in the repository. */
 async function sourceOf(relative: string, files: Record<string, string>): Promise<MountSource> {

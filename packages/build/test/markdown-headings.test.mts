@@ -1,7 +1,7 @@
 import { duration } from '@mesh-flow/duration'
 import { settlesWithin, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
-import { headingsOf } from '../src/mounts/markdown-headings.mts'
+import { headingsOf, maxSectionLines } from '../src/mounts/markdown-headings.mts'
 import { maxHeadingLength } from '../src/mounts/markdown-section.mts'
 
 /** How long a stopped build may take to settle. */
@@ -67,9 +67,10 @@ describe('headingsOf', () => {
 	})
 
 	test.for([
+		// White space in a heading becomes one space, the no-break one too.
 		['a line that only looks blank', `# Guide\n\n${'A line.\n'.repeat(200)}\nTitle\n\u00A0\n---\n`, 'Title '],
 		['a very long line', `# Guide\n\n![image](data:image/png;base64,${'a'.repeat(1_000_000)})\n\n## Title\n`, 'Title'],
-		['old Mac line breaks', `# Guide\r\r${'A line.\r'.repeat(200)}\`\`\`\r# code\r\`\`\`\r## Title\r`, 'Title'],
+		['old Mac line breaks', `---\rname: guide\r---\r# Guide\r\r${'A line.\r'.repeat(200)}\`\`\`\r# code\r\`\`\`\r## Title\r`, 'Title'],
 		['no blank lines', `# Guide\n${'- item\n'.repeat(400)}## Title\n`, 'Title'],
 	] as const)('finds the heading after a long text with %s', async ([, markdown, title], { abortSignal }) => {
 		// Act
@@ -129,6 +130,18 @@ describe('headingsOf', () => {
 
 		// Assert
 		expect(performance.now() - start).toBeLessThan(promptly.to('ms'))
+	})
+
+	test('gets through a very long table full of links promptly', async ({ abortSignal }) => {
+		// Arrange
+		const rows = '| [name](https://example.com/page) | text `code` |\n'.repeat(maxSectionLines - 1)
+		const start = performance.now()
+
+		// Act
+		await headingsOf(rows, abortSignal)
+
+		// Assert
+		expect(performance.now() - start).toBeLessThan(promptly.to('ms') * 2)
 	})
 
 	test('stops once aborted', async () => {

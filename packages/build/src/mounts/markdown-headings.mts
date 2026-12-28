@@ -36,7 +36,7 @@ const blank = /^[ \t]*[\r\n]*$/u
 const minSectionLength = 1000
 
 /** The most lines of a section, which only gets this long when a single block does, such as a table or fenced code. */
-export const maxSectionLines = 100_000
+export const maxSectionLines = 20_000
 
 /**
  * The headings of a Markdown text, each with the ones it falls under. Nothing when the text can't be
@@ -56,10 +56,10 @@ export async function headingsOf(markdown: string, abortSignal: AbortSignal): Pr
 
 async function headingsIn(markdown: string, abortSignal: AbortSignal): Promise<readonly Heading[] | undefined> {
 	const body = markdown
-		// Blanked, not cut, so the lines keep their numbers.
-		.replace(frontMatter, (matter) => matter.replaceAll(/[^\r\n]/gu, ' '))
 		// The parser holds a line back when it ends in one, as a newline may follow.
 		.replaceAll(loneCarriageReturn, '\n')
+		// Blanked, not cut, so the lines keep their numbers.
+		.replace(frontMatter, (matter) => matter.replaceAll(/[^\r\n]/gu, ' '))
 	const headings: Heading[] = []
 	let section = startSection(1)
 	let afterBlank = false

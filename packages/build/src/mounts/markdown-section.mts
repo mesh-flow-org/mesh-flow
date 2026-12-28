@@ -12,26 +12,8 @@ export interface Heading {
 /** The most characters of a heading that are kept: a search gives an agent all of them with each hit. */
 export const maxHeadingLength = 300
 
-/**
- * Leaves what's inside a paragraph unread, such as links and emphasis: headings don't need it, and it
- * takes quadratic time in one step that can't be interrupted.
- */
-const blocksOnly = {
-	disable: {
-		null: [
-			'attention',
-			'autolink',
-			'characterEscape',
-			'characterReference',
-			'codeText',
-			'hardBreakEscape',
-			'htmlText',
-			'labelEnd',
-			'labelStartImage',
-			'labelStartLink',
-		],
-	},
-}
+/** How micromark writes line breaks, in what it looks constructs up by. */
+const codes = { carriageReturn: -5, lineFeed: -4, carriageReturnLineFeed: -3 } as const
 
 /** What holds text of its own: a heading in a quote or a list says nothing about the text after it. */
 const containers = new Set(['blockQuote', 'listOrdered', 'listUnordered'])
@@ -50,9 +32,29 @@ export interface Section {
 	readonly end: () => readonly Heading[]
 }
 
+/**
+ * A parser that leaves what's inside a paragraph unread, such as links and emphasis, except for its
+ * line breaks: headings don't need it, and it takes quadratic time in one step that can't be
+ * interrupted. Taken out here, because a construct that's only disabled still costs that time.
+ */
+function blockParser(): ReturnType<typeof parse> {
+	const parser = parse()
+	const {
+		[codes.carriageReturn]: carriageReturn,
+		[codes.lineFeed]: lineFeed,
+		[codes.carriageReturnLineFeed]: both,
+	} = parser.constructs.text
+	parser.constructs.text = {
+		[codes.carriageReturn]: carriageReturn,
+		[codes.lineFeed]: lineFeed,
+		[codes.carriageReturnLineFeed]: both,
+	}
+	return parser
+}
+
 /** Starts a section at this line of the text, from 1: its headings say which line of the text they're on. */
 export function startSection(firstLine: number): Section {
-	const document = parse({ extensions: [blocksOnly] }).document()
+	const document = blockParser().document()
 	const chunksOf = preprocess()
 	let text = ''
 	let lines = 0

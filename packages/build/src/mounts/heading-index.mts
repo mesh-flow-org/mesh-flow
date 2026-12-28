@@ -50,6 +50,6 @@ export async function fileHeadingIndex(file: string, markdown: string, abortSign
 export function unreadHeadingsWarnings(mounted: string, unread: readonly string[]): readonly string[] {
 	return unread.map(
 		(file) =>
-			`${path.posix.join(mounted, file)} is searched without its headings: it's over ${maxMarkdownBytes / 1_000_000} MB, opens a hundred quotes or lists in one line, or has a single block, such as a table or fenced code, of over ${maxSectionLines} lines.`,
+			`${path.posix.join(mounted, file)} is searched without its headings: it's over ${maxMarkdownBytes / 1_000_000} MB, opens a hundred quotes or lists in one line, or has a single block, such as a table or fenced code, of over ${maxSectionLines.toLocaleString('en')} lines.`,
 	)
 }
