@@ -23,7 +23,8 @@ export const ConnectorView = component<ConnectorViewOptions>({
 		try {
 			await shown.view.onMount.call(viewContext, viewContext)
 		} catch (error) {
-			// A redraw of the run takes the view off the page, and one that stops its work then didn't fail.
+			// A redraw of the run takes the view off the page. A view that stops its work because of that
+			// didn't fail.
 			if (context.signal.aborted) return
 			console.error(`The view ${shown.view.name} failed`, error)
 			on.failed()

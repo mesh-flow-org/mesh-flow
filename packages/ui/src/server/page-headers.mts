@@ -29,7 +29,7 @@ function contentSecurityPolicy(allowedImportMap: string | undefined): string {
 export function pageHeaders(assets: string): MiddlewareHandler {
 	return async (context, next) => {
 		await next()
-		// Without the import map first, so an answer has both headers whatever goes wrong with reading it.
+		// Both headers are set before the import map is read, so an answer has them even when that fails.
 		context.header('x-content-type-options', 'nosniff')
 		context.header('content-security-policy', contentSecurityPolicy(undefined))
 		const isPage = context.res.headers.get('content-type')?.startsWith('text/html') === true
