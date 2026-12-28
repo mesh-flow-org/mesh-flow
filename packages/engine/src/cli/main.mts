@@ -35,6 +35,9 @@ import { watchApp } from './watch-app.mts'
 /** How long a CLI command waits for the engine. */
 const requestTimeout = duration.of('5m')
 
+/** How long a deploy may take: one that builds a Dockerfile app's sandbox image can take many minutes. */
+const deployTimeout = duration.of('1h')
+
 /** How long a build may take, installing native dependencies included. */
 const buildTimeout = duration.of('10m')
 
@@ -129,16 +132,18 @@ export async function main(argv: readonly string[]): Promise<void> {
 	program
 		.command('deploy')
 		.description(
-			'Hands a built app to the engine on this machine as its new current version. Its webhooks and schedules follow it; runs keep the version they started on.',
+			'Hands a built app to the engine on this machine as its new current version. A Dockerfile sandbox is built first, when its Dockerfile, files or base image changed; runs wait meanwhile. Its webhooks and schedules follow it; runs keep the version they started on.',
 		)
 		.argument('[folder]', 'the built app', defaultOut)
 		.addOption(directoryOption())
-		.action(async (folder: string, options: { directory: string }) => {
+		.option('--rebuild', "builds a Dockerfile app's sandbox image even when one from the same Dockerfile, files and base image is there")
+		.action(async (folder: string, options: { directory: string; rebuild?: boolean }) => {
 			const directory = path.resolve(options.directory)
+			const deployAbortSignal = deployTimeout.toAbortSignal()
 			const deployed = await withPackedApp(
 				path.resolve(directory, folder),
-				(tarball) => client().deploy(tarball, requestAbortSignal()),
-				requestAbortSignal(),
+				(tarball) => client().deploy(tarball, deployAbortSignal, { rebuild: options.rebuild === true }),
+				deployAbortSignal,
 			)
 			console.log(deployed.version)
 			reportMissing(deployed.missing)
@@ -182,7 +187,8 @@ export async function main(argv: readonly string[]): Promise<void> {
 			try {
 				const abortSignal = AbortSignal.any([stopping.signal, buildTimeout.toAbortSignal()])
 				await buildApp({ directory, out, platform: sandboxPlatform(cpu), check: modelProblems, abortSignal })
-				const deployed = await withPackedApp(out, (tarball) => client().deploy(tarball, abortSignal), abortSignal)
+				const deployAbortSignal = AbortSignal.any([stopping.signal, deployTimeout.toAbortSignal()])
+				const deployed = await withPackedApp(out, (tarball) => client().deploy(tarball, deployAbortSignal), deployAbortSignal)
 				log(`Deployed ${deployed.version}.`)
 				reportMissing(deployed.missing)
 			} catch (error) {

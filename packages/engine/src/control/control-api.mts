@@ -19,7 +19,7 @@ export const StartRunBody = z.object({
 })
 
 /** The body of `PUT /app`: the built app, packed, on this machine. */
-export const DeployBody = z.object({ tarball: z.string().min(1) })
+export const DeployBody = z.object({ tarball: z.string().min(1), rebuild: z.boolean().optional() })
 
 /** What the control API says about the deployed app. */
 function shownApp({ version, manifest }: DeploymentVersion) {
@@ -62,7 +62,8 @@ export const engineErrorStatus: Record<EngineErrorCode, ContentfulStatusCode> = 
  * | `POST /sign-ins/:connector` | waits until the user signed in to the connector, joining the sign-in runs wait for |
  * | `GET /app` | the deployed app's current version and what it declares, or `null` before the first deploy |
  * | `GET /app/missing` | the settings the app's current version still needs before it can run |
- * | `PUT /app` | deploys a built app as the new current version: `{ tarball }`; answers with the settings it still needs in `missing`. Runs keep the version they started on |
+ * | `GET /app/building` | the sandbox image a deploy is building, `{ since }`, or `null`: runs don't start or continue meanwhile |
+ * | `PUT /app` | deploys a built app as the new current version: `{ tarball, rebuild? }`, once a Dockerfile app's sandbox image is built (`rebuild` builds it even when one from the same source is there); answers with the settings it still needs in `missing`. Runs keep the version they started on |
  *
  * Errors come back as `{ error }`, with 404, 409 or 400 for what the engine refused.
  */
@@ -109,14 +110,15 @@ export function controlApi(engine: Engine, { deployment, afterDeploy = () => und
 			const current = deployment.current()
 			return context.json(current === undefined ? null : shownApp(current))
 		})
+		api.get('/app/building', (context) => context.json(deployment.building() ?? null))
 		api.get('/app/missing', async (context) => {
 			const current = deployment.current()
 			if (current === undefined) throw new EngineError('not-found', noAppMessage)
 			return context.json(await engine.missingSettings(current.manifest.description, context.req.raw.signal))
 		})
 		api.put('/app', async (context) => {
-			const { tarball } = DeployBody.parse(await context.req.json())
-			const deployedVersion = await deployment.deploy(tarball, context.req.raw.signal)
+			const { tarball, rebuild } = DeployBody.parse(await context.req.json())
+			const deployedVersion = await deployment.deploy(tarball, context.req.raw.signal, { rebuild: rebuild === true })
 			afterDeploy()
 			const missing = await engine.missingSettings(deployedVersion.manifest.description, context.req.raw.signal)
 			return context.json({ ...shownApp(deployedVersion), missing })

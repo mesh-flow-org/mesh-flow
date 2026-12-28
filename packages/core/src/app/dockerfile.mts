@@ -6,7 +6,7 @@ import { defaultCpus, defaultMemoryMb } from './sandbox-defaults.mts'
 export interface DockerfileOptions {
 	/**
 	 * The Dockerfile, relative to the app's folder (where its `package.json` is), such as `Dockerfile`
-	 * or `sandbox/Dockerfile`. Its image needs Node.js 26.18 or newer.
+	 * or `sandbox/Dockerfile`. Its image needs Node.js 26 or newer.
 	 */
 	readonly path: string
 	/** The folder its `COPY` steps copy from, relative to the app's folder. Default: the Dockerfile's folder. */

@@ -107,6 +107,18 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 		expect(shown).toBeUndefined()
 	})
 
+	test('says no sandbox image is being built when no deploy builds one', async () => {
+		// Arrange
+		const { client } = await serve()
+		await deployThroughApi(client, { ask })
+
+		// Act
+		const building = await client.building(abortSignal)
+
+		// Assert
+		expect(building).toBeUndefined()
+	})
+
 	test('streams which run changed, and closes with the stream still open', async () => {
 		// Arrange
 		const { client, served } = await serve()

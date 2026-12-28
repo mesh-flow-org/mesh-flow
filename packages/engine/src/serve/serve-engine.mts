@@ -6,6 +6,7 @@ import { duration } from '@mesh-flow/duration'
 import { openGateway, type CredentialStore, type GatewayHome } from '@mesh-flow/gateway'
 import type { SandboxBackend } from '@mesh-flow/sandbox'
 import { openDeployment, type Deployment } from '../app/deployment.mts'
+import { sandboxImages } from '../app/sandbox-images.mts'
 import type { LoadedConnector } from '../connectors/load-connectors.mts'
 import { controlApi } from '../control/control-api.mts'
 import { controlSocketPath, listenOnControlSocket } from '../control/control-socket.mts'
@@ -104,7 +105,8 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 			tools: connectors.flatMap((connector) => connector.tools),
 			registries: Object.fromEntries(connectors.flatMap(({ name, registries }) => (registries === undefined ? [] : [[name, registries]]))),
 		})
-		deployment = await openDeployment(path.join(options.home, 'app'), options.abortSignal, log)
+		const images = sandboxImages({ backend: options.backend, scratch: path.join(options.home, 'image-builds'), log })
+		deployment = await openDeployment(path.join(options.home, 'app'), options.abortSignal, log, images)
 		engine = await Engine.open(
 			{
 				backend: options.backend,
