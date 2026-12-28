@@ -51,28 +51,28 @@ export function readDockerfile(text: string): DockerfileReading {
 	for (const instruction of parsed.getInstructions()) {
 		const line = instruction.getRange().start.line + 1
 		const keyword = instruction.getKeyword()
-		const problem = (message: string) => problems.push(`line ${String(line)}: ${message}`)
+		const addProblem = (message: string) => problems.push(`line ${String(line)}: ${message}`)
 		const reason = leftOut[keyword]
 		if (reason !== undefined) {
-			problem(`${keyword} isn't supported: ${reason}.`)
+			addProblem(`${keyword} isn't supported: ${reason}.`)
 			continue
 		}
 		if (keyword === 'FROM') {
 			const image = fromImage(instruction)
-			const second = sawFrom
+			const isSecondFrom = sawFrom
 			sawFrom = true
-			if (second) problem('only one FROM is supported: multi-stage builds are left out.')
+			if (isSecondFrom) addProblem('only one FROM is supported: multi-stage builds are left out.')
 			else if (typeof image === 'string') base = image
-			else problem(image.problem)
+			else addProblem(image.problem)
 			continue
 		}
 		if (!sawFrom) {
 			// ARG before FROM sets a variable only FROM can use, and FROM takes no variables.
-			problem(`${keyword} comes before FROM.`)
+			addProblem(`${keyword} comes before FROM.`)
 			continue
 		}
 		const step = stepOf(instruction, keyword, line)
-		if ('problem' in step) problem(step.problem)
+		if ('problem' in step) addProblem(step.problem)
 		else steps.push(step)
 	}
 	if (!sawFrom) problems.push('there is no FROM.')
@@ -95,8 +95,8 @@ function stepOf(instruction: Instruction, keyword: string, line: number): Docker
 	const content = instruction.getArgumentsContent() ?? ''
 	switch (keyword) {
 		case 'RUN': {
-			const flags = flagNames(instruction)
-			if (flags.length > 0) return { problem: `RUN takes no flags, such as --${flags[0] ?? ''}.` }
+			const [flag] = flagNames(instruction)
+			if (flag !== undefined) return { problem: `RUN takes no flags, such as --${flag}.` }
 			if (hasHeredoc(instruction)) return { problem: 'RUN takes no heredocs: write the commands on the line.' }
 			const command = execForm(content)
 			if (command === undefined) return { problem: 'RUN as a JSON array takes only strings.' }

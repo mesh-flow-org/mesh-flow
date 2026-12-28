@@ -1,8 +1,9 @@
 import { chmod, mkdir, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { temporaryDirectory, test } from '@mesh-flow/test-support'
+import { duration } from '@mesh-flow/duration'
+import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
-import { contextFiles } from '../src/build-context.mts'
+import { contextFiles, type ContextFile } from '../src/build-context.mts'
 import type { Dockerfile } from '../src/dockerfile.mts'
 import { imageSourceHash } from '../src/image-source-hash.mts'
 
@@ -61,7 +62,7 @@ describe('contextFiles', () => {
 		const none = await contextFiles(directory, copying(), abortSignal)
 
 		// Assert
-		expect(patterned.success && patterned.files.map((file) => file.relative)).toEqual(['a.json', 'b.json'])
+		expect(patterned).toMatchObject({ success: true, files: [{ relative: 'a.json' }, { relative: 'b.json' }] })
 		expect(none).toEqual({ success: true, files: [] })
 	})
 
@@ -83,6 +84,79 @@ describe('contextFiles', () => {
 				'line 4: COPY link.sh takes link.sh, a symbolic link: copy what it points at.',
 			],
 		})
+	})
+})
+
+describe('contextFiles as Docker reads a context', () => {
+	test('refuses a file reached through a folder that is a symbolic link', async ({ abortSignal }) => {
+		// Arrange
+		const outside = await temporaryDirectory()
+		await writeFiles(outside, { 'secret.txt': 'not for the image\n' })
+		const directory = await temporaryDirectory()
+		await symlink(outside, path.join(directory, 'linked'), 'dir')
+
+		// Act
+		const reading = await contextFiles(directory, copying('linked/secret.txt', 'linked/*.txt', '.'), abortSignal)
+
+		// Assert
+		expect(reading).toEqual({
+			success: false,
+			problems: [
+				'line 2: COPY linked/secret.txt takes linked, a symbolic link: copy what it points at.',
+				'line 3: COPY linked/*.txt takes linked, a symbolic link: copy what it points at.',
+				'line 4: COPY . takes linked, a symbolic link: copy what it points at.',
+			],
+		})
+	})
+
+	test('takes back a file that a .dockerignore exception names in an ignored folder', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		await writeFiles(directory, { '.dockerignore': 'docs\n!docs/README.md\n', 'docs/README.md': '# Docs\n', 'docs/notes.md': '' })
+
+		// Act
+		const reading = await contextFiles(directory, copying('.'), abortSignal)
+
+		// Assert
+		expect(reading).toMatchObject({ success: true, files: [{ relative: '.dockerignore' }, { relative: 'docs/README.md' }] })
+	})
+
+	test('matches names that start with a dot, and orders files the same on every machine', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		await writeFiles(directory, { '.npmrc': '', 'z.txt': '', 'å.txt': '', 'aa.txt': '', 'B.txt': '' })
+
+		// Act
+		const reading = await contextFiles(directory, copying('*'), abortSignal)
+
+		// Assert
+		expect(reading.success && reading.files.map((file) => file.relative)).toEqual(['.npmrc', 'B.txt', 'aa.txt', 'z.txt', 'å.txt'])
+	})
+
+	test('fails on a .dockerignore it cannot read, rather than leaving nothing out', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		await mkdir(path.join(directory, '.dockerignore'))
+
+		// Act
+		const reading = contextFiles(directory, copying('.'), abortSignal)
+
+		// Assert
+		await expect(reading).rejects.toThrow('EISDIR')
+	})
+
+	test('stops when its abort signal aborts while it walks the context', async () => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		await writeFiles(directory, { 'a/b/c.txt': '' })
+		const controller = new AbortController()
+		controller.abort(new Error('Shutting down.'))
+
+		// Act
+		const reading = contextFiles(directory, copying('.'), controller.signal)
+
+		// Assert
+		await expect(settlesWithin(reading, duration.of('2s'))).rejects.toThrow('Shutting down.')
 	})
 })
 
@@ -121,7 +195,7 @@ describe('imageSourceHash', () => {
 })
 
 /** The context files a Dockerfile that copies `setup.sh` takes. */
-async function filesOf(directory: string, abortSignal: AbortSignal) {
+async function filesOf(directory: string, abortSignal: AbortSignal): Promise<readonly ContextFile[]> {
 	const reading = await contextFiles(directory, copying('setup.sh'), abortSignal)
 	if (!reading.success) throw new Error(reading.problems.join('\n'))
 	return reading.files

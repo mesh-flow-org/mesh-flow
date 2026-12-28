@@ -1,8 +1,8 @@
-import { existsSync } from 'node:fs'
-import { chmod, copyFile, mkdir, readFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { appImageContext, appImageDockerfile, type AppImageSource, type DockerfileSandboxDescription } from '@mesh-flow/protocol'
 import { contextFiles, imageSourceHash, readDockerfile } from '@mesh-flow/sandbox-image'
+import { hasErrorCode } from '../has-error-code.mts'
 
 /** What {@link packImageSource} did: packed the source, or found what's wrong with it. */
 export type PackedImageSource =
@@ -20,17 +20,23 @@ export async function packImageSource(
 	out: string,
 	abortSignal: AbortSignal,
 ): Promise<PackedImageSource> {
+	abortSignal.throwIfAborted()
 	const { path: dockerfilePath, context } = sandbox.dockerfile
-	const dockerfileFile = path.join(root, dockerfilePath)
-	if (!existsSync(dockerfileFile)) return { success: false, problems: [`There is no ${dockerfilePath} in the app's folder.`] }
-	const dockerfileText = await readFile(dockerfileFile, { encoding: 'utf8', signal: abortSignal })
+	const [dockerfileIn, contextIn] = await Promise.all([insideApp(root, dockerfilePath), insideApp(root, context)])
+	const unreachable = [dockerfileIn, contextIn].flatMap((reached) => ('problem' in reached ? [reached.problem] : []))
+	if ('problem' in dockerfileIn || 'problem' in contextIn) return { success: false, problems: unreachable }
+	const dockerfileAbsolute = dockerfileIn.real
+	const contextAbsolute = contextIn.real
+	const status = await stat(dockerfileAbsolute)
+	if (!status.isFile()) return { success: false, problems: [`${dockerfilePath} in the app's folder isn't a file.`] }
+	const dockerfileText = await readFile(dockerfileAbsolute, { encoding: 'utf8', signal: abortSignal })
 	const reading = readDockerfile(dockerfileText)
 	if (!reading.success) return { success: false, problems: reading.problems.map((problem) => `${dockerfilePath}, ${problem}`) }
-	const files = await contextFiles(path.join(root, context), reading.dockerfile, abortSignal)
+	const files = await contextFiles(contextAbsolute, reading.dockerfile, abortSignal)
 	if (!files.success) return { success: false, problems: files.problems.map((problem) => `${dockerfilePath}, ${problem}`) }
 	const contextFolder = path.join(out, appImageContext)
 	await mkdir(contextFolder, { recursive: true })
-	await copyFile(dockerfileFile, path.join(out, appImageDockerfile))
+	await copyFile(dockerfileAbsolute, path.join(out, appImageDockerfile))
 	for (const file of files.files) {
 		abortSignal.throwIfAborted()
 		const target = path.join(contextFolder, file.relative)
@@ -39,4 +45,22 @@ export async function packImageSource(
 		await chmod(target, file.mode)
 	}
 	return { success: true, imageSource: { hash: await imageSourceHash(dockerfileText, files.files, abortSignal) } }
+}
+
+type InsideApp = { readonly real: string } | { readonly problem: string }
+
+/**
+ * Where `relative` really is, after following symbolic links, as long as that is still in the app's
+ * folder `root`: a link out of it would pack files from elsewhere on the machine.
+ */
+async function insideApp(root: string, relative: string): Promise<InsideApp> {
+	const realRoot = await realpath(root)
+	try {
+		const real = await realpath(path.join(root, relative))
+		if (real === realRoot || real.startsWith(`${realRoot}${path.sep}`)) return { real }
+		return { problem: `${relative} leads out of the app's folder, through a symbolic link.` }
+	} catch (error) {
+		if (hasErrorCode(error, 'ENOENT')) return { problem: `There is no ${relative} in the app's folder.` }
+		throw error
+	}
 }
