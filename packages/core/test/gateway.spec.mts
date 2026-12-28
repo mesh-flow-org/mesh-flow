@@ -37,6 +37,8 @@ const echoDefinition = {
 	description: 'Echoes the text',
 	input: z.object({ text: z.string() }),
 	output: z.object({ echoed: z.string() }),
+	describe: ({ text }: { readonly text: string }) => `Echoed ${text}`,
+	display: ({ text }: { readonly text: string }, { echoed }: { readonly echoed: string }) => ({ text, echoed }),
 }
 const neverDefinition = { name: 'never', input: z.object({}) }
 const sessionDefinition = { name: 'cloudSession', input: z.object({}), output: z.object({ session: z.string() }) }
@@ -185,6 +187,19 @@ describe('gateway', () => {
 		// Assert
 		expect(await run.result).toEqual({ echoed: 'hi' })
 		expect(calls).toEqual([{ endpoint: 'run', type: 'tool' }])
+	})
+
+	test("titles a host tool's call and gives its data, for the run view", async () => {
+		// Arrange
+		const { client } = await withGateway()
+
+		// Act
+		const run = await runBody(() => echo({ text: 'hi' }), { gateway: client })
+		await run.result
+
+		// Assert
+		const succeeded = run.channel.events.find((event) => event.type === 'tool-call-succeeded')
+		expect(succeeded).toMatchObject({ title: 'Echoed hi', display: { text: 'hi', echoed: 'hi' } })
 	})
 
 	test("rejects with the host's error when the host says no", async () => {

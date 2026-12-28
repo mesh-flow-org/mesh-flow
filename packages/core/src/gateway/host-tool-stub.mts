@@ -17,7 +17,7 @@ export interface HostToolDefinition<Input extends z.ZodType = z.ZodType, Output 
 	readonly output?: Output
 	/** A line that says what a call did, to title it in the run view, as `tool`'s `describe`. */
 	readonly describe?: (input: z.output<Input>, output: z.output<Output>) => string
-	/** The few fields of a call that its own view in the run view shows, as a small JSON value, as `tool`'s `display`. */
+	/** The few fields of a call for a connector's own view of it in the run view, as a small JSON value, as `tool`'s `display`. */
 	readonly display?: (input: z.output<Input>, output: z.output<Output>) => unknown
 }
 

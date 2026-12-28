@@ -44,4 +44,16 @@ describe('outcomeOf', () => {
 		// Assert
 		expect(outcome).toEqual({ output: 4, title: 'four gave 4', display: undefined })
 	})
+
+	// Vitest fails the run on an unhandled rejection, which would end the process of a real run.
+	test.each([
+		{ ending: 'resolves', display: () => Promise.resolve({ word: 'four' }) },
+		{ ending: 'rejects', display: () => Promise.reject(new Error('nothing to show')) },
+	])('leaves out the display when it gives a promise that $ending', ({ display }) => {
+		// Act
+		const outcome = outcomeOf({ describe: saysWhatItGave, display }, 'four', 4)
+
+		// Assert
+		expect(outcome).toEqual({ output: 4, title: 'four gave 4', display: undefined })
+	})
 })
