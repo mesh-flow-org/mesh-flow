@@ -225,4 +225,63 @@ describe('microsandbox backend, on a fake SDK', () => {
 		expect(loadedDuringRemoval).toBe(false)
 		await expect(importing).rejects.toThrow('Not waiting any more.')
 	})
+
+	test('imports an image only after a removal of it whose caller gave up has finished', async () => {
+		// Arrange
+		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
+		const reference = builtImageReference('e'.repeat(64))
+		const { promise: removed, resolve: finishRemoval } = Promise.withResolvers<undefined>()
+		sdk.Image.remove.mockImplementationOnce(() => removed)
+		const controller = new AbortController()
+		const removing = backend.removeImage(reference, controller.signal)
+		removing.catch(() => undefined)
+		await vi.waitFor(() => {
+			expect(sdk.Image.remove).toHaveBeenCalled()
+		})
+		controller.abort(new Error('Not waiting any more.'))
+		await expect(removing).rejects.toThrow('Not waiting any more.')
+
+		// Act
+		const importing = backend.importImage('/images/built.tar', reference, neverAborted)
+		importing.catch(() => undefined)
+		// A macrotask, so an import that doesn't wait would have started by now.
+		await new Promise((resolve) => setTimeout(resolve, duration.of('20ms').to('ms')))
+		const loadedDuringRemoval = sdk.Image.load.mock.calls.length > 0
+		finishRemoval(undefined)
+
+		// Assert
+		expect(loadedDuringRemoval).toBe(false)
+		await vi.waitFor(() => {
+			expect(sdk.Image.load).toHaveBeenCalled()
+		})
+	})
+
+	test('close waits for an image removal whose caller gave up', async () => {
+		// Arrange
+		const backend = microsandboxBackend()
+		const { promise: removed, resolve: finishRemoval } = Promise.withResolvers<undefined>()
+		sdk.Image.remove.mockImplementationOnce(() => removed)
+		const controller = new AbortController()
+		const removing = backend.removeImage(builtImageReference('f'.repeat(64)), controller.signal)
+		removing.catch(() => undefined)
+		await vi.waitFor(() => {
+			expect(sdk.Image.remove).toHaveBeenCalled()
+		})
+		controller.abort(new Error('Not waiting any more.'))
+
+		// Act
+		let closed = false
+		const closing = backend.close(duration.of('5s').toAbortSignal()).then(() => {
+			closed = true
+		})
+		// A macrotask, so a close that doesn't wait would have settled by now.
+		await new Promise((resolve) => setTimeout(resolve, duration.of('20ms').to('ms')))
+		const closedDuringRemoval = closed
+		finishRemoval(undefined)
+
+		// Assert
+		expect(closedDuringRemoval).toBe(false)
+		await expect(settlesWithin(closing, promptly)).resolves.toBeUndefined()
+	})
 })
