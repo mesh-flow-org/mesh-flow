@@ -29,9 +29,12 @@ function contentSecurityPolicy(allowedImportMap: string | undefined): string {
 export function pageHeaders(assets: string): MiddlewareHandler {
 	return async (context, next) => {
 		await next()
-		const isPage = context.res.headers.get('content-type')?.startsWith('text/html') === true
-		const allowedImportMap = isPage ? await importMapSource(assets, context.req.raw.signal) : undefined
-		context.header('content-security-policy', contentSecurityPolicy(allowedImportMap))
+		// Without the import map first, so an answer has both headers whatever goes wrong with reading it.
 		context.header('x-content-type-options', 'nosniff')
+		context.header('content-security-policy', contentSecurityPolicy(undefined))
+		const isPage = context.res.headers.get('content-type')?.startsWith('text/html') === true
+		if (!isPage) return
+		const allowedImportMap = await importMapSource(assets, context.req.raw.signal)
+		context.header('content-security-policy', contentSecurityPolicy(allowedImportMap))
 	}
 }

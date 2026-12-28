@@ -85,9 +85,10 @@ export const ui = connectorUi({
   `{ display }`, checked, and takes the place of the whole bar, at full width. The UI only adds the
   call's title (its `describe` line) and time above it.
 - `styles` is the view's CSS as a string; the UI adds each one once, however many cards show. Its
-  rules sit under one root class named after the connector (`.atlassian-issue-card { .summary { …
-  } }`, CSS nesting, which the UI's minimum browsers support; not `@scope`, which Firefox only
-  added after the UI's minimum of 119).
+  rules sit under one root class named after the connector, and the classes inside it get names of
+  their own too, since the page's `.summary` would reach into the card
+  (`.atlassian-issue-card { .issue-summary { … } }`). That is CSS nesting, which the UI's minimum
+  browsers support; not `@scope`, which Firefox only added after the UI's minimum of 119.
 - `connectorUi` checks the shape and returns it frozen; it is small and bundled into the
   connector's `ui.mjs`.
 - Tool calls only, from code (bars) and from agents (chips). Nothing else in the run view.
@@ -126,8 +127,7 @@ Page:
 - When the first run is opened the page reads `/api/connector-ui` and imports each module. A failed
   import, a module that isn't a `connectorUi`, or two connectors claiming one tool name: logged and
   skipped (for a claimed name, neither is used). What didn't load is tried again when the next run
-  is opened. Each view's `styles` goes into one style element in the head,
-  once.
+  is opened. Each view's `styles` goes into one style element in the head, once.
 - `Call` keeps its tool name and `display`. `StepBar` renders the view instead of the bar when the
   tool has one and `display` passes its schema, inside a `try`; otherwise, or when it throws,
   today's bar. rooted catches what a mount throws, so the UI runs the view's mount itself to see
@@ -155,7 +155,7 @@ the UI's tokens through `var(--…)`. The first and only view in this step.
   leaves the call succeeded. No abort case: `display` is synchronous.
 - UI server: a connector with `./ui` is listed and served; without it, not listed; a rooted
   version mismatch is listed with its problem and not served; the served file needs the access cookie.
-- Page (vitest + DOM, like `run-steps.test`): view renders for a valid `display`; generic body for
+- Page (vitest + DOM, like `run-steps.test`): view renders for a valid `display`; generic bar for
   a `display` failing the schema, for a throwing view, for a failed call, and for a tool without a
   view; styles added once for two cards.
 - The built page: the import map's hash is in the CSP (a browser test that loads a fixture

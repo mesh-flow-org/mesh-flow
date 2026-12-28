@@ -110,10 +110,23 @@ const Broken = component({
 		throw new Error('This card is broken.')
 	},
 })
+const Slow = component({
+	name: 'slow-card',
+	async onMount({ append, element, signal }) {
+		const answer = await fetch('/api/slow', { signal })
+		append(
+			element('p', {
+				classes: 'dice-die-card',
+				textContent: await answer.text(),
+			}),
+		)
+	},
+})
 const styles = '.dice-die-card { font-weight: 700; }'
 export const ui = {
 	rollDie: { display, styles, view: DieCard },
 	loseDie: { display, styles, view: Broken },
+	weighDie: { display, styles, view: Slow },
 }
 `
 
@@ -379,6 +392,32 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(halfCards).toBe(0)
 		// Only the broken view's own error: the import map and the styles pass the page's policy.
 		expect(problems).toEqual([expect.stringContaining('The view broken-card failed')])
+	})
+
+	test('keeps a view that was still loading when the run changed', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			installed: [dice],
+			runs: [{ status: 'running', events: callEvents(1, 'weighDie', { sides: 6 }) }],
+		})
+		const asked = page.waitForRequest('**/api/slow')
+		// The first answer never comes, so the view is still waiting when the run changes.
+		await page.route('**/api/slow', (route) => route.fulfill({ body: 'It weighs 5 grams' }))
+		await page.route('**/api/slow', () => undefined, { times: 1 })
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${standInRunId(1)}/`, url).href)
+		await asked
+		engine.setStatus(standInRunId(1), 'stopped')
+		await page.getByText('It weighs 5 grams').waitFor()
+		engine.setStatus(standInRunId(1), 'failed')
+		await page.getByText('failed', { exact: true }).waitFor()
+		await page.getByText('It weighs 5 grams').waitFor()
+		const generic = await page.locator('details > summary').count()
+
+		// Assert
+		expect(generic).toBe(0)
 	})
 
 	test("loads the connectors' views again for the next run when they didn't load for the first", async ({ browser }) => {
