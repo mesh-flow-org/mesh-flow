@@ -9,6 +9,7 @@ import { describe, expect } from 'vitest'
 import { z } from 'zod'
 import { buildFromDockerfile, type BuildCommand, type BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
 import { expandVariables } from '../../src/image-build/expand-variables.mts'
+import { blobFile } from '../support/oci-archives.mts'
 
 const execFileAsync = promisify(execFile)
 const promptly = duration.of('2s')
@@ -48,13 +49,13 @@ const Index = z.object({ manifests: z.tuple([z.object({ digest: z.string() })]) 
 const Manifest = z.object({ config: z.object({ digest: z.string() }) })
 
 /** The image config in an OCI archive: its one manifest's config blob. */
-async function configOf(archive: string): Promise<unknown> {
+async function configOf(archive: string, abortSignal: AbortSignal): Promise<unknown> {
 	const folder = await temporaryDirectory()
-	await execFileAsync('tar', ['-xf', archive, '-C', folder])
-	const index = Index.parse(JSON.parse(await readFile(path.join(folder, 'index.json'), 'utf8')))
-	const blob = (digest: string) => readFile(path.join(folder, 'blobs', 'sha256', digest.replace('sha256:', '')), 'utf8')
-	const manifest = Manifest.parse(JSON.parse(await blob(index.manifests[0].digest)))
-	return JSON.parse(await blob(manifest.config.digest))
+	await execFileAsync('tar', ['-xf', archive, '-C', folder], { signal: abortSignal })
+	const read = (file: string) => readFile(file, { encoding: 'utf8', signal: abortSignal })
+	const index = Index.parse(JSON.parse(await read(path.join(folder, 'index.json'))))
+	const manifest = Manifest.parse(JSON.parse(await read(blobFile(folder, index.manifests[0].digest))))
+	return JSON.parse(await read(blobFile(folder, manifest.config.digest)))
 }
 
 describe('buildFromDockerfile', () => {
@@ -94,7 +95,7 @@ describe('buildFromDockerfile', () => {
 			network: true,
 		})
 		expect(commands[5]).toMatchObject({ command: ['tool', '--version'], userId: 1000, groupId: 50, network: true })
-		expect(await configOf(archive)).toMatchObject({
+		expect(await configOf(archive, abortSignal)).toMatchObject({
 			config: { Env: ['PATH=/opt/tool/bin:/usr/bin', 'BASE=yes', 'TOOL_HOME=/opt/tool'], WorkingDir: '/opt/tool', User: 'app:staff' },
 		})
 	})
@@ -145,7 +146,7 @@ describe('buildFromDockerfile', () => {
 		await buildFromDockerfile({ dockerfile, sandbox, archive, log: () => undefined, abortSignal })
 
 		// Assert
-		expect(await configOf(archive)).toMatchObject({ config: { Env: ['PATH=/usr/bin', 'BASE=yes', 'A=after', 'B=before'] } })
+		expect(await configOf(archive, abortSignal)).toMatchObject({ config: { Env: ['PATH=/usr/bin', 'BASE=yes', 'A=after', 'B=before'] } })
 	})
 
 	test('refuses a COPY source that leads out of the build context', async ({ abortSignal }) => {
