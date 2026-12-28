@@ -3,7 +3,7 @@ import path from 'node:path'
 import { MagicString } from 'magic-string'
 import type { Plugin } from 'rolldown'
 import { gitFiles } from './git-files.mts'
-import { headingIndex } from './heading-index.mts'
+import { mountHeadingIndex, unreadHeadings } from './heading-index.mts'
 import { importedMarkdown } from './imported-markdown.mts'
 import { mountCalls } from './mount-calls.mts'
 import { findMountSource, type MountContext } from './mount-source.mts'
@@ -21,7 +21,8 @@ export interface MountPlugin {
 /** The app's own sources: what `mount` calls are looked for in. */
 const scriptFile = /\.[cm]?[jt]sx?$/u
 
-const markdownFile = /\.md$/u
+/** What an app can import. A mounted folder may name its Markdown in other ways too. */
+const importedMarkdownFile = /\.md$/u
 
 /**
  * Resolves the app's mounts while it's bundled: every `mount('...')` of `@mesh-flow/core` in the
@@ -49,9 +50,10 @@ export function mountPlugin(directory: string, abortSignal: AbortSignal): MountP
 	const plugin: Plugin = {
 		name: 'mesh-flow:mounts',
 		async load(id) {
-			if (!markdownFile.test(id) || !isOwn(id)) return null
+			if (!importedMarkdownFile.test(id) || !isOwn(id)) return null
 			const markdown = await importedMarkdown(id, await mountContext(), abortSignal)
 			pack(markdown.files)
+			for (const warning of markdown.warnings) this.warn(warning)
 			for (const linked of markdown.linked) if (linked.kind === 'folder') folders.add(packedPath(linked.hash, linked.relative))
 			return { code: markdown.code, moduleType: 'js' }
 		},
@@ -67,10 +69,12 @@ export function mountPlugin(directory: string, abortSignal: AbortSignal): MountP
 				const found = await findMountSource(call.specifier, path.dirname(id), await mountContext())
 				pack(packedFiles(found))
 				if (found.kind === 'folder') folders.add(packedPath(found.hash, found.relative))
-				const headings = packedHeadings(found.hash, await headingIndex(found, abortSignal))
+				const { index, unread } = await mountHeadingIndex(found, abortSignal)
+				for (const warning of unreadHeadings(found.relative, unread)) this.warn(warning)
+				const headings = packedHeadings(found.hash, index)
 				if (headings !== undefined) pack([headings.file])
 				const target = JSON.stringify({ kind: found.kind, source: found.relative })
-				source.appendLeft(call.end, `, { ...${target}, location: ${packedLocation(found)}, headings: ${headings?.location} }`)
+				source.appendLeft(call.end, `, { ...${target}, location: ${packedLocation(found)}, headingsLocation: ${headings?.location} }`)
 			}
 			return { code: source.toString(), map: source.generateMap({ hires: true, source: id }) }
 		},

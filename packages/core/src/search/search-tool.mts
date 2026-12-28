@@ -41,8 +41,8 @@ export interface SearchTarget {
 	readonly path: string
 	/** Where it is in the app's repository, POSIX: what the tool is named after. */
 	readonly source: string
-	/** The file with its headings, absolute, when it holds Markdown. */
-	readonly headings?: string
+	/** The file with the headings of its Markdown, absolute, when there are any. */
+	readonly headingsFile?: string
 }
 
 /** The longest `query` or `files`. Longer ones aren't searches, and take long to read. */
@@ -146,7 +146,7 @@ async function searchTarget(
 	match: LineMatcher,
 	abortSignal: AbortSignal,
 ): Promise<SearchedFiles> {
-	const headings = await mountHeadings(target.headings, abortSignal)
+	const headings = await mountHeadings(target.headingsFile, abortSignal)
 	const headingsOf = (file: string) => headings.get(toPosix(path.relative(target.path, file))) ?? []
 	return searchFiles({ files, match, headingsOf }, abortSignal)
 }

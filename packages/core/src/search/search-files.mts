@@ -1,11 +1,12 @@
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
-import { toPosix } from '../run/to-posix.mts'
 import type { IndexedHeading } from '@mesh-flow/protocol'
+import { toPosix } from '../run/to-posix.mts'
 import { cutLine } from './cut-line.mts'
 import type { FileFilter } from './file-filter.mts'
 import type { LineMatcher } from './line-matcher.mts'
-import { readLines } from './line-reader.mts'
+import { headingsByLine } from './headings-by-line.mts'
+import { readLines, type Unsearchable } from './line-reader.mts'
 import { takingTurns } from './turns.mts'
 
 /** A line that matches, with the lines around it. */
@@ -26,7 +27,10 @@ export interface SearchHit {
 
 /** What reading files for a search gives. */
 export interface SearchedFiles {
+	/** The first {@link maxKeptHits} lines that match. */
 	readonly hits: readonly SearchHit[]
+	/** How many lines match. */
+	readonly total: number
 	/** The files with a line too long to search. */
 	readonly skipped: readonly string[]
 }
@@ -58,46 +62,62 @@ export interface FileSearch {
 	readonly headingsOf: (file: string) => readonly IndexedHeading[]
 }
 
+/**
+ * The most matching lines that are kept. Any more are only counted, so a query that matches all of a
+ * large file doesn't fill the memory. Far more than an agent reads.
+ */
+export const maxKeptHits = 10_000
+
 /** The lines that match, in the order of the files. Binary files hold none. */
 export async function searchFiles({ files, match, headingsOf }: FileSearch, abortSignal: AbortSignal): Promise<SearchedFiles> {
 	const hits: SearchHit[] = []
 	const skipped: string[] = []
+	let total = 0
 	for (const file of files) {
-		const found = await hitsIn(file, match, headingsOf(file), abortSignal)
+		const find: LineFinder = { match, headingAt: headingsByLine(headingsOf(file)), maxHits: maxKeptHits - hits.length }
+		const found = await hitsIn(file, find, abortSignal)
 		if (found === 'line too long') skipped.push(file)
-		else if (found !== 'binary') for (const hit of found) hits.push(hit)
+		if (typeof found === 'string') continue
+		hits.push(...found.hits)
+		total += found.total
 	}
-	return { hits, skipped }
+	return { hits, total, skipped }
+}
+
+/** What to look for in one file. */
+interface LineFinder {
+	readonly match: LineMatcher
+	readonly headingAt: (line: number) => string | undefined
+	/** How many hits to keep. The rest are counted. */
+	readonly maxHits: number
 }
 
 async function hitsIn(
 	file: string,
-	match: LineMatcher,
-	headings: readonly IndexedHeading[],
+	{ match, headingAt, maxHits }: LineFinder,
 	abortSignal: AbortSignal,
-): Promise<readonly SearchHit[] | 'binary' | 'line too long'> {
+): Promise<Omit<SearchedFiles, 'skipped'> | Unsearchable> {
 	const hits: SearchHit[] = []
 	const nextTurn = takingTurns(abortSignal)
-	let number = 0
+	let total = 0
+	let lineNumber = 0
 	let previous: string | undefined
-	/** The hit on the previous line, which this line comes after. */
-	let last: SearchHit | undefined
-	/** How many headings are at or above this line. */
-	let headingsAbove = 0
+	/** The hit on the previous line, waiting for this one to come after it. */
+	let pendingHit: SearchHit | undefined
 	for await (const lines of readLines(file, abortSignal)) {
 		if (typeof lines === 'string') return lines
 		for (const line of lines) {
 			await nextTurn()
-			number += 1
-			if (last !== undefined) hits.push({ ...last, after: [cutLine(line)] })
-			last = undefined
+			lineNumber += 1
+			if (pendingHit !== undefined) hits.push({ ...pendingHit, after: [cutLine(line)] })
+			pendingHit = undefined
 			const at = match(line)
-			if (at !== undefined) {
-				while ((headings[headingsAbove]?.line ?? Infinity) <= number) headingsAbove += 1
-				const heading = headings[headingsAbove - 1]?.path
-				last = {
+			if (at !== undefined) total += 1
+			if (at !== undefined && total <= maxHits) {
+				const heading = headingAt(lineNumber)
+				pendingHit = {
 					path: file,
-					line: number,
+					line: lineNumber,
 					text: cutLine(line, at),
 					before: previous === undefined ? [] : [cutLine(previous)],
 					after: [],
@@ -107,6 +127,6 @@ async function hitsIn(
 			previous = line
 		}
 	}
-	if (last !== undefined) hits.push(last)
-	return hits
+	if (pendingHit !== undefined) hits.push(pendingHit)
+	return { hits, total }
 }

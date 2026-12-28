@@ -55,15 +55,15 @@ describe('headingsOf', () => {
 		const headings = await headingsOf(`# ${'a'.repeat(maxHeadingLength * 10)}`, abortSignal)
 
 		// Assert
-		expect(headings[0]?.path).toBe(`# ${'a'.repeat(maxHeadingLength)}…`)
+		expect(headings?.[0]?.path).toBe(`# ${'a'.repeat(maxHeadingLength)}…`)
 	})
 
-	test('finds none in Markdown with a hundred quotes in each other', async ({ abortSignal }) => {
+	test('gives up on Markdown with a hundred quotes in each other', async ({ abortSignal }) => {
 		// Act
 		const headings = await headingsOf(`# Guide\n${'>'.repeat(100)}`, abortSignal)
 
 		// Assert
-		expect(headings).toEqual([])
+		expect(headings).toBeUndefined()
 	})
 
 	test.for([

@@ -5,15 +5,15 @@ import { HeadingIndex, type IndexedHeading } from '@mesh-flow/protocol'
 export type MountHeadings = ReadonlyMap<string, readonly IndexedHeading[]>
 
 /** What's read already, by index file. Its name holds a hash of the mount's content, so it never goes stale. */
-const known = new Map<string, MountHeadings>()
+const headingsByIndexFile = new Map<string, MountHeadings>()
 
-/** Reads the headings the build found in a mount, once per run. None without an index: it holds no Markdown. */
+/** Reads the headings the build found in a mount, once per run. None without an index: the build found no headings. */
 export async function mountHeadings(indexFile: string | undefined, abortSignal: AbortSignal): Promise<MountHeadings> {
 	if (indexFile === undefined) return new Map()
-	const kept = known.get(indexFile)
+	const kept = headingsByIndexFile.get(indexFile)
 	if (kept !== undefined) return kept
 	const index = HeadingIndex.parse(JSON.parse(await readFile(indexFile, { encoding: 'utf8', signal: abortSignal })))
 	const headings = new Map(index.map((entry) => [entry.file, entry.headings]))
-	known.set(indexFile, headings)
+	headingsByIndexFile.set(indexFile, headings)
 	return headings
 }

@@ -11,8 +11,8 @@ import { succeed } from '../src/exits/succeed.mts'
 import { builtMount, type MountedFile, type MountedPath } from '../src/mount/mount.mts'
 import { renderValue } from '../src/render/to-prompt.mts'
 import { maxLineLength } from '../src/search/cut-line.mts'
-import { longestLine } from '../src/search/line-reader.mts'
-import { searchFiles } from '../src/search/search-files.mts'
+import { maxSearchedLineLength } from '../src/search/line-reader.mts'
+import { maxKeptHits, searchFiles } from '../src/search/search-files.mts'
 import { maxHits } from '../src/search/search-result.mts'
 import { searchToolName } from '../src/search/search-tool.mts'
 import { longestTurn } from '../src/search/turns.mts'
@@ -117,7 +117,7 @@ describe("a mounted folder's search", () => {
 		// Arrange
 		const { mounted, folder } = await mountedFolder({ 'dump.sql': '', 'orders.sql': 'needle' })
 		const dump = path.join(folder, 'dump.sql')
-		await writeFile(dump, Buffer.alloc(longestLine + 1, 'a'))
+		await writeFile(dump, Buffer.alloc(maxSearchedLineLength + 1, 'a'))
 
 		// Act
 		const found = await mounted.search({ query: 'needle' }, { abortSignal })
@@ -263,6 +263,24 @@ describe("a mounted folder's search", () => {
 		)
 		expect(result).toHaveProperty('kept.length', 1)
 		expect(result).toHaveProperty('full', expect.stringContaining(`${matchCount}: match ${matchCount}`))
+	})
+
+	test('counts more matches than it keeps', async ({ abortSignal }) => {
+		// Arrange
+		const { mounted } = await mountedFolder({ 'a.txt': 'match\n'.repeat(maxKeptHits), 'b.txt': 'match\nmatch\n' })
+
+		// Act
+		const run = await runBody(async () => {
+			const found = await mounted.search({ query: 'match' }, { abortSignal })
+			return { total: found.total, text: await renderValue(found), full: await readFile(found.fullResult ?? '', 'utf8') }
+		})
+		const result = await run.result
+
+		// Assert
+		expect(result).toMatchObject({ total: maxKeptHits + 2 })
+		expect(result).toHaveProperty('text', expect.stringContaining(`The first ${maxKeptHits} are in ${run.workspace}`))
+		expect(result).toHaveProperty('full', expect.stringContaining(`\n${maxKeptHits}: match\n`))
+		expect(result).toHaveProperty('full', expect.not.stringContaining('b.txt'))
 	})
 
 	test('leaves no partial file when the full result cannot be written', async () => {
@@ -499,8 +517,8 @@ async function mountedFolder(
 	return { mounted: schemasIn(folder, await indexFile(index)), folder }
 }
 
-function schemasIn(folder: string, headings?: URL): MountedPath {
-	return builtMount('./schemas', { kind: 'folder', location: pathToFileURL(`${folder}/`), source: 'schemas', headings })
+function schemasIn(folder: string, headingsLocation?: URL): MountedPath {
+	return builtMount('./schemas', { kind: 'folder', location: pathToFileURL(`${folder}/`), source: 'schemas', headingsLocation })
 }
 
 /** A mounted `guide.md` with this text, and the headings the build found in it. */
@@ -511,7 +529,7 @@ async function mountedGuide(markdown: string, headings: readonly IndexedHeading[
 		kind: 'file',
 		location: pathToFileURL(file),
 		source: 'guide.md',
-		headings: await indexFile([{ file: '', headings: [...headings] }]),
+		headingsLocation: await indexFile([{ file: '', headings: [...headings] }]),
 		content: [markdown],
 	})
 }

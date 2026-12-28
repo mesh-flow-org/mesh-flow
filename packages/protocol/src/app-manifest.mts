@@ -6,7 +6,7 @@ export const appManifestFile = 'mesh-flow.json'
 
 /**
  * The folder in a built app that holds what it mounts (`mount`, imported Markdown), one folder per
- * content hash. The engine makes it read only once the app is unpacked in the sandbox.
+ * content hash, and next to it `<hash>.headings.json` when it has Markdown with headings. The engine makes it read only once the app is unpacked in the sandbox.
  */
 export const appMountsFolder = 'mounts'
 

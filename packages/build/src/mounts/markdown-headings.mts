@@ -55,14 +55,14 @@ const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/u
 const containers = new Set(['blockQuote', 'listOrdered', 'listUnordered'])
 
 /**
- * The headings of a Markdown text, each with the ones it falls under. Markdown with a hundred quotes
- * or lists opened in one line has none.
+ * The headings of a Markdown text, each with the ones it falls under, or nothing when a line opens a
+ * hundred quotes or lists, which takes too long to read.
  *
  * With many short lists the time grows with the square of the length: a changelog of a million
  * characters takes about three seconds.
  */
-export async function headingsOf(markdown: string, abortSignal: AbortSignal): Promise<readonly IndexedHeading[]> {
-	if (deeplyNested.test(markdown)) return []
+export async function headingsOf(markdown: string, abortSignal: AbortSignal): Promise<readonly IndexedHeading[] | undefined> {
+	if (deeplyNested.test(markdown)) return undefined
 	const above: Heading[] = []
 	return (await headingsIn(markdown.replace(byteOrderMark, ''), abortSignal)).map((heading) => {
 		while ((above.at(-1)?.depth ?? 0) >= heading.depth) above.pop()

@@ -100,8 +100,8 @@ export interface BuiltMount {
 	readonly location: URL
 	/** Where it is in the app's repository, POSIX. `.` for the repository itself. */
 	readonly source: string
-	/** The headings of the Markdown in it, when there are any: a `HeadingIndex` of `@mesh-flow/protocol`. */
-	readonly headings?: URL | undefined
+	/** The file with the headings of its Markdown, when there are any: a `HeadingIndex` of `@mesh-flow/protocol`. */
+	readonly headingsLocation?: URL | undefined
 	/** An imported file's text, with each relative link as the URL of its packed copy. */
 	readonly content?: readonly (string | URL)[]
 }
@@ -145,7 +145,7 @@ export function builtMount(relative: string, built?: BuiltMount): MountedPath | 
 		kind: built.kind,
 		path,
 		source: built.source,
-		...(built.headings === undefined ? {} : { headings: fileURLToPath(built.headings) }),
+		...(built.headingsLocation === undefined ? {} : { headingsFile: fileURLToPath(built.headingsLocation) }),
 	}
 	const shared = { path, [mountMarker]: true as const, [toPrompt]: refuse }
 	if (built.content === undefined) return Object.freeze({ kind: built.kind, search: mountSearch(target), ...shared })

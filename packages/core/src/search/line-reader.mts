@@ -1,13 +1,16 @@
 import { createReadStream } from 'node:fs'
 
-/** The next lines of a file, or why there are no more to search. */
-export type ReadLines = readonly string[] | 'binary' | 'line too long'
+/** Why a file can't be searched. */
+export type Unsearchable = 'binary' | 'line too long'
+
+/** The next lines of a file, or why it can't be searched after all. */
+export type LineBatch = readonly string[] | Unsearchable
 
 /**
  * The most characters of one line. A line is matched whole, so this is all of a file that has to fit
  * in memory, and Node can't hold a text of every size.
  */
-export const longestLine = 100_000_000
+export const maxSearchedLineLength = 100_000_000
 
 /** Marks a file as Unicode, and isn't part of its first line. */
 const byteOrderMark = /^\uFEFF/u
@@ -17,9 +20,9 @@ const lineBreak = /\r\n|\n|\r/u
 /**
  * Reads a text file a piece at a time, so its size doesn't matter, and gives the lines each piece
  * completes. It ends at the first sign that the file isn't text, or has a line of over
- * {@link longestLine} characters.
+ * {@link maxSearchedLineLength} characters.
  */
-export async function* readLines(file: string, abortSignal: AbortSignal): AsyncGenerator<ReadLines> {
+export async function* readLines(file: string, abortSignal: AbortSignal): AsyncGenerator<LineBatch> {
 	/** The start of a line whose end isn't read yet. */
 	let unfinished = ''
 	/** A carriage return a piece ended with: it's one line break with a newline that may come next. */
@@ -38,7 +41,7 @@ export async function* readLines(file: string, abortSignal: AbortSignal): AsyncG
 		// Added to the line without searching it again, so a long line takes no longer per character.
 		const lines = [unfinished + start, ...rest]
 		unfinished = lines.pop() ?? ''
-		if (unfinished.length > longestLine) {
+		if (unfinished.length > maxSearchedLineLength) {
 			yield 'line too long'
 			return
 		}

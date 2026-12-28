@@ -2,9 +2,9 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
-import { longestLine, readLines, type ReadLines } from '../src/search/line-reader.mts'
+import { maxSearchedLineLength, readLines, type LineBatch } from '../src/search/line-reader.mts'
 
-/** How much Node reads of a file at a time. */
+/** How much Node batches of a file at a time. */
 const pieceLength = 64 * 1024
 
 describe('readLines', () => {
@@ -49,7 +49,7 @@ describe('readLines', () => {
 		const file = await fileOf(`${'text\n'.repeat(pieceLength)}\0`)
 
 		// Act
-		const last = (await readsOf(file, abortSignal)).at(-1)
+		const last = (await batchesOf(file, abortSignal)).at(-1)
 
 		// Assert
 		expect(last).toBe('binary')
@@ -57,10 +57,10 @@ describe('readLines', () => {
 
 	test('stops at a line that is too long to hold', async ({ abortSignal }) => {
 		// Arrange
-		const file = await fileOf(Buffer.alloc(longestLine + 1, 'a'))
+		const file = await fileOf(Buffer.alloc(maxSearchedLineLength + 1, 'a'))
 
 		// Act
-		const read = await readsOf(file, abortSignal)
+		const read = await batchesOf(file, abortSignal)
 
 		// Assert
 		expect(read).toEqual(['line too long'])
@@ -68,13 +68,13 @@ describe('readLines', () => {
 })
 
 async function linesOf(file: string, abortSignal: AbortSignal): Promise<readonly string[]> {
-	return (await readsOf(file, abortSignal)).flat()
+	return (await batchesOf(file, abortSignal)).flat()
 }
 
-async function readsOf(file: string, abortSignal: AbortSignal): Promise<readonly ReadLines[]> {
-	const reads: ReadLines[] = []
-	for await (const read of readLines(file, abortSignal)) reads.push(read)
-	return reads
+async function batchesOf(file: string, abortSignal: AbortSignal): Promise<readonly LineBatch[]> {
+	const batches: LineBatch[] = []
+	for await (const batch of readLines(file, abortSignal)) batches.push(batch)
+	return batches
 }
 
 async function fileOf(content: string | Buffer): Promise<string> {

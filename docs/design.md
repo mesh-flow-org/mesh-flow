@@ -189,7 +189,8 @@ There is **no context compaction**. Workflows are shaped so a loop's context nev
   both go into a prompt by `.path`. The build packs them with the app, rewrites relative links in
   Markdown to their mounts, and puts a hash of the content in each path, so a loop that names a
   mount reruns when it changes. `${schemas.search}` lets the agent look things up in a mount instead
-  of reading all of it; the build indexes the headings of Markdown, so each hit says which it's under. An agent that has to change one works on `workspace.copy`.
+  of reading all of it; the build indexes the headings of Markdown, so each hit says which it's
+  under. An agent that has to change one works on `workspace.copy`.
 - **Tools cap their own output.** A tool that can produce a lot (test runs, logs, search) writes
   the full output to a file in the workspace and returns a summary plus the path. That is part of
   the tool, not an engine feature.
