@@ -24,6 +24,11 @@ Decided designs:
 - [npm-releases.md](npm-releases.md): publishing `@mesh-flow/*` to npm with independent versions,
   semantic-release and trusted publishing.
 
+Proposed:
+
+- [connector-ui.md](connector-ui.md): first-party connectors render their own tool calls in the
+  run view, with the generic bar as the fallback (issue #89).
+
 ## POC pattern
 
 The POCs follow the earlier prototype's pattern: a pnpm workspace, one `@pocs/<name>` project
