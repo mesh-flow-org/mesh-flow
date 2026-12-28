@@ -31,8 +31,8 @@ export interface StepBarOptions {
  * group its own steps as bars. Closed but for the latest and failed ones, so a long run reads as a
  * list of what happened.
  *
- * A call its connector has a view for shows that instead of a bar, always in full, with only the time
- * next to it.
+ * A call its connector has a view for shows that instead of a bar, always in full, with only its title
+ * and time above it.
  */
 export const StepBar = component<StepBarOptions>({
 	name: 'step-bar',
@@ -55,15 +55,23 @@ export const StepBar = component<StepBarOptions>({
 			)
 		}
 
-		/** A connector's view, after `before` and followed by `after`, until it throws: then `instead` takes the place of it all. */
+		/** A connector's view under its `caption` and followed by `after`, until it throws: then `instead` takes the place of it all. */
 		const connectorView = (
 			shown: ShownView,
-			{ before = [], after = [], instead }: { before?: HTMLElement[]; after?: HTMLElement[]; instead: () => HTMLElement },
+			{ caption, after = [], instead }: { caption: string[]; after?: HTMLElement[]; instead: () => HTMLElement },
 		) => {
 			const container = element('div', {
 				classes: styles.view,
 				children: [
-					...before,
+					element('div', {
+						classes: styles.caption,
+						children: caption.map((textContent, index) =>
+							element('span', {
+								classes: [cssClass(index === 0, styles.title)],
+								textContent,
+							}),
+						),
+					}),
 					create(ConnectorView, {
 						shown,
 						on: {
@@ -107,7 +115,10 @@ export const StepBar = component<StepBarOptions>({
 				)
 			const shown = shownViewOf(call, views)
 			if (shown === undefined) return genericChip()
-			return connectorView(shown, { instead: genericChip })
+			return connectorView(shown, {
+				caption: [call.title],
+				instead: genericChip,
+			})
 		}
 
 		const streamItem = (item: StreamItem, index: number) => {
@@ -169,12 +180,7 @@ export const StepBar = component<StepBarOptions>({
 		}
 		append(
 			connectorView(shown, {
-				before: [
-					element('div', {
-						classes: styles.time,
-						textContent: shownTime(step.at),
-					}),
-				],
+				caption: [step.title, shownTime(step.at)],
 				after: innerBars(),
 				instead: genericBar,
 			}),

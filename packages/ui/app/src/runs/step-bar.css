@@ -30,10 +30,11 @@ summary.header {
 	margin-bottom: var(--space-s);
 }
 
-.time {
+.caption {
+	display: flex;
+	gap: var(--space-s);
 	margin-bottom: var(--space-xs);
 	color: var(--color-muted);
-	text-align: right;
 }
 
 .body {
