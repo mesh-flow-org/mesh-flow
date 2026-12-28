@@ -22,8 +22,8 @@ const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: du
 async function openEngine(backend: SandboxBackend, abortSignal: AbortSignal) {
 	const directory = await temporaryDirectory()
 	const { findBuild } = countingBuild()
-	const images = sandboxImages({ backend, scratch: path.join(directory, 'image-builds'), log: () => undefined, findBuild, baseDigest })
-	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, () => undefined, images)
+	const images = sandboxImages({ backend, folder: path.join(directory, 'image-builds'), log: () => undefined, findBuild, baseDigest })
+	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 	onTestFinished(() => deployment.close())
 	const engine = await Engine.open(
 		{ backend, store: openRunStore(path.join(directory, 'runs')), deployment, layout: hostSandboxLayout },
@@ -97,8 +97,8 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const backend: SandboxBackend = { ...hostBackend(path.join(directory, 'sandboxes')), builtImages: () => neverSettles() }
-		const images = sandboxImages({ backend, scratch: path.join(directory, 'image-builds'), log: () => undefined })
-		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, () => undefined, images)
+		const images = sandboxImages({ backend, folder: path.join(directory, 'image-builds'), log: () => undefined })
+		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 		const removing = deployment.removeUnusedImages(() => new Set())
 
 		// Act

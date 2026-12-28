@@ -77,7 +77,7 @@ describe('buildFromDockerfile', () => {
 		const out = path.join(await temporaryDirectory(), 'image.tar')
 
 		// Act
-		await buildFromDockerfile({ dockerfile, sandbox, out, log: () => undefined, abortSignal })
+		await buildFromDockerfile({ dockerfile, sandbox, archive: out, log: () => undefined, abortSignal })
 
 		// Assert
 		const environment = { PATH: '/opt/tool/bin:/usr/bin', BASE: 'yes', TOOL_HOME: '/opt/tool', CHANNEL: 'stable' }
@@ -106,7 +106,7 @@ describe('buildFromDockerfile', () => {
 		const building = buildFromDockerfile({
 			dockerfile,
 			sandbox,
-			out: path.join(await temporaryDirectory(), 'image.tar'),
+			archive: path.join(await temporaryDirectory(), 'image.tar'),
 			log: () => undefined,
 			abortSignal,
 		})
@@ -124,7 +124,7 @@ describe('buildFromDockerfile', () => {
 		const building = buildFromDockerfile({
 			dockerfile,
 			sandbox,
-			out: path.join(await temporaryDirectory(), 'image.tar'),
+			archive: path.join(await temporaryDirectory(), 'image.tar'),
 			log: () => undefined,
 			abortSignal,
 		})
@@ -151,7 +151,7 @@ describe('buildFromDockerfile', () => {
 		const building = buildFromDockerfile({
 			dockerfile,
 			sandbox: hanging,
-			out: path.join(await temporaryDirectory(), 'image.tar'),
+			archive: path.join(await temporaryDirectory(), 'image.tar'),
 			log: () => undefined,
 			abortSignal: controller.signal,
 		})

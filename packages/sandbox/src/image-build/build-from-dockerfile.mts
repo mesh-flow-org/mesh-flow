@@ -42,7 +42,7 @@ export interface BuildFromDockerfileOptions {
 	readonly dockerfile: Dockerfile
 	readonly sandbox: BuildSandbox
 	/** The OCI archive to write. */
-	readonly out: string
+	readonly archive: string
 	readonly log: (line: string) => void
 	readonly abortSignal: AbortSignal
 }
@@ -130,7 +130,7 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 		environment: [...environment].map(([name, value]) => `${name}=${value}`),
 		workingDirectory,
 		...(user === undefined ? {} : { user: user.text }),
-		archive: options.out,
+		archive: options.archive,
 		abortSignal,
 	})
 }

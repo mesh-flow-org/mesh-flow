@@ -156,7 +156,7 @@ import { builtImageReference } from '@mesh-flow/sandbox'
 await backend.buildImage({
 	dockerfile: 'sandbox/Dockerfile',
 	context: 'sandbox',
-	out: 'image.tar',
+	archive: 'image.tar',
 	cpus: 2,
 	memoryMb: 2048,
 	log: console.log,

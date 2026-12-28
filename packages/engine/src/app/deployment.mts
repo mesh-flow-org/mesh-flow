@@ -8,11 +8,12 @@ import { AppManifest, appManifestFile } from '@mesh-flow/protocol'
 import { SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
+import type { ImageBuilding } from '../control/control-client.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
 import { copyTarball } from './copy-tarball.mts'
-import type { ImageBuilding, SandboxImages } from './sandbox-images.mts'
+import type { SandboxImages } from './sandbox-images.mts'
 
 /**
  * One deployed version of the app: its tarball, what it declares, and the sandbox its runs get. The
@@ -32,6 +33,14 @@ export interface DeploymentVersion {
 export interface DeployOptions {
 	/** Build a Dockerfile app's sandbox image even when one from the same source is there. */
 	readonly rebuild?: boolean
+}
+
+/** What {@link openDeployment} works with besides its folder. */
+export interface DeploymentOptions {
+	/** Where what goes wrong in the background is reported. Default: nowhere. */
+	readonly log?: (message: string) => void
+	/** How a version's sandbox is made ready. Default: only images on a registry, none built. */
+	readonly images?: SandboxImages
 }
 
 /**
@@ -101,12 +110,9 @@ const removeMaxRetries = 3
  * again at the next deploy, release or open. Only one process may use `root` at a time, since each
  * removes the versions it doesn't know.
  */
-export async function openDeployment(
-	root: string,
-	openAbortSignal: AbortSignal,
-	log: (message: string) => void = () => undefined,
-	images: SandboxImages = registryImagesOnly,
-): Promise<Deployment> {
+export async function openDeployment(root: string, openAbortSignal: AbortSignal, options: DeploymentOptions = {}): Promise<Deployment> {
+	const log = options.log ?? (() => undefined)
+	const images = options.images ?? registryImagesOnly
 	await mkdir(root, { recursive: true })
 	openAbortSignal.throwIfAborted()
 	let current = await loadCurrent(root).catch((error: unknown) => {
@@ -158,7 +164,7 @@ export async function openDeployment(
 	if (current !== undefined) await removeOldVersions(openAbortSignal)
 	openAbortSignal.throwIfAborted()
 	return Object.freeze({
-		deploy: (tarball, abortSignal, options) =>
+		deploy: (tarball, abortSignal, deployOptions) =>
 			queued(async () => {
 				abortSignal.throwIfAborted()
 				const version = (await sha256Of(tarball, abortSignal)).slice(0, versionLength)
@@ -166,13 +172,13 @@ export async function openDeployment(
 				const manifest = await manifestIn(tarball)
 				abortSignal.throwIfAborted()
 				// Before anything is written: a build that fails leaves the current version as it is.
-				const sandbox = await images.prepare(tarball, manifest, { rebuild: options?.rebuild === true }, abortSignal)
+				const sandbox = await images.prepare(tarball, manifest, { rebuild: deployOptions?.rebuild === true }, abortSignal)
 				// Runs may be copying it right now: a redeploy of the same build leaves it be.
 				if (!(await versionIsComplete(folder))) {
 					try {
 						await mkdir(folder, { recursive: true })
 						await copyTarball(tarball, path.join(folder, tarballFile), abortSignal)
-						await replaceFile(path.join(folder, sandboxFile), JSON.stringify(sandbox, null, '\t'), { abortSignal })
+						await writeSandbox(folder, sandbox, abortSignal)
 						// Written last: it marks the version complete.
 						await replaceFile(path.join(folder, appManifestFile), JSON.stringify(manifest, null, '\t'), { abortSignal })
 					} catch (error) {
@@ -182,7 +188,7 @@ export async function openDeployment(
 					}
 				} else {
 					// The same build, with its image built again: runs started before keep the image they have.
-					await replaceFile(path.join(folder, sandboxFile), JSON.stringify(sandbox, null, '\t'), { abortSignal })
+					await writeSandbox(folder, sandbox, abortSignal)
 				}
 				abortSignal.throwIfAborted()
 				await replaceFile(path.join(root, currentFile), version, { abortSignal })
@@ -333,4 +339,9 @@ async function listTarball(options: tar.TarOptionsWithAliasesAsyncFile): Promise
 	} catch (error) {
 		throw new EngineError('invalid', `${options.file} can't be read as a tarball (${messageOf(error)}): deploy what mesh-flow build wrote.`)
 	}
+}
+
+/** Writes the sandbox a version's runs get into its folder. */
+async function writeSandbox(folder: string, sandbox: SandboxSpecification, abortSignal: AbortSignal): Promise<void> {
+	await replaceFile(path.join(folder, sandboxFile), JSON.stringify(sandbox, null, '\t'), { abortSignal })
 }

@@ -158,9 +158,9 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 			abortSignal.throwIfAborted()
 			return images.has(reference)
 		},
-		async buildImage({ out, abortSignal }) {
+		async buildImage({ archive, abortSignal }) {
 			abortSignal.throwIfAborted()
-			await writeFile(out, '')
+			await writeFile(archive, '')
 		},
 		async builtImages(abortSignal) {
 			abortSignal.throwIfAborted()

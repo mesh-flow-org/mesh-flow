@@ -42,12 +42,17 @@ export const EngineBanner = component({
 		const show = (status: EngineStatus) => {
 			stopped.hidden = status !== 'stopped'
 			noAccess.hidden = status !== 'no-access'
-			if (status !== 'running') building.hidden = true
 		}
+		// Each read counts, so an answer that comes after a newer one doesn't undo it.
+		let reads = 0
 		const readBuilding = async () => {
-			if (engineStatus.value !== 'running') return
+			const thisRead = ++reads
+			if (engineStatus.value !== 'running') {
+				building.hidden = true
+				return
+			}
 			const answer = await read('/engine/app/building', ImageBuilding, abortSignal)
-			building.hidden = !answer.ok || answer.value === null
+			if (thisRead === reads) building.hidden = !answer.ok || answer.value === null
 		}
 		show(engineStatus.value)
 		void readBuilding()
