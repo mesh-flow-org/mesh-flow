@@ -22,13 +22,19 @@ function dockerfileOf(text: string): Dockerfile {
 
 /**
  * A build sandbox that records the commands it gets, answers `id` with `answers`, fails the commands
- * `fails` picks, and packs an empty root filesystem.
+ * `fails` picks, and packs an empty root filesystem. Its base image runs as `baseUser`, or root.
  */
-async function recordingSandbox(options: { answers?: Record<string, string>; fails?: (command: BuildCommand) => boolean } = {}) {
+async function recordingSandbox(
+	options: { answers?: Record<string, string>; fails?: (command: BuildCommand) => boolean; baseUser?: string } = {},
+) {
 	const outputFolder = await temporaryDirectory()
 	const commands: BuildCommand[] = []
 	const sandbox: BuildSandbox = {
-		base: { environment: ['PATH=/usr/bin', 'BASE=yes'], workingDirectory: '/' },
+		base: {
+			environment: ['PATH=/usr/bin', 'BASE=yes'],
+			workingDirectory: '/',
+			...(options.baseUser === undefined ? {} : { user: options.baseUser }),
+		},
 		outputFolder,
 		run: async (command) => {
 			commands.push(command)
@@ -100,6 +106,27 @@ describe('buildFromDockerfile', () => {
 		})
 	})
 
+	test("runs RUN steps as the base image's user, and WORKDIR and COPY as root", async ({ abortSignal }) => {
+		// Arrange
+		const dockerfile = dockerfileOf('FROM nginx-unprivileged:stable\nWORKDIR /site\nCOPY index.html ./\nRUN true\n')
+		const { sandbox, commands } = await recordingSandbox({
+			baseUser: '101',
+			answers: { '/bin/sh -c id -g "$1" 2>/dev/null || echo 0 mesh-flow-build 101': '101\n' },
+		})
+		const archive = path.join(await temporaryDirectory(), 'image.tar')
+
+		// Act
+		await buildFromDockerfile({ dockerfile, sandbox, archive, log: () => undefined, abortSignal })
+
+		// Assert
+		const [, makeFolder, copy, run] = commands
+		expect(makeFolder).toMatchObject({ command: ['mkdir', '-p', '/site'], userId: 0 })
+		expect(copy?.command.slice(-2)).toEqual(['/site', 'index.html'])
+		expect(copy).toMatchObject({ userId: 0, network: false })
+		expect(run).toMatchObject({ command: ['/bin/sh', '-c', 'true'], userId: 101, groupId: 101, network: true })
+		expect(await configOf(archive, abortSignal)).toMatchObject({ config: { User: '101' } })
+	})
+
 	test('says which line failed, with what its command wrote', async ({ abortSignal }) => {
 		// Arrange
 		const dockerfile = dockerfileOf('FROM node:26-slim\nRUN apt-get install -y nothing\n')
@@ -149,7 +176,7 @@ describe('buildFromDockerfile', () => {
 		expect(await configOf(archive, abortSignal)).toMatchObject({ config: { Env: ['PATH=/usr/bin', 'BASE=yes', 'A=after', 'B=before'] } })
 	})
 
-	test('refuses a COPY source that leads out of the build context', async ({ abortSignal }) => {
+	test('refuses a COPY source that leaves the build context', async ({ abortSignal }) => {
 		// Arrange
 		const dockerfile = dockerfileOf('FROM node:26-slim\nCOPY ../../etc/passwd /copied\n')
 		const { sandbox, commands } = await recordingSandbox()
@@ -164,7 +191,7 @@ describe('buildFromDockerfile', () => {
 		})
 
 		// Assert
-		await expect(building).rejects.toThrow('Line 2 of the Dockerfile failed: COPY ../../etc/passwd leads out of the build context.')
+		await expect(building).rejects.toThrow('Line 2 of the Dockerfile failed: COPY ../../etc/passwd leaves the build context.')
 		expect(commands).toEqual([])
 	})
 

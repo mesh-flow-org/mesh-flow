@@ -75,16 +75,29 @@ await sandbox.writeFile('/srv/runtime.mjs', runtimeSource, abortSignal)
 await sandbox.startInBackground(['node', '/srv/runtime.mjs'], { abortSignal, logFile: '/var/log/runtime.log' })
 ```
 
-### Run an image the engine built
+### Images built from a Dockerfile
 
-An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it as an OCI archive, with Docker or Podman or with `buildImage` (see [Images built from a Dockerfile](#images-built-from-a-dockerfile)), and imports it under the name `builtImageReference` gives a tag of that build's own. A sandbox is then created from that name, with no registry. An image already there is kept as it is, since its name is its build's own. `builtImages` lists the images built here, which is how unused ones are found, and `removeImage` takes one away once nothing uses it:
+An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it into an OCI archive with Docker or Podman, or, on a machine without either, with `buildImage` on the backend itself: each step runs in a sandbox of its base image that reaches the network, so a `RUN` can install software, and the result is packed from inside it. `importImage` then imports the archive under the name `builtImageReference` gives a tag of that build's own, and a sandbox is created from that name, with no registry. An image already there is kept as it is, since its name is its build's own. `hasImage` says whether one is there, `builtImages` lists the images built here, which is how unused ones are found, and `removeImage` takes one away once nothing uses it:
 
 ```ts
 import { randomBytes } from 'node:crypto'
 import { builtImageReference } from '@mesh-flow/sandbox'
 
-const image = builtImageReference(randomBytes(16).toString('hex'))
-await backend.importImage('/var/lib/mesh-flow/image.tar', image, abortSignal)
+const tagBytes = 16
+const archive = 'image.tar'
+await backend.buildImage({
+	dockerfile: 'sandbox/Dockerfile',
+	context: 'sandbox',
+	archive,
+	cpus: 2,
+	memoryMb: 2048,
+	log: console.log,
+	abortSignal,
+})
+
+// Any hex tag of 16 to 64 digits names it; the engine takes a random one for each build.
+const image = builtImageReference(randomBytes(tagBytes).toString('hex'))
+await backend.importImage(archive, image, abortSignal)
 
 const built = await backend.create(
 	{
@@ -101,6 +114,15 @@ for (const listed of await backend.builtImages(abortSignal)) {
 	if (!inUse.has(listed)) await backend.removeImage(listed, abortSignal)
 }
 ```
+
+What such a build needs and does differently from a Docker build:
+
+- The base image needs `/bin/sh`, `cp` and GNU `tar`, which a build runs inside it: a distroless image can't be built this way. Extended attributes, such as file capabilities, aren't packed.
+- A `RUN` reaches the network directly, without the host's proxy settings, so on a host that only reaches the internet through a proxy, a step that downloads something fails.
+- A step's output is logged once the step is done, not as it goes.
+- gVisor starts a sandbox as root whatever the image's `USER` says; the user only applies to the build's own `RUN` steps there.
+- The base image is pulled pinned to the digest the engine looked up, when it could, and that pull is removed once the build is done.
+- Closing the backend stops a build and removes its sandbox, and the next build removes one that a crash left.
 
 ### Pause and resume
 
@@ -149,37 +171,6 @@ const paused = await abortable(sandbox.pause(deadline), deadline)
 const createVm = (): Promise<{ kill(): Promise<void> }> => sdk.vms.create({ image: 'node:26-slim' })
 const vm = await abortable(createVm(), deadline, (late) => late.kill())
 ```
-
-### Images built from a Dockerfile
-
-The engine builds an app's Dockerfile into an OCI archive and imports it, so a sandbox is created from an image no registry has. `importImage`, `hasImage`, `builtImages` and `removeImage` keep those images; name one with `builtImageReference(hash)`. On a machine without Docker or Podman, `buildImage` builds the Dockerfile on the backend itself: each step runs in a sandbox of its base image that reaches the network, so a `RUN` can install software, and the result is packed from inside it.
-
-```ts
-import { randomBytes } from 'node:crypto'
-import { builtImageReference } from '@mesh-flow/sandbox'
-
-const resources = { cpus: 2, memoryMb: 2048 }
-await backend.buildImage({
-	dockerfile: 'sandbox/Dockerfile',
-	context: 'sandbox',
-	archive: 'image.tar',
-	...resources,
-	log: console.log,
-	abortSignal,
-})
-// Any hash in hex names it; the engine takes a random one for each build.
-const image = builtImageReference(randomBytes(16).toString('hex'))
-await backend.importImage('image.tar', image, abortSignal)
-const sandbox = await backend.create({ image, ...resources }, abortSignal)
-```
-
-What such a build needs and does differently from a Docker build:
-
-- The base image needs `/bin/sh`, `cp` and GNU `tar`, which a build runs inside it: a distroless image can't be built this way. Extended attributes, such as file capabilities, aren't packed.
-- A `RUN` reaches the network directly, without the host's proxy settings, so on a host that only reaches the internet through a proxy, a step that downloads something fails.
-- A step's output is logged once the step is done, not as it goes.
-- gVisor starts a sandbox as root whatever the image's `USER` says; the user only applies to the build's own `RUN` steps there.
-- Closing the backend stops a build and removes its sandbox, and the next build removes one that a crash left.
 
 ## Setting up E2B
 

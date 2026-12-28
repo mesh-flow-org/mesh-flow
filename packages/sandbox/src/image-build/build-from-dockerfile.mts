@@ -1,11 +1,13 @@
 import path from 'node:path'
 import {
 	copySourcePath,
-	isCopyPattern,
-	writeOciArchive,
 	type Dockerfile,
 	type DockerfileStep,
 	type ImageStart,
+	isCopyPattern,
+	leavesBuildContext,
+	messageOf,
+	writeOciArchive,
 } from '@mesh-flow/sandbox-image'
 import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
@@ -98,7 +100,7 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 		} catch (error) {
 			// What a step's tool throws on an abort says less than why the build was aborted.
 			if (abortSignal.aborted) throw abortSignal.reason
-			throw new Error(`Line ${String(step.line)} of the Dockerfile failed: ${error instanceof Error ? error.message : String(error)}`, {
+			throw new Error(`Line ${String(step.line)} of the Dockerfile failed: ${messageOf(error)}`, {
 				cause: error,
 			})
 		}
@@ -175,12 +177,12 @@ async function applyStep(state: BuildState, step: DockerfileStep, context: StepC
 }
 
 /**
- * Where a `COPY` source is in the build context, relative to it. A source that leads out of it is
+ * Where a `COPY` source is in the build context, relative to it. A source that leaves it is
  * refused, as a Docker build refuses it.
  */
 function contextPath(source: string): string {
 	const relative = copySourcePath(source)
-	if (relative === '..' || relative.startsWith('../')) throw new Error(`COPY ${source} leads out of the build context.`)
+	if (leavesBuildContext(relative)) throw new Error(`COPY ${source} leaves the build context.`)
 	return relative === '' ? '.' : relative
 }
 
@@ -215,7 +217,7 @@ for pattern in "$@"; do
 		fi
 	done
 	if [ "$matched" = no ]; then
-		echo "COPY $pattern matches no file in the build context." >&2
+		echo "COPY $pattern matches no file that .dockerignore doesn't leave out." >&2
 		exit 1
 	fi
 done`

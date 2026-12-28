@@ -16,3 +16,8 @@ export function copySourcePath(source: string): string {
 	const normalized = path.posix.normalize(source.replace(/^\/+/, '') || '.').replace(/\/+$/, '')
 	return normalized === '.' ? '' : normalized
 }
+
+/** Whether a {@link copySourcePath} leaves the build context, which a Docker build refuses. */
+export function leavesBuildContext(relative: string): boolean {
+	return relative === '..' || relative.startsWith('../')
+}

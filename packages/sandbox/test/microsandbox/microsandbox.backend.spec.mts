@@ -1,6 +1,6 @@
 import { duration } from '@mesh-flow/duration'
-import { neverSettles, test as withFixtures } from '@mesh-flow/test-support'
-import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
+import { neverSettles, settlesWithin, test } from '@mesh-flow/test-support'
+import { beforeEach, describe, expect, onTestFinished, vi } from 'vitest'
 import { builtImageReference } from '../../src/built-image.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
 
@@ -31,7 +31,7 @@ const sdk = vi.hoisted(() => {
 		ImageNotFoundError,
 		Image: {
 			list: (): Promise<{ reference: string }[]> => Promise.resolve([]),
-			// An import the SDK never finishes.
+			// An import the SDK never finishes: hoisted above the imports, so without neverSettles.
 			load: vi.fn((_archive: string, _options: { tag: string }) => new Promise<void>(() => undefined)),
 			remove: vi.fn((_reference: string) => Promise.reject(new ImageNotFoundError('gone'))),
 		},
@@ -50,6 +50,12 @@ const { microsandboxBackend } = await import('../../src/microsandbox/microsandbo
 
 const specification: SandboxSpecification = { image: 'node:26-slim', cpus: 1, memoryMb: 512 }
 
+/** How long a close may take once the SDK's work it waits for is let go. */
+const promptly = duration.of('2s')
+
+/** A signal no caller aborts: only the backend's close stops the work. */
+const neverAborted = new AbortController().signal
+
 describe('microsandbox backend, on a fake SDK', () => {
 	beforeEach(() => {
 		sdk.remove.mockClear()
@@ -61,7 +67,7 @@ describe('microsandbox backend, on a fake SDK', () => {
 	test('close waits for a create the SDK finishes late, and removes the VM it made', async () => {
 		// Arrange
 		const backend = microsandboxBackend()
-		const creating = backend.create(specification, new AbortController().signal)
+		const creating = backend.create(specification, neverAborted)
 		creating.catch(() => undefined)
 		const vm: FakeVm = { name: 'mesh-flow-0123456789ab', kill: vi.fn(() => Promise.resolve()) }
 
@@ -100,21 +106,21 @@ describe('microsandbox backend, on a fake SDK', () => {
 	test('close settles when the SDK never finishes a create, once its signal aborts', async () => {
 		// Arrange
 		const backend = microsandboxBackend()
-		const creating = backend.create(specification, new AbortController().signal)
+		const creating = backend.create(specification, neverAborted)
 		creating.catch(() => undefined)
 
 		// Act
 		const closing = backend.close(duration.of('100ms').toAbortSignal())
 
 		// Assert
-		await expect(closing).resolves.toBeUndefined()
+		await expect(settlesWithin(closing, promptly)).resolves.toBeUndefined()
 		await expect(creating).rejects.toThrow('closed')
 	})
 
 	test('close settles when the SDK never finishes an import, once its signal aborts', async () => {
 		// Arrange
 		const backend = microsandboxBackend()
-		const importing = backend.importImage('/images/built.tar', builtImageReference('a'.repeat(64)), new AbortController().signal)
+		const importing = backend.importImage('/images/built.tar', builtImageReference('a'.repeat(64)), neverAborted)
 		importing.catch(() => undefined)
 		await vi.waitFor(() => {
 			expect(sdk.Image.load).toHaveBeenCalled()
@@ -124,11 +130,11 @@ describe('microsandbox backend, on a fake SDK', () => {
 		const closing = backend.close(duration.of('100ms').toAbortSignal())
 
 		// Assert
-		await expect(closing).resolves.toBeUndefined()
+		await expect(settlesWithin(closing, promptly)).resolves.toBeUndefined()
 		await expect(importing).rejects.toThrow('closed')
 	})
 
-	withFixtures('removing an image that a removal at the same time took away is fine', async ({ abortSignal }) => {
+	test('removing an image that a removal at the same time took away is fine', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
 		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
@@ -141,7 +147,7 @@ describe('microsandbox backend, on a fake SDK', () => {
 		expect(sdk.Image.remove).toHaveBeenCalledOnce()
 	})
 
-	withFixtures('loads an image once when several callers import it at the same time', async ({ abortSignal }) => {
+	test('loads an image once when several callers import it at the same time', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
 		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
@@ -156,7 +162,7 @@ describe('microsandbox backend, on a fake SDK', () => {
 		expect(sdk.Image.load).toHaveBeenCalledOnce()
 	})
 
-	withFixtures('removes an image only after an import of it that is still going', async ({ abortSignal }) => {
+	test('removes an image only after an import of it that is still going', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
 		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
@@ -181,7 +187,7 @@ describe('microsandbox backend, on a fake SDK', () => {
 		await expect(removing).rejects.toThrow('Not waiting any more.')
 	})
 
-	withFixtures('imports an image only after a removal of it that is still going', async ({ abortSignal }) => {
+	test('imports an image only after a removal of it that is still going', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
 		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))

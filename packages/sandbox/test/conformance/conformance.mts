@@ -5,7 +5,7 @@ import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
-import { writeOciArchive } from '@mesh-flow/sandbox-image'
+import { baseImageDigest, pinnedImage, writeOciArchive } from '@mesh-flow/sandbox-image'
 import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { afterAll, describe, expect, onTestFinished, test } from 'vitest'
 import ts from 'typescript'
@@ -358,6 +358,37 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect(log).toContain('Step 7 of 10: line 8, RUN')
 			},
 			duration.of('15m').to('ms'),
+		)
+
+		test.skipIf(!buildsImagesItself)(
+			"builds on the base image pinned to the digest it's given, and removes that pull once done",
+			async () => {
+				// Arrange
+				const scratch = await temporaryDirectory()
+				const dockerfile = path.join(scratch, 'Dockerfile')
+				await writeFile(dockerfile, `FROM ${image}\nRUN true\n`)
+				const lookedUp = await baseImageDigest(image, timeout())
+				if (!lookedUp.success) throw new Error(lookedUp.problem)
+				const pinned = pinnedImage(image, lookedUp.digest)
+				const log: string[] = []
+
+				// Act
+				await backend.buildImage({
+					dockerfile,
+					context: scratch,
+					archive: path.join(scratch, 'image.tar'),
+					baseDigest: lookedUp.digest,
+					cpus: 1,
+					memoryMb: 1024,
+					log: (line) => log.push(line),
+					abortSignal: timeout(duration.of('8m')),
+				})
+
+				// Assert
+				expect(log).toContain(`Pulling ${pinned}.`)
+				expect(await backend.hasImage(pinned, timeout())).toBe(false)
+			},
+			duration.of('10m').to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(

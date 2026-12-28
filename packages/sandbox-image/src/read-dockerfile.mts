@@ -67,7 +67,7 @@ export function readDockerfile(text: string): DockerfileReading {
 			const image = fromImage(instruction)
 			const isSecondFrom = sawFrom
 			sawFrom = true
-			if (isSecondFrom) addProblem('only one FROM is supported: multi-stage builds are left out.')
+			if (isSecondFrom) addProblem("only one FROM is supported: multi-stage builds aren't.")
 			else if (typeof image === 'string') base = image
 			else addProblem(image.problem)
 			continue
@@ -95,7 +95,7 @@ const quoteOrVariable = /["'$]/
 function fromImage(instruction: Instruction): string | Problem {
 	const [image, ...rest] = instruction.getArguments().map((argument) => argument.getValue())
 	if (flagNames(instruction).length > 0) return { problem: 'FROM takes no flags, such as --platform.' }
-	if (rest.length > 0) return { problem: 'FROM takes only an image: stage names (AS) are left out with multi-stage builds.' }
+	if (rest.length > 0) return { problem: "FROM takes only an image: stage names (AS) are for multi-stage builds, which aren't supported." }
 	if (image === undefined) return { problem: 'FROM names no image.' }
 	if (image.includes('$')) return { problem: 'FROM takes no variables: name the image itself.' }
 	return image
@@ -148,7 +148,7 @@ function stepOf(instruction: Instruction, keyword: string, line: number): Docker
 
 /** Why a `COPY` with the flag `flag` is refused, and what to write instead. */
 function copyFlagProblem(flag: string): string {
-	if (flag === 'from') return 'COPY takes no --from: it copies from another stage, and multi-stage builds are left out.'
+	if (flag === 'from') return "COPY takes no --from: it copies from another stage, and multi-stage builds aren't supported."
 	if (flag === 'chown' || flag === 'chmod') return `COPY takes no --${flag}: set the owner and mode with a RUN after it.`
 	return `COPY takes no flags, such as --${flag}.`
 }
@@ -166,10 +166,12 @@ function execForm(content: string): string | readonly string[] | undefined {
 	}
 }
 
+/** The names of an instruction's `--` flags, without the dashes. */
 function flagNames(instruction: Instruction): readonly string[] {
 	return instruction instanceof ModifiableInstruction ? instruction.getFlags().map((flag) => flag.getName()) : []
 }
 
+/** Whether a `RUN` or `COPY` has a heredoc (`<<EOF`). */
 function hasHeredoc(instruction: Instruction): boolean {
 	return (instruction instanceof Run || instruction instanceof Copy) && instruction.getHeredocs().length > 0
 }

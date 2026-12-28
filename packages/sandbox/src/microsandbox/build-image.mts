@@ -1,14 +1,16 @@
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { imageStartOf, pinnedImage } from '@mesh-flow/sandbox-image'
+import { imageStartOf, messageOf } from '@mesh-flow/sandbox-image'
 import { Image, Sandbox as MicrosandboxSdkSandbox, type MountBuilder } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import type { BackendLifetime } from '../backend-lifetime.mts'
+import { buildBase } from '../image-build/build-base.mts'
 import { buildContextMount, buildFromDockerfile, buildOutputMount, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
 import { failedCommandMessage } from '../image-build/failed-command.mts'
 import { readDockerfileAt } from '../image-build/read-dockerfile-at.mts'
 import type { BackendImageBuild } from '../sandbox-backend.mts'
+import { removeImageIfThere } from './remove-image.mts'
 import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mts'
 
 /** The SDK's mount builder, which its sandbox builder types loosely. */
@@ -36,9 +38,9 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 	const dockerfile = await readDockerfileAt(build.dockerfile, abortSignal)
 	const outputFolder = await mkdtemp(`${build.archive}.output-`)
 	const name = `${buildVmPrefix}${randomBytes(buildIdBytes).toString('hex')}`
+	const { image: base, pinnedByBuild } = buildBase(dockerfile.base, build.baseDigest)
 	try {
 		await removeLeftOverBuilds(lifetime, abortSignal)
-		const base = build.baseDigest === undefined ? dockerfile.base : pinnedImage(dockerfile.base, build.baseDigest)
 		build.log(`Pulling ${base}.`)
 		// Tracked before it's created, so closing the backend removes it even while a step runs.
 		lifetime.track(name, (removeAbortSignal) => abortable(lifetime.keep(removeSandboxAndSnapshots(name)), removeAbortSignal))
@@ -80,8 +82,13 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 	} finally {
 		lifetime.untrack(name)
 		await lifetime.keep(removeSandboxAndSnapshots(name)).catch((error: unknown) => {
-			build.log(`Removing the build VM ${name} failed: ${error instanceof Error ? error.message : String(error)}`)
+			build.log(`Removing the build VM ${name} failed: ${messageOf(error)}`)
 		})
+		if (pinnedByBuild) {
+			await lifetime.keep(removeImageIfThere(base)).catch((error: unknown) => {
+				build.log(`Removing the base image ${base} failed: ${messageOf(error)}`)
+			})
+		}
 		await rm(outputFolder, { recursive: true, force: true })
 	}
 }

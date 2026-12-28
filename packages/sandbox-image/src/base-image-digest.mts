@@ -1,5 +1,6 @@
 import { duration, type Duration } from '@mesh-flow/duration'
 import { parseImageName } from './image-name.mts'
+import { messageOf } from './message-of.mts'
 import { digestPattern, manifestAccept } from './oci.mts'
 
 /** How long looking up a digest may take before the registry counts as unreachable. */
@@ -51,7 +52,7 @@ export async function baseImageDigest(
 		}
 		return {
 			success: false,
-			problem: `${registry} can't be reached to look up ${image}: ${error instanceof Error ? error.message : String(error)}`,
+			problem: `${registry} can't be reached to look up ${image}: ${messageOf(error)}`,
 		}
 	}
 }

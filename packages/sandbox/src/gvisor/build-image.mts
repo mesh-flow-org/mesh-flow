@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { pinnedImage } from '@mesh-flow/sandbox-image'
+import { messageOf } from '@mesh-flow/sandbox-image'
 import type { BackendLifetime } from '../backend-lifetime.mts'
+import { buildBase } from '../image-build/build-base.mts'
 import { buildContextMount, buildFromDockerfile, buildOutputMount, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
 import { shell } from '../image-build/build-shell.mts'
 import { failedCommandMessage } from '../image-build/failed-command.mts'
@@ -53,9 +54,9 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 	const id = `build-${randomBytes(buildIdBytes).toString('hex')}`
 	const directory = path.join(layout.builds, id)
 	const outputFolder = path.join(directory, 'output')
+	const { image: base, pinnedByBuild } = buildBase(dockerfile.base, build.baseDigest)
 	try {
 		await removeLeftOverBuilds(config, layout, abortSignal)
-		const base = build.baseDigest === undefined ? dockerfile.base : pinnedImage(dockerfile.base, build.baseDigest)
 		build.log(`Pulling ${base}.`)
 		const rootfs = await images.get(base, abortSignal)
 		await mkdir(outputFolder, { recursive: true })
@@ -115,8 +116,13 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 	} finally {
 		lifetime.untrack(id)
 		await lifetime.keep(removeBuild(config, id, directory, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
-			build.log(`Removing the build ${id} failed: ${error instanceof Error ? error.message : String(error)}`)
+			build.log(`Removing the build ${id} failed: ${messageOf(error)}`)
 		})
+		if (pinnedByBuild) {
+			await lifetime.keep(images.remove(base, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
+				build.log(`Removing the base image ${base} failed: ${messageOf(error)}`)
+			})
+		}
 	}
 }
 
