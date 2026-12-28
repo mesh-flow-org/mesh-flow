@@ -9,11 +9,15 @@ const destroyTimeout = duration.of('30s')
 /** The oldest Node.js major a sandbox image may have: the runtime's own `engines`. */
 const minimumNodeMajor = 26
 
-/** Makes the folders it's given and checks it can write in them, as the engine does when a run starts. */
-const writableFoldersScript = 'mkdir -p "$@" && for folder in "$@"; do test -w "$folder" || exit 1; done'
-
-/** What the check's script is called, as its `$0`, before the folders it gets. */
-const scriptName = 'mesh-flow-check'
+/**
+ * Makes the folders it's given and checks it can write in them, as the engine does when a run
+ * starts. Run by the image's own `node`, which the check found first, so it needs no shell.
+ */
+const writableFoldersScript = `const { accessSync, constants, mkdirSync } = require('node:fs')
+for (const folder of process.argv.slice(1)) {
+	mkdirSync(folder, { recursive: true })
+	accessSync(folder, constants.W_OK)
+}`
 
 /**
  * What's wrong with a sandbox from `specification`, or nothing: the app runs on the image's own
@@ -41,7 +45,7 @@ export async function checkSandboxImage(
 		if (major < minimumNodeMajor) {
 			return `The sandbox image has Node.js ${version}; the app needs ${String(minimumNodeMajor)} or newer.`
 		}
-		const folders = await exec(['/bin/sh', '-c', writableFoldersScript, scriptName, layout.app, layout.mailbox])
+		const folders = await exec(['node', '-e', writableFoldersScript, layout.app, layout.mailbox])
 		if (folders.exitCode !== 0) {
 			return `The sandbox image's user can't write ${layout.app} and ${layout.mailbox}, where the engine puts the app: the base image or a USER line set that user, so end the Dockerfile with USER root.`
 		}
