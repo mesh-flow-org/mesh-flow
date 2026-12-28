@@ -75,6 +75,29 @@ await sandbox.writeFile('/srv/runtime.mjs', runtimeSource, abortSignal)
 await sandbox.startInBackground(['node', '/srv/runtime.mjs'], { abortSignal, logFile: '/var/log/runtime.log' })
 ```
 
+### Run an image the engine built
+
+An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it as an OCI archive and imports it under the name `builtImageReference` gives its source hash. A sandbox is then created from that name, with no registry. An image already there is kept as it is, since its name says what it holds, and `removeImage` takes it away once nothing uses it:
+
+```ts
+import { builtImageReference } from '@mesh-flow/sandbox'
+
+const image = builtImageReference(imageSourceHash)
+if (!(await backend.hasImage(image, abortSignal))) await backend.importImage('/var/lib/mesh-flow/image.tar', image, abortSignal)
+
+const built = await backend.create(
+	{
+		image,
+		cpus: 2,
+		memoryMb: 2048,
+	},
+	abortSignal,
+)
+
+// Once no version or run uses it any more:
+await backend.removeImage(image, abortSignal)
+```
+
 ### Pause and resume
 
 The samples below go on from the one above, with its `backend`, `sandbox` and `abortSignal`. A run that waits for a human pauses its sandbox and keeps the paused state in the run record. It is plain JSON, and `PausedSandbox` parses it back:
@@ -197,6 +220,7 @@ const backend = e2bBackend({ apiKey, domain: 'e2b.internal.example', templates: 
 
 - **Timers across a pause.** E2B stops the guest's monotonic clock, so a `setTimeout` inside the sandbox doesn't count paused time. gVisor's does. Wall-clock waits belong in the engine. `Date.now()` is right after a resume everywhere.
 - **E2B** builds sandboxes from templates, not images: `templates` maps each image to one, and the template fixes CPUs and memory. A sandbox runs at most `timeout` (a `Duration`, 24 hours by default) before E2B pauses it by itself, which limits what an engine that died leaves running.
+- **Built images.** gVisor unpacks an imported archive as it unpacks a pull, and microsandbox loads it with its SDK. E2B builds templates from a Dockerfile itself, so it refuses an import.
 - **microsandbox** refuses a full snapshot while it manages a running job, which is why `startInBackground` uses `setsid -f` instead.
 - **gVisor** needs Linux and root (`runsc: ['sudo', 'runsc']` otherwise). A pause writes all memory to disk before it returns: under a second on a fast disk, seconds on a slow one. Processes started with `runsc exec` don't survive a checkpoint, only the container's init and its children, so the init is a small shell that starts each `startInBackground` process as its own child. Its options:
   - `directory`: images, bundles, checkpoints and runsc's state. Keep it across restarts.

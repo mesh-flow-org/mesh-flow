@@ -1,4 +1,4 @@
-import { Image, Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
+import { Image, ImageNotFoundError, Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
@@ -21,6 +21,12 @@ import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mt
  */
 export function microsandboxBackend(): SandboxBackend {
 	const lifetime = new BackendLifetime()
+	/**
+	 * The last import or removal asked for on each image, while it hasn't settled. What happens to
+	 * one image happens in the order it was asked for, so an import and a removal never cross, and
+	 * an import after an import finds the image there.
+	 */
+	const lastWork = new Map<string, Promise<void>>()
 
 	/**
 	 * The SDK takes no signals: a create or restore keeps going after an abort. `close` waits for
@@ -34,6 +40,28 @@ export function microsandboxBackend(): SandboxBackend {
 		const discard = (late: MicrosandboxSdkSandbox) => lifetime.keep(removeSandbox(late))
 		const sandbox = await abortable(lifetime.keep(starting), bound, discard)
 		return new MicrosandboxSandbox(sandbox, specification, lifetime)
+	}
+
+	/**
+	 * Runs `work` on an image after what was asked for on it before, kept for close. Work whose
+	 * caller has stopped waiting by its turn doesn't start.
+	 */
+	function queue(reference: string, abortSignal: AbortSignal, work: () => Promise<void>): Promise<void> {
+		const before = lastWork.get(reference) ?? Promise.resolve()
+		const queued = lifetime.keep(
+			before
+				.catch(() => undefined)
+				.then(() => {
+					abortSignal.throwIfAborted()
+					return work()
+				}),
+		)
+		lastWork.set(reference, queued)
+		const forget = () => {
+			if (lastWork.get(reference) === queued) lastWork.delete(reference)
+		}
+		queued.then(forget, forget)
+		return queued
 	}
 
 	async function hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean> {
@@ -94,7 +122,10 @@ export function microsandboxBackend(): SandboxBackend {
 
 		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
-			await abortable(lifetime.keep(Image.load(archive, { tag: reference })), bound)
+			await abortable(
+				queue(reference, bound, () => loadIfMissing(archive, reference)),
+				bound,
+			)
 		},
 
 		hasImage,
@@ -111,8 +142,10 @@ export function microsandboxBackend(): SandboxBackend {
 
 		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
-			if (!(await hasImage(reference, bound))) return
-			await abortable(lifetime.keep(Image.remove(reference)), bound)
+			await abortable(
+				queue(reference, bound, () => removeIfThere(reference)),
+				bound,
+			)
 		},
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
@@ -125,6 +158,25 @@ function builtReferenceOf(listed: string): string | undefined {
 	if (start === -1) return undefined
 	const reference = listed.slice(start)
 	return isBuiltImage(reference) ? reference : undefined
+}
+
+/**
+ * Loads the image in an OCI archive, unless it's there: a built image is named by what it was built
+ * from, so one already here is the same.
+ */
+async function loadIfMissing(archive: string, reference: string): Promise<void> {
+	if ((await Image.list()).some((image) => sameReference(image.reference, reference))) return
+	await Image.load(archive, { tag: reference })
+}
+
+/** Removes an image when it's there: one already gone, also by a removal at the same time, is fine. */
+async function removeIfThere(reference: string): Promise<void> {
+	try {
+		await Image.remove(reference)
+	} catch (error) {
+		if (error instanceof ImageNotFoundError) return
+		throw error
+	}
 }
 
 /** Whether the SDK's name for an image is `reference`, which it may write out in full, as `docker.io/library/…` for one on Docker Hub. */
