@@ -33,7 +33,7 @@ const sdk = vi.hoisted(() => {
 			list: (): Promise<{ reference: string }[]> => Promise.resolve([]),
 			// An import the SDK never finishes: hoisted above the imports, so without neverSettles.
 			load: vi.fn((_archive: string, _options: { tag: string }) => new Promise<void>(() => undefined)),
-			remove: vi.fn((_reference: string) => Promise.reject(new ImageNotFoundError('gone'))),
+			remove: vi.fn((_reference: string): Promise<undefined> => Promise.reject(new ImageNotFoundError('gone'))),
 		},
 	}
 })
