@@ -54,6 +54,7 @@ describe('microsandbox backend, on a fake SDK', () => {
 	beforeEach(() => {
 		sdk.remove.mockClear()
 		sdk.Image.load.mockClear()
+		sdk.Image.remove.mockClear()
 	})
 
 	test('close waits for a create the SDK finishes late, and removes the VM it made', async () => {
@@ -154,5 +155,29 @@ describe('microsandbox backend, on a fake SDK', () => {
 
 		// Assert
 		expect(sdk.Image.load).toHaveBeenCalledOnce()
+	})
+
+	withFixtures('removes an image only after an import of it that is still going', async ({ abortSignal }) => {
+		// Arrange
+		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
+		const reference = builtImageReference('c'.repeat(64))
+		const importing = backend.importImage('/images/built.tar', reference, abortSignal)
+		importing.catch(() => undefined)
+		await vi.waitFor(() => {
+			expect(sdk.Image.load).toHaveBeenCalled()
+		})
+		const controller = new AbortController()
+
+		// Act
+		const removing = backend.removeImage(reference, controller.signal)
+		removing.catch(() => undefined)
+		await new Promise((resolve) => setTimeout(resolve, duration.of('20ms').to('ms')))
+		const removedDuringImport = sdk.Image.remove.mock.calls.length > 0
+		controller.abort(new Error('Not waiting any more.'))
+
+		// Assert
+		expect(removedDuringImport).toBe(false)
+		await expect(removing).rejects.toThrow('Not waiting any more.')
 	})
 })

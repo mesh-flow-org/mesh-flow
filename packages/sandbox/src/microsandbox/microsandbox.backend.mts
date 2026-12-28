@@ -19,8 +19,12 @@ import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mt
  */
 export function microsandboxBackend(): SandboxBackend {
 	const lifetime = new BackendLifetime()
-	/** The import of each image still going, shared by every caller, so the SDK loads one image once. */
-	const imports = new Map<string, Promise<void>>()
+	/**
+	 * The last import or removal asked for on each image, while it hasn't settled. What happens to
+	 * one image happens in the order it was asked for, so an import and a removal never cross, and
+	 * an import after an import finds the image there.
+	 */
+	const lastWork = new Map<string, Promise<void>>()
 
 	/**
 	 * The SDK takes no signals: a create or restore keeps going after an abort. `close` waits for
@@ -36,15 +40,26 @@ export function microsandboxBackend(): SandboxBackend {
 		return new MicrosandboxSandbox(sandbox, specification, lifetime)
 	}
 
-	/** Loads an image, shared until it settles. */
-	function startImport(archive: string, reference: string): Promise<void> {
-		const started = lifetime.keep(loadIfMissing(archive, reference))
-		imports.set(reference, started)
+	/**
+	 * Runs `work` on an image after what was asked for on it before, kept for close. Work whose
+	 * caller has stopped waiting by its turn doesn't start.
+	 */
+	function queue(reference: string, abortSignal: AbortSignal, work: () => Promise<void>): Promise<void> {
+		const before = lastWork.get(reference) ?? Promise.resolve()
+		const queued = lifetime.keep(
+			before
+				.catch(() => undefined)
+				.then(() => {
+					abortSignal.throwIfAborted()
+					return work()
+				}),
+		)
+		lastWork.set(reference, queued)
 		const forget = () => {
-			if (imports.get(reference) === started) imports.delete(reference)
+			if (lastWork.get(reference) === queued) lastWork.delete(reference)
 		}
-		started.then(forget, forget)
-		return started
+		queued.then(forget, forget)
+		return queued
 	}
 
 	async function hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean> {
@@ -105,16 +120,20 @@ export function microsandboxBackend(): SandboxBackend {
 
 		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
-			await abortable(imports.get(reference) ?? startImport(archive, reference), bound)
+			await abortable(
+				queue(reference, bound, () => loadIfMissing(archive, reference)),
+				bound,
+			)
 		},
 
 		hasImage,
 
 		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
-			// After an import still going, which would otherwise bring the image back.
-			const importing = imports.get(reference)?.catch(() => undefined) ?? Promise.resolve()
-			await abortable(lifetime.keep(importing.then(() => removeIfThere(reference))), bound)
+			await abortable(
+				queue(reference, bound, () => removeIfThere(reference)),
+				bound,
+			)
 		},
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
