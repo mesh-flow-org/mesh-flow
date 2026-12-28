@@ -110,10 +110,23 @@ const Broken = component({
 		throw new Error('This card is broken.')
 	},
 })
+const Slow = component({
+	name: 'slow-card',
+	async onMount({ append, element, signal }) {
+		const answer = await fetch('/api/slow', { signal })
+		append(
+			element('p', {
+				classes: 'dice-die-card',
+				textContent: await answer.text(),
+			}),
+		)
+	},
+})
 const styles = '.dice-die-card { font-weight: 700; }'
 export const ui = {
 	rollDie: { display, styles, view: DieCard },
 	loseDie: { display, styles, view: Broken },
+	weighDie: { display, styles, view: Slow },
 }
 `
 
@@ -121,6 +134,12 @@ export const ui = {
 const dice = { name: '@mesh-flow/dice', ui: diceUi, peerDependencies: { '@rooted/components': '>=1.0.0-beta.1', zod: '^4.0.0' } }
 
 const eventAt = '2026-11-23T08:00:00.000Z'
+
+/** Where a box on the page ends, on the right. */
+function rightOf(box: { readonly x: number; readonly width: number } | null): number {
+	if (box === null) throw new Error("It isn't on the page")
+	return box.x + box.width
+}
 
 /** The events of a call from code of `tool`, which gave `display`. */
 function callEvents(position: number, tool: string, display: unknown, title = `Called ${tool}`) {
@@ -384,6 +403,8 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 	test('shows a Jira issue as a card that opens it in a new tab', async ({ browser }) => {
 		// Arrange
 		const title = 'Read PROJ-123 from Jira'
+		// Without a place to break, so the card has to break it itself.
+		const longLabel = 'dice'.repeat(100)
 		const issue = {
 			key: 'PROJ-123',
 			url: 'https://example.atlassian.net/browse/PROJ-123',
@@ -403,7 +424,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 					// The address is written in the sandbox, so it can be anything.
 					events: [
 						...callEvents(1, 'jiraIssue', issue, title),
-						...callEvents(2, 'jiraIssue', { ...issue, url: 'javascript:alert(1)' }, title),
+						...callEvents(2, 'jiraIssue', { ...issue, url: 'javascript:alert(1)', labels: [longLabel] }, title),
 					],
 				},
 			],
@@ -420,6 +441,8 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const cards = await page.locator('.atlassian-issue-card').count()
 		const titles = await page.getByText(title).count()
 		const links = await page.locator('a.atlassian-issue-card').count()
+		const cardBox = await page.locator('div.atlassian-issue-card').boundingBox()
+		const labelBox = await page.getByText(longLabel).boundingBox()
 
 		// Assert
 		for (const shown of ['PROJ-123', 'Bug', 'In Progress', 'The dice roll a 7', 'High', 'Ada Vermeer', 'dice', 'web'])
@@ -428,6 +451,33 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(cards).toBe(2)
 		expect(titles).toBe(2)
 		expect(links).toBe(1)
+		expect(rightOf(labelBox)).toBeLessThan(rightOf(cardBox))
+	})
+
+	test('keeps a view that was still loading when the run changed', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			installed: [dice],
+			runs: [{ status: 'running', events: callEvents(1, 'weighDie', { sides: 6 }) }],
+		})
+		const asked = page.waitForRequest('**/api/slow')
+		// The first answer never comes, so the view is still waiting when the run changes.
+		await page.route('**/api/slow', (route) => route.fulfill({ body: 'It weighs 5 grams' }))
+		await page.route('**/api/slow', () => undefined, { times: 1 })
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${standInRunId(1)}/`, url).href)
+		await asked
+		engine.setStatus(standInRunId(1), 'stopped')
+		await page.getByText('It weighs 5 grams').waitFor()
+		engine.setStatus(standInRunId(1), 'failed')
+		await page.getByText('failed', { exact: true }).waitFor()
+		await page.getByText('It weighs 5 grams').waitFor()
+		const generic = await page.locator('details > summary').count()
+
+		// Assert
+		expect(generic).toBe(0)
 	})
 
 	test("loads the connectors' views again for the next run when they didn't load for the first", async ({ browser }) => {

@@ -1,8 +1,9 @@
 import type { ToolViewOptions } from '@mesh-flow/ui/connector'
 import { component } from '@rooted/components'
 import type { ShownIssue } from '../tools/shown-issue.mts'
-import { initialsOf, priorityIconOf, typeIconOf } from './issue-look.mts'
-import { webLink } from './web-link.mts'
+import { httpsLink } from './https-link.mts'
+import { initialsOf } from './initials.mts'
+import { priorityIconOf, typeIconOf } from './issue-icons.mts'
 
 /**
  * A Jira issue as a card that looks like Jira's own, which as a whole opens the issue in Jira, in a
@@ -14,7 +15,7 @@ export const IssueCard = component<ToolViewOptions<ShownIssue>>({
 	onMount({ append, element, options }) {
 		const { key, url, type, status, statusCategory, priority, summary, assignee, labels } = options.display
 
-		const text = (classes: string | string[], textContent: string) =>
+		const text = (textContent: string, classes: string[] = []) =>
 			element('span', {
 				classes,
 				textContent,
@@ -30,38 +31,44 @@ export const IssueCard = component<ToolViewOptions<ShownIssue>>({
 				},
 			})
 
-		const row = (classes: string, children: HTMLElement[]) =>
+		const row = (children: (HTMLElement | undefined)[], classes: string[] = []) =>
 			element('span', {
-				classes: ['issue-row', classes],
+				classes: ['issue-row', ...classes],
 				children,
 			})
 
 		const shownPriority = (name: string) => {
 			const icon = priorityIconOf(name)
-			return row('issue-priority', [
-				...(icon === undefined ? [] : [picture(['issue-icon', `issue-priority-${icon}`])]),
-				text('issue-priority-name', name),
-			])
+			return row([icon === undefined ? undefined : picture(['issue-icon', `issue-priority-${icon}`]), text(name)])
 		}
 
 		const children = [
-			row('issue-header', [
-				picture(['issue-icon', `issue-type-${typeIconOf(type)}`]),
-				text('issue-key', key),
-				text('issue-type', type),
-				text(['issue-status', `issue-status-${statusCategory ?? 'none'}`], status),
-			]),
-			text('issue-summary', summary),
-			row('issue-footer', [
-				...labels.map((label) => text('issue-label', label)),
-				row('issue-people', [
-					...(priority === null ? [] : [shownPriority(priority)]),
-					...(assignee === null ? [] : [picture(['issue-avatar'], initialsOf(assignee))]),
-					text('issue-assignee', assignee ?? 'Unassigned'),
-				]),
-			]),
+			row(
+				[
+					picture(['issue-icon', `issue-type-${typeIconOf(type)}`]),
+					text(key, ['issue-key']),
+					text(type),
+					text(status, ['issue-status', `issue-status-${statusCategory ?? 'none'}`]),
+				],
+				['issue-header'],
+			),
+			text(summary),
+			row(
+				[
+					...labels.map((label) => text(label, ['issue-label'])),
+					row(
+						[
+							priority === null ? undefined : shownPriority(priority),
+							assignee === null ? undefined : picture(['issue-avatar'], initialsOf(assignee)),
+							text(assignee ?? 'Unassigned'),
+						],
+						['issue-people'],
+					),
+				],
+				['issue-footer'],
+			),
 		]
-		const href = webLink(url)
+		const href = httpsLink(url)
 		if (href === undefined) {
 			append(
 				element('div', {

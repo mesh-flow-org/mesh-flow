@@ -1,44 +1,52 @@
-/* Jira's own colours, since the page's tokens only have greys. The rest comes from the tokens. */
+/*
+ * Jira's own colours and corners, since the page's tokens have only greys and no corners. Spacing
+ * comes from the tokens.
+ */
 .atlassian-issue-card {
 	--issue-surface: #ffffff;
 	--issue-border: #dfe1e6;
-	--issue-hover: #f4f5f7;
+	--issue-hover-surface: #f4f5f7;
 	--issue-text: #172b4d;
-	--issue-subtle: #5e6c84;
-	--issue-neutral-bg: #dfe1e6;
-	--issue-neutral-fg: #42526e;
-	--issue-progress-bg: #deebff;
-	--issue-progress-fg: #0747a6;
-	--issue-done-bg: #e3fcef;
-	--issue-done-fg: #006644;
+	--issue-subtle-text: #5e6c84;
+	--issue-neutral-background: #dfe1e6;
+	--issue-neutral-text: #42526e;
+	--issue-progress-background: #deebff;
+	--issue-progress-text: #0747a6;
+	--issue-done-background: #e3fcef;
+	--issue-done-text: #006644;
+	--issue-avatar-background: #0052cc;
+	--issue-avatar-text: #ffffff;
+	--issue-avatar-size: 1.5rem;
+	--issue-chip-radius: 3px;
 
 	@media (prefers-color-scheme: dark) {
 		--issue-surface: #22272b;
 		--issue-border: #38414a;
-		--issue-hover: #2c333a;
+		--issue-hover-surface: #2c333a;
 		--issue-text: #dee4ea;
-		--issue-subtle: #9fadbc;
-		--issue-neutral-bg: #454f59;
-		--issue-neutral-fg: #dee4ea;
-		--issue-progress-bg: #09326c;
-		--issue-progress-fg: #cce0ff;
-		--issue-done-bg: #164b35;
-		--issue-done-fg: #baf3db;
+		--issue-subtle-text: #9fadbc;
+		--issue-neutral-background: #454f59;
+		--issue-neutral-text: #dee4ea;
+		--issue-progress-background: #09326c;
+		--issue-progress-text: #cce0ff;
+		--issue-done-background: #164b35;
+		--issue-done-text: #baf3db;
 	}
 
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-s);
-	padding: 0.75rem var(--space-m);
+	padding: var(--space-s) var(--space-m);
 	border: 1px solid var(--issue-border);
 	border-radius: 4px;
 	background: var(--issue-surface);
 	box-shadow: 0 1px 2px rgb(9 30 66 / 25%);
 	color: var(--issue-text);
+	overflow-wrap: anywhere;
 	text-decoration: none;
 
 	&:any-link:hover {
-		background: var(--issue-hover);
+		background: var(--issue-hover-surface);
 	}
 
 	.issue-row {
@@ -50,7 +58,7 @@
 
 	.issue-header,
 	.issue-footer {
-		color: var(--issue-subtle);
+		color: var(--issue-subtle-text);
 		font-size: var(--font-size-small);
 	}
 
@@ -64,51 +72,48 @@
 		margin-left: auto;
 	}
 
+	/* Grey, unless a rule below colours its category: for to do, and for a status without one. */
 	.issue-status {
 		padding: 0 var(--space-xs);
-		border-radius: 3px;
-		background: var(--issue-neutral-bg);
-		color: var(--issue-neutral-fg);
+		border-radius: var(--issue-chip-radius);
+		background: var(--issue-neutral-background);
+		color: var(--issue-neutral-text);
 		font-weight: 700;
 		text-transform: uppercase;
 	}
 
 	.issue-status-in-progress {
-		background: var(--issue-progress-bg);
-		color: var(--issue-progress-fg);
+		background: var(--issue-progress-background);
+		color: var(--issue-progress-text);
 	}
 
 	.issue-status-done {
-		background: var(--issue-done-bg);
-		color: var(--issue-done-fg);
-	}
-
-	.issue-summary {
-		overflow-wrap: anywhere;
+		background: var(--issue-done-background);
+		color: var(--issue-done-text);
 	}
 
 	.issue-label {
 		padding: 0 var(--space-xs);
-		border-radius: 3px;
-		background: var(--issue-neutral-bg);
-		color: var(--issue-neutral-fg);
+		border-radius: var(--issue-chip-radius);
+		background: var(--issue-neutral-background);
+		color: var(--issue-neutral-text);
 	}
 
 	.issue-avatar {
-		width: 1.5rem;
+		width: var(--issue-avatar-size);
 		border-radius: 50%;
-		background: #0052cc;
-		color: #ffffff;
+		background: var(--issue-avatar-background);
+		color: var(--issue-avatar-text);
 		font-size: 0.7rem;
 		font-weight: 600;
-		line-height: 1.5rem;
+		line-height: var(--issue-avatar-size);
 		text-align: center;
 	}
 
 	.issue-icon {
 		width: 1rem;
 		height: 1rem;
-		border-radius: 3px;
+		border-radius: var(--issue-chip-radius);
 	}
 
 	.issue-type-bug {

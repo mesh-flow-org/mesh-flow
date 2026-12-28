@@ -11,7 +11,10 @@ export interface ShownView {
 
 /** The connectors' views of a run's calls. */
 export interface CallViews {
-	/** The connector's view of `call`, the one with the id `id`, or `undefined` when the generic bar shows it. */
+	/**
+	 * The connector's view of `call`, or `undefined` when the generic bar shows it. `id` tells the
+	 * run's calls apart. Warns once for a call whose display doesn't fit its view.
+	 */
 	readonly viewOf: (id: string, call: Call) => ShownView | undefined
 	/** Leaves the call `id` to the generic bar from now on, since its view failed. */
 	readonly giveUp: (id: string) => void
