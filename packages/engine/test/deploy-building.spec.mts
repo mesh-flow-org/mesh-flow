@@ -14,8 +14,8 @@ import { openRunStore } from '../src/runs/run-store.mts'
 import { deferred } from './support/deferred.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { builtApp, deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
+import { closeDeadlines } from './support/close-deadlines.mts'
 
-const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 const hello = { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) }
 const other = { ...hello, other: runtimeScript('') }
 
@@ -60,7 +60,7 @@ async function openEngine(images: SandboxImages, abortSignal: AbortSignal) {
 		{ backend, store: openRunStore(path.join(directory, 'runs')), deployment, layout: hostSandboxLayout },
 		abortSignal,
 	)
-	onTestFinished(() => engine.close(deadlines()))
+	onTestFinished(() => engine.close(closeDeadlines()))
 	return { engine, deployment, root: path.join(directory, 'app') }
 }
 

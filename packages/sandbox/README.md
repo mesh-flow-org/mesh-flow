@@ -77,7 +77,7 @@ await sandbox.startInBackground(['node', '/srv/runtime.mjs'], { abortSignal, log
 
 ### Run an image the engine built
 
-An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it as an OCI archive and imports it under the name `builtImageReference` gives its source hash. A sandbox is then created from that name, with no registry. An image already there is kept as it is, since its name says what it holds, and `removeImage` takes it away once nothing uses it:
+An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it as an OCI archive and imports it under the name `builtImageReference` gives its source hash. A sandbox is then created from that name, with no registry. An image already there is kept as it is, since its name says what it holds, `builtImages` lists the images built here, which is how unused ones are found, and `removeImage` takes one away once nothing uses it:
 
 ```ts
 import { builtImageReference } from '@mesh-flow/sandbox'
@@ -94,8 +94,10 @@ const built = await backend.create(
 	abortSignal,
 )
 
-// Once no version or run uses it any more:
-await backend.removeImage(image, abortSignal)
+// Every image the engine built and imported here, by reference: those no version or run uses go.
+for (const listed of await backend.builtImages(abortSignal)) {
+	if (!inUse.has(listed)) await backend.removeImage(listed, abortSignal)
+}
 ```
 
 ### Pause and resume

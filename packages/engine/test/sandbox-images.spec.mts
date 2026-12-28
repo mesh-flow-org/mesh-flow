@@ -8,12 +8,11 @@ import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flo
 import { describe, expect, vi } from 'vitest'
 import { builtImagesFile, sandboxImages } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
+import { countingBuild, dockerfileApp, manifestOf, pinnedDigest } from './support/dockerfile-app.mts'
 import { hostBackend } from './support/host-backend.mts'
-import { countingBuild, dockerfileApp, manifestOf } from './support/dockerfile-app.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
 
 const hello = { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) }
-const digest = `sha256:${'1'.repeat(64)}`
 const movedDigest = `sha256:${'2'.repeat(64)}`
 const promptly = duration.of('2s')
 
@@ -44,7 +43,7 @@ describe('sandboxImages', () => {
 	test('builds a Dockerfile app once, and again when its base image moved or when asked to', async ({ abortSignal }) => {
 		// Arrange
 		const { build, findBuild } = countingBuild()
-		let current = digest
+		let current = pinnedDigest
 		const baseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: current })
 		const backend = hostBackend(await temporaryDirectory())
 		const images = sandboxImages({ backend, folder: await temporaryDirectory(), log: () => undefined, findBuild, baseDigest })
@@ -90,7 +89,7 @@ describe('sandboxImages', () => {
 					duringBuild = images.building()
 					await writeFile(archive, '')
 				}),
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 			now: () => new Date('2026-12-28T12:00:00.000Z'),
 		})
 		const changes = vi.fn()
@@ -110,7 +109,7 @@ describe('sandboxImages', () => {
 		// Arrange
 		const { build, findBuild } = countingBuild()
 		const lines: string[] = []
-		let lookUp: BaseImageDigest = { success: true, digest }
+		let lookUp: BaseImageDigest = { success: true, digest: pinnedDigest }
 		const images = sandboxImages({
 			backend: hostBackend(await temporaryDirectory()),
 			folder: await temporaryDirectory(),
@@ -176,7 +175,7 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild,
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
@@ -207,7 +206,7 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild,
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -243,7 +242,7 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild: () => Promise.resolve(undefined),
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
@@ -276,7 +275,7 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild,
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const removedImage = vi.spyOn(oldNode, 'removeImage')
@@ -301,7 +300,7 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild: () => Promise.resolve(() => neverSettles()),
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -339,7 +338,7 @@ describe('sandboxImages', () => {
 			folder: imagesFolder,
 			log,
 			findBuild,
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -373,7 +372,7 @@ describe('sandboxImages', () => {
 			folder: imagesFolder,
 			log: () => undefined,
 			findBuild,
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const importedImage = vi.spyOn(backend, 'importImage')
 		const folder = await dockerfileApp(hello)

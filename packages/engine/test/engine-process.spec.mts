@@ -8,9 +8,9 @@ import { hostBackend, hostSandboxLayout, isAlive, pidsOf } from './support/host-
 import { exitOf, startEngineProcess } from './support/engine-process.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { deployThroughApi, runtimeScript, userRun } from './support/test-app.mts'
+import { closeDeadlines } from './support/close-deadlines.mts'
 
 const abortSignal = new AbortController().signal
-const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 
 const ask = runtimeScript(`
 mailbox.send({ type: 'request', request: { kind: 'input', id: 'story', question: 'Which story?', fields: {} } })
@@ -27,7 +27,7 @@ async function serveHere(home: string) {
 		layout: hostSandboxLayout,
 		abortSignal,
 	})
-	onTestFinished(() => served.close(deadlines()))
+	onTestFinished(() => served.close(closeDeadlines()))
 	return served
 }
 

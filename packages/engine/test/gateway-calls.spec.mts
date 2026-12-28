@@ -25,12 +25,12 @@ import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { npmRegistry, nugetOrg } from './support/registries.mts'
 import { neverSettles, settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
+import { closeDeadlines } from './support/close-deadlines.mts'
 
 const abortSignal = new AbortController().signal
 
 /** How long the runtime script waits before it cancels its call: long enough for the call to start. */
 const cancelAfter = duration.of('300ms')
-const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 
 /** How long a run may take to start or reach a call: a busy runner takes seconds to start its sandbox. */
 const reachTimeout = duration.of('20s')
@@ -98,7 +98,7 @@ async function openEngine({
 		},
 		abortSignal,
 	)
-	onTestFinished(() => engine.close(deadlines()))
+	onTestFinished(() => engine.close(closeDeadlines()))
 	return { engine, deployment, log, home: directory, gatewayHome }
 }
 
@@ -245,7 +245,7 @@ await call('call-1', { type: 'package', request: { registry: ${JSON.stringify(np
 		)
 
 		// Act
-		await settlesWithin(engine.close(deadlines()), promptly)
+		await settlesWithin(engine.close(closeDeadlines()), promptly)
 
 		// Assert
 		expect(engine.get(run.id).status).not.toBe('running')
@@ -473,7 +473,7 @@ mailbox.send({ type: 'succeeded' })
 		)
 
 		// Act
-		await first.engine.close(deadlines())
+		await first.engine.close(closeDeadlines())
 		const second = await openEngine({ home: first.home })
 		await second.engine.resume(run.id, abortSignal)
 		await untilStatus(second.engine, run.id, 'succeeded')
