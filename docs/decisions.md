@@ -118,6 +118,10 @@ Full sketches of all three exist; option C was chosen.
   the host, and on E2B there's no host folder to write back to. A copy the agent may change goes
   into the workspace (`workspace.copy`); results leave through exits and tool calls. Reopen with a
   use case.
+- **JavaScript's own regular expressions for `.search`.** An agent writes the pattern, and one that
+  backtracks blocks the run's thread, so not even an abort gets through. RE2 (`re2js`) takes linear
+  time; it costs lookaround and backreferences.
+- **`rg` or `grep` for `.search`.** Not every sandbox image has them.
 - **Paths computed at runtime.** The build has to find every mount to pack and hash it, so `mount`
   only takes a string literal.
 
