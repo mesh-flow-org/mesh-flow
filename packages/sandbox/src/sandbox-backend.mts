@@ -10,7 +10,7 @@ export interface BackendImageBuild {
 	/** The build context: the folder its `COPY` steps take files from. */
 	readonly context: string
 	/** The OCI archive to write, for {@link SandboxBackend.importImage}. */
-	readonly out: string
+	readonly archive: string
 	/** What the build sandbox gets. */
 	readonly cpus: number
 	readonly memoryMb: number

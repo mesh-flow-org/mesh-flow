@@ -100,7 +100,7 @@ export async function buildImageOnGvisor(context: GvisorBuildContext, build: Bac
 			},
 			beforePack: () => asRoot(['sh', '-c', restoreNetworkFilesScript]),
 		}
-		await buildFromDockerfile({ dockerfile, sandbox, out: build.out, log: build.log, abortSignal })
+		await buildFromDockerfile({ dockerfile, sandbox, archive: build.archive, log: build.log, abortSignal })
 	} finally {
 		await lifetime.keep(removeBuild(config, id, directory, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
 			build.log(`Removing the build ${id} failed: ${error instanceof Error ? error.message : String(error)}`)

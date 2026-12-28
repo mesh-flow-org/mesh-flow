@@ -271,7 +271,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 					backend.buildImage({
 						dockerfile,
 						context,
-						out: archive,
+						archive,
 						cpus: 1,
 						memoryMb: 1024,
 						log: (line) => log.push(line),
@@ -308,7 +308,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				const building = backend.buildImage({
 					dockerfile,
 					context: scratch,
-					out: path.join(scratch, 'image.tar'),
+					archive: path.join(scratch, 'image.tar'),
 					cpus: 1,
 					memoryMb: 1024,
 					log: (line) => {
