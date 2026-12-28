@@ -1,4 +1,5 @@
 import { parse, postprocess, preprocess } from 'micromark'
+import { cutLine } from './cut-line.mts'
 import { oncePerKey } from './once-per-key.mts'
 
 /** A heading in a Markdown text. */
@@ -17,7 +18,7 @@ export type HeadingFinder = (line: number) => string | undefined
  * The most characters of Markdown whose headings are read. Parsing can't be interrupted, and a
  * longer text would hold up an abort for seconds.
  */
-const maxMarkdownLength = 1_000_000
+export const maxMarkdownLength = 1_000_000
 
 /** The front matter a Markdown file may start with. As Markdown, its last line would be a heading. */
 const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/u
@@ -78,7 +79,7 @@ function headingsIn(markdown: string): readonly Heading[] {
 		// A heading may close with a sequence too: the first one counts.
 		if (token.type === 'atxHeadingSequence' && depth === 0) depth = written.length
 		if (token.type === 'setextHeadingLineSequence') depth = written.startsWith('=') ? 1 : 2
-		if (token.type === 'atxHeadingText' || token.type === 'setextHeadingText') text = written.replaceAll(/\s+/gu, ' ')
+		if (token.type === 'atxHeadingText' || token.type === 'setextHeadingText') text = cutLine(written.replaceAll(/\s+/gu, ' '))
 	}
 	return headings
 }

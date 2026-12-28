@@ -9,8 +9,9 @@ import { agent } from '../src/agent/agent.mts'
 import { succeed } from '../src/exits/succeed.mts'
 import { builtMount, type MountedFile, type MountedPath } from '../src/mount/mount.mts'
 import { renderValue } from '../src/render/to-prompt.mts'
-import { mountedHeadings } from '../src/search/markdown-headings.mts'
-import { linesPerTurn, maxFileSize, maxLineLength, searchFiles } from '../src/search/search-files.mts'
+import { maxLineLength } from '../src/search/cut-line.mts'
+import { maxMarkdownLength, mountedHeadings } from '../src/search/markdown-headings.mts'
+import { maxFileBytes, maxTurnMs, searchFiles } from '../src/search/search-files.mts'
 import { maxHits } from '../src/search/search-result.mts'
 import { searchToolName } from '../src/search/search-tool.mts'
 import { ToolInputError } from '../src/tool/tool.mts'
@@ -86,7 +87,9 @@ describe("a mounted folder's search", () => {
 		['{a,b}.sql', ['a.sql', 'nested/b.sql']],
 		['[ac].sql', ['a.sql', 'nested/deep/c.sql']],
 		['.github/*', ['.github/build.yml']],
-		['?.txt', []],
+		['?.sql', ['a.sql', 'nested/b.sql', 'nested/deep/c.sql']],
+		['nested?b.sql', []],
+		['[?a].sql', ['a.sql']],
 	] as const)('takes the files of %s', async ([files, expected], { abortSignal }) => {
 		// Arrange
 		const { mounted, folder } = await mountedFolder({ 'a.sql': '', 'nested/b.sql': '', 'nested/deep/c.sql': '', '.github/build.yml': '' })
@@ -113,7 +116,7 @@ describe("a mounted folder's search", () => {
 		// Arrange
 		const { mounted, folder } = await mountedFolder({ 'dump.sql': '', 'orders.sql': 'needle' })
 		const dump = path.join(folder, 'dump.sql')
-		await truncate(dump, maxFileSize + 1)
+		await truncate(dump, maxFileBytes + 1)
 
 		// Act
 		const found = await mounted.search({ query: 'needle' }, { abortSignal })
@@ -197,6 +200,8 @@ describe("a mounted folder's search", () => {
 		['a glob that leaves files out', { files: '!nested/**' }, /no way to leave files out/u],
 		['a glob with a group', { files: '+(a|b)*.sql' }, /no way to leave files out/u],
 		['a glob with ** inside a name', { files: '{nested/**,a.sql}' }, /\*\* between slashes/u],
+		['a glob with a range', { files: '{1..3}.sql' }, /It takes \*/u],
+		['a glob with an escape', { files: String.raw`\d.sql` }, /no escapes/u],
 		['an unfinished glob', { files: '{a' }, /files/u],
 		['a glob of unusual length', { files: '*'.repeat(100_000) }, /Too big/u],
 	] as const)('refuses %s, which an agent gets back to fix', async ([, input, message], { abortSignal }) => {
@@ -215,7 +220,7 @@ describe("a mounted folder's search", () => {
 		// Arrange
 		const matchCount = maxHits + 1
 		const { mounted } = await mountedFolder({
-			'log.txt': Array.from({ length: matchCount }, (_, index) => `match ${String(index + 1)}`).join('\n'),
+			'log.txt': Array.from({ length: matchCount }, (_, index) => `match ${index + 1}`).join('\n'),
 		})
 
 		// Act
@@ -234,17 +239,15 @@ describe("a mounted folder's search", () => {
 		expect(result).toMatchObject({ found: { total: matchCount, hits: { length: maxHits } } })
 		expect(result).toHaveProperty(
 			'text',
-			expect.stringContaining(
-				`${String(matchCount)} matching lines, of which the first ${String(maxHits)}. All of them are in ${run.workspace}`,
-			),
+			expect.stringContaining(`${matchCount} matching lines, of which the first ${maxHits}. All of them are in ${run.workspace}`),
 		)
 		expect(result).toHaveProperty('kept.length', 1)
-		expect(result).toHaveProperty('full', expect.stringContaining(`${String(matchCount)}: match ${String(matchCount)}`))
+		expect(result).toHaveProperty('full', expect.stringContaining(`${matchCount}: match ${matchCount}`))
 	})
 
 	test('stops promptly when the run stops in the middle of a big folder', async () => {
 		// Arrange
-		const files = Object.fromEntries(Array.from({ length: manyFiles }, (_, index) => [`${String(index)}.txt`, 'needle\n'.repeat(100)]))
+		const files = Object.fromEntries(Array.from({ length: manyFiles }, (_, index) => [`${index}.txt`, 'needle\n'.repeat(100)]))
 		const { mounted } = await mountedFolder(files)
 		const run = await runBody(() => mounted.search({ query: 'needle' }))
 		await vi.waitFor(() => {
@@ -260,23 +263,25 @@ describe("a mounted folder's search", () => {
 		await expect(run.result).rejects.toThrow('Stopped.')
 	})
 
-	test('stops reading once aborted, also inside one long file', async () => {
+	test('stops within a few lines once aborted, however long a line takes', async () => {
 		// Arrange
-		const { folder } = await mountedFolder({ 'long.txt': 'line\n'.repeat(100_000), 'next.txt': 'line' })
+		const { folder } = await mountedFolder({ 'long.txt': 'line\n'.repeat(100) })
 		const controller = new AbortController()
 		let matched = 0
-		const abortsOnFirstLine = () => {
+		const slowAndAborting = () => {
 			matched += 1
 			controller.abort(new Error('Stopped.'))
+			const start = performance.now()
+			while (performance.now() - start <= maxTurnMs);
 			return undefined
 		}
 
 		// Act
-		const searching = searchFiles([path.join(folder, 'long.txt'), path.join(folder, 'next.txt')], abortsOnFirstLine, controller.signal)
+		const searching = searchFiles([path.join(folder, 'long.txt')], slowAndAborting, controller.signal)
 
 		// Assert
 		await expect(searching).rejects.toThrow(/aborted/u)
-		expect(matched).toBeLessThanOrEqual(linesPerTurn)
+		expect(matched).toBe(1)
 	})
 })
 
@@ -326,6 +331,28 @@ describe("a mounted file's search", () => {
 
 		// Assert
 		expect(found.hits[0]?.heading).toBe('# Guide')
+	})
+
+	test('cuts a very long heading', async ({ abortSignal }) => {
+		// Arrange
+		const guide = await mountedGuide(`# ${'a'.repeat(maxLineLength * 10)}\n\nmore\n\nneedle`)
+
+		// Act
+		const found = await guide.search({ query: 'needle' }, { abortSignal })
+
+		// Assert
+		expect(found.hits[0]?.heading).toBe(`# ${'a'.repeat(maxLineLength)}…`)
+	})
+
+	test('leaves the headings out of Markdown that takes too long to read', () => {
+		// Arrange
+		const file = '/mesh-flow/app/mounts/0123456789ab/long.md'
+
+		// Act
+		const heading = mountedHeadings(file, `# Guide\n${' '.repeat(maxMarkdownLength)}`)(1)
+
+		// Assert
+		expect(heading).toBeUndefined()
 	})
 
 	test('reads the headings of a file once, for every search', () => {

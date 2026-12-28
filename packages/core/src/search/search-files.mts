@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { toPosix } from '../run/to-posix.mts'
+import { cutLine } from './cut-line.mts'
 import type { FileFilter } from './file-filter.mts'
 import type { LineMatcher } from './line-matcher.mts'
 import { mountedHeadings } from './markdown-headings.mts'
@@ -22,17 +23,24 @@ export interface SearchHit {
 	readonly heading?: string
 }
 
+/** What reading files for a search gives. */
+export interface SearchedFiles {
+	readonly hits: readonly SearchHit[]
+	/** The files that are too large to search. */
+	readonly skipped: readonly string[]
+}
+
 /** How many lines around a hit come with it, on either side. */
 const contextLines = 1
 
-/** The most characters of a line a hit keeps, so a minified file doesn't fill the agent's context. */
-export const maxLineLength = 300
+/**
+ * How long lines are matched before other work, such as an abort, gets a turn. Time, not a number of
+ * lines, because a line takes some patterns a thousand times longer than others.
+ */
+export const maxTurnMs = 20
 
-/** How many lines are matched before other work, such as an abort, gets a turn. */
-export const linesPerTurn = 1000
-
-/** The largest file that's searched, in bytes. A file is read whole, and Node can't hold every size as text. */
-export const maxFileSize = 100_000_000
+/** The largest file that's searched. A file is read whole, and Node can't hold every size as text. */
+export const maxFileBytes = 100_000_000
 
 /** Marks a file as Unicode, and isn't part of its first line. */
 const byteOrderMark = /^\uFEFF/u
@@ -60,20 +68,13 @@ export async function filesIn(folder: string, wanted: FileFilter, abortSignal: A
 	return files.toSorted()
 }
 
-/** What reading files for a search gives. */
-export interface SearchedFiles {
-	readonly hits: readonly SearchHit[]
-	/** The files that are too large to search. */
-	readonly skipped: readonly string[]
-}
-
 /** The lines `match` finds in `files`, in order. Binary files hold none. */
 export async function searchFiles(files: readonly string[], match: LineMatcher, abortSignal: AbortSignal): Promise<SearchedFiles> {
 	const hits: SearchHit[] = []
 	const skipped: string[] = []
 	for (const file of files) {
 		const { size } = await stat(file)
-		if (size > maxFileSize) {
+		if (size > maxFileBytes) {
 			skipped.push(file)
 			continue
 		}
@@ -88,8 +89,12 @@ async function* hitsIn(file: string, text: string, match: LineMatcher, abortSign
 	const lines = text.split(lineBreak)
 	// What comes after the last line break is only a line when there's something in it.
 	if (lines.at(-1) === '') lines.pop()
+	let turnStart = performance.now()
 	for (const [index, line] of lines.entries()) {
-		if (index % linesPerTurn === linesPerTurn - 1) await setImmediate(undefined, { signal: abortSignal })
+		if (performance.now() - turnStart > maxTurnMs) {
+			await setImmediate(undefined, { signal: abortSignal })
+			turnStart = performance.now()
+		}
 		const at = match(line)
 		if (at === undefined) continue
 		// Only parsed once something in the file matches.
@@ -97,18 +102,10 @@ async function* hitsIn(file: string, text: string, match: LineMatcher, abortSign
 		yield {
 			path: file,
 			line: index + 1,
-			text: cutAround(line, at),
-			before: lines.slice(Math.max(0, index - contextLines), index).map((each) => cutAround(each, 0)),
-			after: lines.slice(index + 1, index + 1 + contextLines).map((each) => cutAround(each, 0)),
+			text: cutLine(line, at),
+			before: lines.slice(Math.max(0, index - contextLines), index).map((each) => cutLine(each)),
+			after: lines.slice(index + 1, index + 1 + contextLines).map((each) => cutLine(each)),
 			...(heading === undefined ? {} : { heading }),
 		}
 	}
-}
-
-/** `line`, or the part of a very long one around `at`. */
-function cutAround(line: string, at: number): string {
-	if (line.length <= maxLineLength) return line
-	const start = Math.max(0, Math.min(at - Math.floor(maxLineLength / 2), line.length - maxLineLength))
-	const end = start + maxLineLength
-	return `${start === 0 ? '' : '…'}${line.slice(start, end).toWellFormed()}${end === line.length ? '' : '…'}`
 }

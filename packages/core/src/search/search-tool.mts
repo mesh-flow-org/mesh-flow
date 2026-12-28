@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { rename } from 'node:fs/promises'
+import { rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import { counted } from '../render/counted.mts'
@@ -47,7 +47,7 @@ const maxPatternLength = 1000
 const queryOption = z
 	.string()
 	.min(1)
-	.max(maxPatternLength)
+	.max(maxPatternLength, { abort: true })
 	.regex(/^[^\r\n]*$/u, 'Lines are searched one by one, so it has to be a single line.')
 	.describe('Text to look for in each line')
 const regexOption = z.boolean().default(false).describe('Read query as an RE2 regular expression: no lookaround, no backreferences')
@@ -55,7 +55,7 @@ const caseSensitiveOption = z.boolean().default(false)
 const filesOption = z
 	.string()
 	.min(1)
-	.max(maxPatternLength)
+	.max(maxPatternLength, { abort: true })
 	.describe(
 		'Glob for the files to search, relative to the folder, such as **/*.json. Takes *, **, ?, {a,b} and [abc]; without a slash it matches in subfolders too. Without query, lists the files that match',
 	)
@@ -113,7 +113,7 @@ function makeFolderSearch(target: SearchTarget): Tool<MountSearchInput, SearchRe
 				query === undefined
 					? { kind: 'files', files }
 					: { kind: 'lines', ...(await searchFiles(files, lineMatcher({ ...input, query }), abortSignal)) }
-			return searchResult(found, keepIn(name, [target.path, input]))
+			return searchResult(found, fullResultWriter(name, [target.path, input]))
 		},
 		describe: ({ query, files }, { total }) =>
 			query === undefined
@@ -130,7 +130,7 @@ function makeFileSearch(target: SearchTarget): Tool<FileSearchInput, SearchResul
 		input: FileSearch,
 		action: async (input, { abortSignal }) => {
 			const searched = await searchFiles([target.path], lineMatcher(input), abortSignal)
-			return searchResult({ kind: 'lines', ...searched }, keepIn(name, [target.path, input]))
+			return searchResult({ kind: 'lines', ...searched }, fullResultWriter(name, [target.path, input]))
 		},
 		describe: ({ query }, { total }) => `Found ${counted(total, 'line')} for ${query} in ${target.source}`,
 	})
@@ -166,17 +166,22 @@ function problemOf(read: () => unknown): string | undefined {
 }
 
 /**
- * Keeps a search's full text in the run's workspace, under a name of its own, so a rerun writes the
- * same file. It's moved into place, so an agent never reads one half written by another loop.
+ * Makes the function that keeps a search's full text in the run's workspace, under a name of its own,
+ * so a rerun writes the same file. It's moved into place, so an agent never reads one half written by another loop.
  */
-function keepIn(name: string, search: unknown): (text: string) => Promise<string | undefined> {
+function fullResultWriter(toolName: string, search: unknown): (text: string) => Promise<string | undefined> {
 	return async (text) => {
 		if (findScope() === undefined) return undefined
 		const hash = createHash('sha256').update(JSON.stringify(search)).digest('hex').slice(0, searchHashLength)
-		const location = workspaceFile(`${resultsFolder}/${name}-${hash}.txt`).location()
-		const partial = workspaceFile(`${resultsFolder}/${name}-${hash}.${randomUUID()}.partial`)
-		await partial.write(text)
-		await rename(partial.location(), location)
+		const location = workspaceFile(`${resultsFolder}/${toolName}-${hash}.txt`).location()
+		const partial = workspaceFile(`${resultsFolder}/${toolName}-${hash}.${randomUUID()}.partial`)
+		try {
+			await partial.write(text)
+			await rename(partial.location(), location)
+		} finally {
+			// Gone already, unless one of the two failed.
+			await rm(partial.location(), { force: true })
+		}
 		return location
 	}
 }

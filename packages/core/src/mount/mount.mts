@@ -4,7 +4,7 @@ import type { SearchResult } from '../search/search-result.mts'
 import { fileSearch, mountSearch, type FileSearchInput, type MountSearchInput } from '../search/search-tool.mts'
 import type { Tool } from '../tool/tool.mts'
 
-/** Marks a {@link Mount}, so the compiler can refuse one put in a prompt without `.path` or `.content`. */
+/** Marks a {@link Mount}, so the compiler can refuse one put in a prompt without `.path`, `.search` or `.content`. */
 export const mountMarker: unique symbol = Symbol.for('mesh-flow.mount')
 
 /**
