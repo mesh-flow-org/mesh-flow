@@ -10,6 +10,7 @@ import * as tar from 'tar'
 import { z } from 'zod'
 import { EngineError } from '../engine/engine-error.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
+import { fanOut } from '../fan-out.mts'
 import { copyTarball } from './copy-tarball.mts'
 import type { ImageBuilding, SandboxImages } from './sandbox-images.mts'
 
@@ -56,6 +57,14 @@ export interface Deployment {
 	 * own abort signal.
 	 */
 	readonly withCurrent: <Result>(use: (current: DeploymentVersion | undefined) => Promise<Result>) => Promise<Result>
+	/**
+	 * Removes the built sandbox images that neither the current version, a version a `withCurrent`
+	 * holds, nor one of `runImages` uses. It waits for a deploy under way, so the image a deploy is
+	 * about to make current is never taken. Never throws.
+	 */
+	readonly removeUnusedImages: (runImages: () => ReadonlySet<string>) => Promise<void>
+	/** Calls `listener` after each deploy, until `abortSignal` aborts. */
+	readonly onDeploy: (listener: () => void, abortSignal: AbortSignal) => void
 	/** Waits for the writes under way and refuses new ones, so the engine's home can be let go. */
 	readonly close: () => Promise<void>
 }
@@ -106,8 +115,13 @@ export async function openDeployment(
 	})
 	/** How many `withCurrent` calls hold each version, by version. */
 	const holdCounts = new Map<string, number>()
+	/** The sandbox image of each version a `withCurrent` holds, by version. */
+	const heldImages = new Map<string, string>()
+	const deploys = fanOut<undefined>()
 	let writing: Promise<unknown> = Promise.resolve()
 	let closed = false
+	// Stops an image removal under way, which waits for nothing else to finish.
+	const closing = new AbortController()
 	const queued = <Result,>(write: () => Promise<Result>): Promise<Result> => {
 		if (closed) return Promise.reject(new EngineError('conflict', 'The engine is shutting down.'))
 		const next = writing.then(write)
@@ -175,6 +189,7 @@ export async function openDeployment(
 				const deployed: DeploymentVersion = { version, manifest, tarball: path.join(folder, tarballFile), sandbox }
 				current = deployed
 				await removeOldVersions()
+				deploys.announce(undefined)
 				return deployed
 			}),
 		current: () => current,
@@ -185,6 +200,7 @@ export async function openDeployment(
 			const held = current
 			if (held === undefined) return use(undefined)
 			holdCounts.set(held.version, (holdCounts.get(held.version) ?? 0) + 1)
+			heldImages.set(held.version, held.sandbox.image)
 			try {
 				return await use(held)
 			} finally {
@@ -192,13 +208,25 @@ export async function openDeployment(
 				if (remainingHolds > 0) holdCounts.set(held.version, remainingHolds)
 				else {
 					holdCounts.delete(held.version)
+					heldImages.delete(held.version)
 					// Only a `log` that throws can fail it, and that mustn't fail what `use` returned.
 					if (held.version !== current?.version && !closed) void queued(removeOldVersions).catch(() => undefined)
 				}
 			}
 		},
+		removeUnusedImages: async (runImages) => {
+			await queued(() => {
+				const inUse = new Set([...runImages(), ...heldImages.values()])
+				if (current !== undefined) inUse.add(current.sandbox.image)
+				return images.removeUnused(inUse, closing.signal)
+			}).catch(() => undefined)
+		},
+		onDeploy: (listener, abortSignal) => {
+			deploys.onChange(listener, abortSignal)
+		},
 		close: async () => {
 			closed = true
+			closing.abort()
 			await writing
 		},
 	} satisfies Deployment)
@@ -274,6 +302,7 @@ const registryImagesOnly: SandboxImages = {
 	},
 	building: () => undefined,
 	onChange: () => undefined,
+	removeUnused: () => Promise.resolve(),
 }
 
 /** The value `text` holds as JSON, or nothing when it isn't JSON. */

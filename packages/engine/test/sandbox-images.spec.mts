@@ -1,48 +1,20 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { appImageDockerfile, appManifestFile, AppManifest } from '@mesh-flow/protocol'
 import { isBuiltImage, type SandboxBackend } from '@mesh-flow/sandbox'
 import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, vi } from 'vitest'
-import { sandboxImages, type ImageBuild } from '../src/app/sandbox-images.mts'
+import { sandboxImages } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { hostBackend } from './support/host-backend.mts'
+import { countingBuild, dockerfileApp, manifestOf } from './support/dockerfile-app.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
 
 const hello = { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) }
 const digest = `sha256:${'1'.repeat(64)}`
 const movedDigest = `sha256:${'2'.repeat(64)}`
 const promptly = duration.of('2s')
-
-/** A test app whose sandbox is built from a Dockerfile, as `mesh-flow build` packs one. */
-async function dockerfileApp(): Promise<string> {
-	const folder = await builtApp(hello)
-	const manifestFile = path.join(folder, appManifestFile)
-	const manifest = AppManifest.parse(JSON.parse(await readFile(manifestFile, 'utf8')))
-	const description = {
-		...manifest.description,
-		sandbox: { dockerfile: { path: 'Dockerfile', context: '.' }, cpus: 1, memoryMb: 512, registries: [] },
-	}
-	await writeFile(manifestFile, JSON.stringify({ ...manifest, description, imageSource: { hash: 'a'.repeat(64) } }))
-	await mkdir(path.join(folder, path.dirname(appImageDockerfile)), { recursive: true })
-	await writeFile(path.join(folder, appImageDockerfile), 'FROM node:26-slim\nRUN echo ready\n')
-	return folder
-}
-
-/** The manifest of the app in `folder`. */
-async function manifestOf(folder: string): Promise<AppManifest> {
-	return AppManifest.parse(JSON.parse(await readFile(path.join(folder, appManifestFile), 'utf8')))
-}
-
-/** A build that writes an empty archive, which the host backend takes as it is, and counts its calls. */
-function countingBuild() {
-	const build = vi.fn<ImageBuild>(async ({ out }) => {
-		await writeFile(out, '')
-	})
-	return { build, findBuild: () => Promise.resolve(build) }
-}
 
 describe('sandboxImages', () => {
 	test('gives an app on a registry its image as it names it, building nothing', async ({ abortSignal }) => {
@@ -75,7 +47,7 @@ describe('sandboxImages', () => {
 		const baseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: current })
 		const backend = hostBackend(await temporaryDirectory())
 		const images = sandboxImages({ backend, scratch: await temporaryDirectory(), log: () => undefined, findBuild, baseDigest })
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
 
 		// Act
@@ -120,7 +92,7 @@ describe('sandboxImages', () => {
 		})
 		const changes = vi.fn()
 		images.onChange(changes, abortSignal)
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 
 		// Act
 		await withPackedApp(folder, async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal), abortSignal)
@@ -142,7 +114,7 @@ describe('sandboxImages', () => {
 			findBuild,
 			baseDigest: () => Promise.resolve({ success: false, problem: 'ghcr.io wants a sign-in to look up node:26-slim.' }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 
 		// Act
 		const sandbox = await withPackedApp(
@@ -168,7 +140,7 @@ describe('sandboxImages', () => {
 			findBuild: () => Promise.resolve(undefined),
 			baseDigest: () => Promise.resolve({ success: true, digest }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 
 		// Act
 		const preparing = withPackedApp(
@@ -199,7 +171,7 @@ describe('sandboxImages', () => {
 			findBuild,
 			baseDigest: () => Promise.resolve({ success: true, digest }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 		const imported = vi.spyOn(oldNode, 'removeImage')
 
 		// Act
@@ -224,7 +196,7 @@ describe('sandboxImages', () => {
 			findBuild: () => Promise.resolve(() => neverSettles()),
 			baseDigest: () => Promise.resolve({ success: true, digest }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
 		const tarballFolder = await temporaryDirectory()
 		const preparing = withPackedApp(

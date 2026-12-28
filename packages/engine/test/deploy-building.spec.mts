@@ -39,6 +39,7 @@ function heldImages() {
 		},
 		building: () => building,
 		onChange: () => undefined,
+		removeUnused: () => Promise.resolve(),
 	}
 	return {
 		images,

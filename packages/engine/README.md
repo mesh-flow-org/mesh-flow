@@ -111,6 +111,8 @@ mesh-flow triggers   # the current version's sandbox, workflows, their parameter
 
 An app whose sandbox is `dockerfile({ path })` gets its image built by the engine when it's deployed, with Docker (25 or newer) or Podman on the engine's machine, and imported into the sandbox backend, so no registry is involved. The image is known by the hash of the Dockerfile and the files its `COPY` steps take, which the build packed, and the digest its base image's tag points at now, looked up on its registry: it's built again when either changes, and `mesh-flow deploy --rebuild` builds it again for what the hash can't see, such as a `RUN curl` that now fetches something newer. Pin a base image by digest (`node:26-slim@sha256:…`) to build it again only when you change it. While an image builds, runs don't start or continue, the UI says so, and the version that was current stays current; a build that fails, or an image without Node.js 26 or newer, fails the deploy.
 
+The engine removes a built image once no deployed version and no run uses it. An archived run counts as done with its image, so archiving the last run of an older version removes that image, and such a run can't be taken out of the archive or restarted any more.
+
 ```bash
 mesh-flow deploy             # builds the sandbox image first when its source or base image changed
 mesh-flow deploy --rebuild   # builds it again even when nothing it can see changed
