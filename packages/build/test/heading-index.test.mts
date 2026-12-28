@@ -1,9 +1,9 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, truncate, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
-import { mountHeadingIndex, unreadHeadingsWarnings } from '../src/mounts/heading-index.mts'
-import { maxSectionLength } from '../src/mounts/markdown-headings.mts'
+import { maxMarkdownBytes, mountHeadingIndex, unreadHeadingsWarnings } from '../src/mounts/heading-index.mts'
+import { maxSectionLines } from '../src/mounts/markdown-headings.mts'
 import type { MountSource } from '../src/mounts/mount-source.mts'
 
 describe('mountHeadingIndex', () => {
@@ -27,17 +27,19 @@ describe('mountHeadingIndex', () => {
 		// Arrange
 		const source = await sourceOf('docs', {
 			'docs/guide.md': '# Guide',
-			'docs/unbroken.md': 'a'.repeat(maxSectionLength + 1) + '\n\nText.',
+			'docs/table.md': '| a |\n'.repeat(maxSectionLines + 1),
 			'docs/nested.md': '>'.repeat(100),
+			'docs/large.md': '',
 		})
+		await truncate(source.files.at(-1)?.absolute ?? '', maxMarkdownBytes + 1)
 
 		// Act
 		const { index, unread } = await mountHeadingIndex(source, abortSignal)
 
 		// Assert
 		expect(index.map(({ file }) => file)).toEqual(['guide.md'])
-		expect(unread).toEqual(['unbroken.md', 'nested.md'])
-		expect(unreadHeadingsWarnings('docs', unread)[0]).toMatch(/^docs\/unbroken\.md is searched without its headings/u)
+		expect(unread).toEqual(['table.md', 'nested.md', 'large.md'])
+		expect(unreadHeadingsWarnings('docs', unread)[0]).toMatch(/^docs\/table\.md is searched without its headings/u)
 	})
 })
 

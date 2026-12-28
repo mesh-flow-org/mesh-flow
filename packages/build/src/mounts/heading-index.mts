@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { HeadingIndex, IndexedHeading } from '@mesh-flow/protocol'
-import { headingsOf } from './markdown-headings.mts'
+import { headingsOf, maxSectionLines } from './markdown-headings.mts'
 import { hashOfText, type MountSource } from './mount-source.mts'
 
 /** What reading the headings of a mount gives. */
@@ -50,6 +50,6 @@ export async function fileHeadingIndex(file: string, markdown: string, abortSign
 export function unreadHeadingsWarnings(mounted: string, unread: readonly string[]): readonly string[] {
 	return unread.map(
 		(file) =>
-			`${path.posix.join(mounted, file)} is searched without its headings: it's over 100 MB, opens a hundred quotes or lists in one line, or has half a million characters without a blank line.`,
+			`${path.posix.join(mounted, file)} is searched without its headings: it's over ${maxMarkdownBytes / 1_000_000} MB, opens a hundred quotes or lists in one line, or has a single block, such as a table or fenced code, of over ${maxSectionLines} lines.`,
 	)
 }

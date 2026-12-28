@@ -1,7 +1,8 @@
 import { duration } from '@mesh-flow/duration'
 import { settlesWithin, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
-import { headingsOf, maxHeadingLength } from '../src/mounts/markdown-headings.mts'
+import { headingsOf } from '../src/mounts/markdown-headings.mts'
+import { maxHeadingLength } from '../src/mounts/markdown-section.mts'
 
 /** How long a stopped build may take to settle. */
 const promptly = duration.of('1s')
@@ -65,6 +66,19 @@ describe('headingsOf', () => {
 		])
 	})
 
+	test.for([
+		['a line that only looks blank', `# Guide\n\n${'A line.\n'.repeat(200)}\nTitle\n\u00A0\n---\n`, 'Title '],
+		['a very long line', `# Guide\n\n![image](data:image/png;base64,${'a'.repeat(1_000_000)})\n\n## Title\n`, 'Title'],
+		['old Mac line breaks', `# Guide\r\r${'A line.\r'.repeat(200)}\`\`\`\r# code\r\`\`\`\r## Title\r`, 'Title'],
+		['no blank lines', `# Guide\n${'- item\n'.repeat(400)}## Title\n`, 'Title'],
+	] as const)('finds the heading after a long text with %s', async ([, markdown, title], { abortSignal }) => {
+		// Act
+		const headings = await headingsOf(markdown, abortSignal)
+
+		// Assert
+		expect(headings?.map((heading) => heading.path)).toEqual(['# Guide', `# Guide > ## ${title}`])
+	})
+
 	test('takes about as long per line for a long text with many lists as for a short one', async ({ abortSignal }) => {
 		// Arrange
 		const timeFor = async (entries: number) => {
@@ -76,10 +90,11 @@ describe('headingsOf', () => {
 		// Act
 		const short = await timeFor(1000)
 		const long = await timeFor(10_000)
+		const timesLonger = long / short
 
 		// Assert
 		// Parsed as a whole, ten times the text takes over eighty times as long.
-		expect(long / short).toBeLessThan(30)
+		expect(timesLonger).toBeLessThan(30)
 	})
 
 	test('cuts a very long heading', async ({ abortSignal }) => {
