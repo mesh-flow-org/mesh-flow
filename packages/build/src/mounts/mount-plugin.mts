@@ -6,7 +6,7 @@ import { gitFiles } from './git-files.mts'
 import { importedMarkdown } from './imported-markdown.mts'
 import { mountCalls } from './mount-calls.mts'
 import { findMountSource, type MountContext } from './mount-source.mts'
-import { packedFiles, packedPath, packedUrl, type PackedFile } from './packed-mounts.mts'
+import { packedFiles, packedPath, packedLocation, type PackedFile } from './packed-mounts.mts'
 
 /** The plugin, and what it packed once the build is done. */
 export interface MountPlugin {
@@ -66,10 +66,8 @@ export function mountPlugin(directory: string, abortSignal: AbortSignal): MountP
 				const found = await findMountSource(call.specifier, path.dirname(id), await mountContext())
 				pack(packedFiles(found))
 				if (found.kind === 'folder') folders.add(packedPath(found.hash, found.relative))
-				source.appendLeft(
-					call.end,
-					`, { kind: ${JSON.stringify(found.kind)}, location: new URL(${JSON.stringify(packedUrl(found))}, import.meta.url) }`,
-				)
+				const target = JSON.stringify({ kind: found.kind, source: found.relative })
+				source.appendLeft(call.end, `, { ...${target}, location: ${packedLocation(found)} }`)
 			}
 			return { code: source.toString(), map: source.generateMap({ hires: true, source: id }) }
 		},

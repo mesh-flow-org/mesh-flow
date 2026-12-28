@@ -20,7 +20,11 @@ const ownerAll = 0o755
 const helper = agent({ model: 'scripted-model' })
 /** Where a built app's mounts are in the sandbox, as a path on this machine. */
 const mounts = path.resolve('/mesh-flow/app/mounts')
-const schemas = builtMount('./schemas', { kind: 'folder', location: pathToFileURL(path.join(mounts, '0123456789ab', 'schemas', '/')) })
+const schemas = builtMount('./schemas', {
+	kind: 'folder',
+	source: 'schemas',
+	location: pathToFileURL(path.join(mounts, '0123456789ab', 'schemas', '/')),
+})
 
 // Only the types are under test: these loops are never started.
 const takesPaths = () => helper.loop`Read ${schemas.path}. ${succeed()}`
@@ -57,6 +61,7 @@ describe('mount', () => {
 		// Act
 		const guide = builtMount('./guide.md', {
 			kind: 'file',
+			source: 'guide.md',
 			location: pathToFileURL(path.join(mounts, '0123456789ab', 'guide.md')),
 			content: ['See [schemas](', linked, '#tables).'],
 		})
@@ -71,7 +76,7 @@ describe('mount', () => {
 		const rendered = renderValue(schemas)
 
 		// Assert
-		await expect(rendered).rejects.toThrow(/by its \.path, or by \.content/u)
+		await expect(rendered).rejects.toThrow(/by its \.path or \.search, or by \.content/u)
 	})
 })
 
@@ -79,7 +84,7 @@ describe('workspace.copy', () => {
 	test('copies a read-only mount into the workspace, where the agent may change it', async () => {
 		// Arrange
 		const folder = await readOnlyFolder({ 'table.json': '{}', 'nested/view.json': '{}' })
-		const mounted = builtMount('./schemas', { kind: 'folder', location: pathToFileURL(`${folder}/`) })
+		const mounted = builtMount('./schemas', { kind: 'folder', source: 'schemas', location: pathToFileURL(`${folder}/`) })
 		const target = workspace.folder('schemas')
 
 		// Act
@@ -108,7 +113,7 @@ describe('workspace.copy', () => {
 	test('stops copying once aborted', async () => {
 		// Arrange
 		const folder = await readOnlyFolder({ 'table.json': '{}' })
-		const mounted = builtMount('./schemas', { kind: 'folder', location: pathToFileURL(`${folder}/`) })
+		const mounted = builtMount('./schemas', { kind: 'folder', source: 'schemas', location: pathToFileURL(`${folder}/`) })
 		const controller = new AbortController()
 		controller.abort(new Error('Stopped.'))
 

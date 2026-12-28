@@ -11,10 +11,14 @@ export function packedPath(hash: string, relative: string): string {
 	return path.posix.join(appMountsFolder, hash, relative)
 }
 
-/** Where a mount is in the built app, as a URL relative to the built entry file. A folder's ends in `/`. */
-export function packedUrl(source: Pick<MountSource, 'kind' | 'hash' | 'relative'>): string {
+/**
+ * Where a mount is in the built app, as code for its URL. It's worked out when the app runs, from
+ * where the built entry file is then. A folder's ends in `/`.
+ */
+export function packedLocation(source: Pick<MountSource, 'kind' | 'hash' | 'relative'>): string {
 	const encoded = packedPath(source.hash, source.relative).split('/').map(encodeURIComponent).join('/')
-	return `./${encoded}${source.kind === 'folder' ? '/' : ''}`
+	const relative = `./${encoded}${source.kind === 'folder' ? '/' : ''}`
+	return `new URL(${JSON.stringify(relative)}, import.meta.url)`
 }
 
 /** The files a mount packs, copied as they are. */
