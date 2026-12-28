@@ -3,7 +3,7 @@ import { callOutcome } from '../run/call-outcome.mts'
 import { inEventOf } from '../run/run-events.mts'
 import { findScope } from '../run/run-scope.mts'
 import { untilAborted } from '../run/until-aborted.mts'
-import { titleOf } from './title-of.mts'
+import { outcomeOf } from './outcome-of.mts'
 
 /** What a tool's action gets besides its input. */
 export interface ToolContext {
@@ -28,10 +28,12 @@ export interface ToolSpecification {
 	readonly runsOnHost?: true
 }
 
-/** What a tool call returned, and the line that titles it in the run view, from the tool's `describe`. */
+/** What a tool call returned, and what the run view shows of it: a line from the tool's `describe`, and data from its `display`. */
 export interface ToolOutcome<Output> {
 	readonly output: Output
 	readonly title: string | undefined
+	/** What the call's own view in the run view shows, when the tool gives a `display`. */
+	readonly display?: unknown
 }
 
 /** A tool's input didn't fit its schema. From code that fails the call; from an agent it goes back to the agent. */
@@ -101,16 +103,22 @@ export function tool<Input extends z.ZodType, Output>(
 		 * every call, so keep it to reading its arguments.
 		 */
 		readonly describe?: (input: z.output<Input>, output: Output) => string
+		/**
+		 * The few fields of a call that its own view in the run view shows, as a small JSON value, for
+		 * a connector that ships one (`@mesh-flow/ui/connector`). The event keeps it whole, unlike the
+		 * result, so it's left out when it's longer than 4000 characters. Without it, or when it
+		 * throws, the run view shows the call's input and result.
+		 */
+		readonly display?: (input: z.output<Input>, output: Output) => unknown
 	},
 ): Tool<z.input<Input>, Output> {
 	assertToolName(name)
-	const { describe } = definition
 	const prepare = (input: unknown) => {
 		const parsed = definition.input.safeParse(input)
 		if (!parsed.success) throw new ToolInputError(`The input of ${name} doesn't fit:\n${z.prettifyError(parsed.error)}`)
 		return async (context: ToolContext): Promise<ToolOutcome<Output>> => {
 			const output = await definition.action(parsed.data, context)
-			return { output, title: titleOf(describe, parsed.data, output) }
+			return outcomeOf(definition, parsed.data, output)
 		}
 	}
 	return toolOf<z.input<Input>, Output>({

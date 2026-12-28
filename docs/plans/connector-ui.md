@@ -1,7 +1,7 @@
 # Plan: connector UI in the run view
 
-Status: proposed 2026-12-28, for [issue #89](https://github.com/mesh-flow-org/mesh-flow/issues/89).
-Not agreed yet. Changes the UI plan's "Connectors don't ship UI" ([ui.md](ui.md), section 4).
+Status: agreed 2026-12-28, for [issue #89](https://github.com/mesh-flow-org/mesh-flow/issues/89).
+Changes the UI plan's "Connectors don't ship UI" ([ui.md](ui.md), section 4).
 
 ## Goal
 

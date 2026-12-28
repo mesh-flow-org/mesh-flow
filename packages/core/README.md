@@ -119,6 +119,8 @@ export const readTicket = tool('readTicket', {
 })
 ```
 
+`display` picks the few fields of a call that its own view in the run view shows, for a connector that ships one. The event keeps them as data, where the result is text that gets cut, so keep it small: more than 4000 characters of JSON is left out.
+
 A tool that reads something fixed for the run besides its input can name it in `reads`, such as a path with a hash of the content in it. A loop that has the tool then starts over when it changes (see [Reruns](#reruns)).
 
 A tool settles as soon as its signal aborts, even when its action doesn't: the call is wrapped in `untilAborted(promise, abortSignal)`, which packages can use for their own waits too.

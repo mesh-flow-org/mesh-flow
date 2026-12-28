@@ -64,6 +64,23 @@ describe('runWorkflow', () => {
 		expect(succeeded).not.toHaveProperty('title')
 	})
 
+	test('sends what the display of a tool gave with its success', async () => {
+		// Arrange
+		const double = tool('double', {
+			input: z.object({ number: z.number() }),
+			action: async ({ number }) => number * 2,
+			display: ({ number }, doubled) => ({ number, doubled }),
+		})
+
+		// Act
+		const run = await runBody(() => double({ number: 2 }))
+		await run.result
+
+		// Assert
+		const succeeded = run.channel.events.find((event) => event.type === 'tool-call-succeeded')
+		expect(succeeded).toMatchObject({ result: '4', display: { number: 2, doubled: 4 } })
+	})
+
 	test('sends failed with the error when the body throws', async () => {
 		// Act
 		const run = await runBody(() => Promise.reject(new Error('no story')))
