@@ -29,6 +29,7 @@ const succeeded: Call = {
 	input: {},
 	result: '6',
 	display: { sides: 6 },
+	displayLeftOut: false,
 	error: undefined,
 }
 
@@ -84,22 +85,28 @@ describe('callViews', () => {
 		expect(shown).toBeUndefined()
 	})
 
-	test.each([
-		{ call: 'a display that does not fit', schema: dieView.display, display: { sides: 'six' } },
-		{ call: 'no display', schema: dieView.display, display: undefined },
-		{ call: 'a schema that throws', schema: z.string().transform((address) => new URL(address).href), display: 'not a url' },
-	])('gives none for $call, and says why once', ({ schema, display }) => {
+	test.each<{ call: string; schema?: ToolView['display']; fields: Partial<Call>; reason: string }>([
+		{ call: 'a display that does not fit', fields: { display: { sides: 'six' } }, reason: 'expected number' },
+		{ call: 'no display', fields: { display: undefined }, reason: 'expected object' },
+		{ call: 'a display that was too long', fields: { display: undefined, displayLeftOut: true }, reason: 'too long' },
+		{
+			call: 'a schema that throws',
+			schema: z.string().transform((address) => new URL(address).href),
+			fields: { display: 'not a url' },
+			reason: 'Invalid URL',
+		},
+	])('gives none for $call, and says why once', ({ schema = dieView.display, fields, reason }) => {
 		// Arrange
 		const warned = silencedWarnings()
 		const views = callViews(new Map([['rollDie', { ...dieView, display: schema }]]))
-		const call = { ...succeeded, display }
+		const call = { ...succeeded, ...fields }
 
 		// Act
 		const shown = [views.viewOf('1-1', call), views.viewOf('1-1', call)]
 
 		// Assert
 		expect(shown).toEqual([undefined, undefined])
-		expect(warned).toHaveBeenCalledOnce()
+		expect(warned).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason))
 	})
 
 	test('gives none any more for a call whose view failed, and still one for another call', () => {

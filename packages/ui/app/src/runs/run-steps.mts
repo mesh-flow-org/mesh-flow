@@ -16,6 +16,8 @@ export interface Call {
 	readonly result: string | undefined
 	/** What the tool's `display` gave, for its connector's view. */
 	readonly display: unknown
+	/** Whether the event left `display` out because it was too long. */
+	readonly displayLeftOut: boolean
 	readonly error: string | undefined
 }
 
@@ -120,6 +122,7 @@ export function stepsOf(events: readonly RunEvent[], over: boolean): Step[] {
 			input: event.input,
 			result: error === undefined ? textOf(outcome?.result) : undefined,
 			display: outcome?.display,
+			displayLeftOut: outcome?.displayLeftOut === true,
 			error,
 		}
 	}
@@ -146,6 +149,7 @@ export function stepsOf(events: readonly RunEvent[], over: boolean): Step[] {
 			input: event.checks,
 			result: undefined,
 			display: undefined,
+			displayLeftOut: false,
 			error: rejected === undefined ? undefined : JSON.stringify(rejected.findings ?? rejected.rejection, undefined, 2),
 		}
 	}
