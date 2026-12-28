@@ -21,6 +21,7 @@ import {
 import { abortable, isBuiltImage, type PausedSandbox, type Sandbox, type SandboxBackend } from '@mesh-flow/sandbox'
 import { noAppMessage, type Deployment, type DeploymentVersion } from '../app/deployment.mts'
 import { imageBuildingError } from '../app/image-building-error.mts'
+import { countedKeys } from '../counted-keys.mts'
 import { messageOf } from '../errors.mts'
 import { SandboxChannel } from '../mailbox/sandbox-channel.mts'
 import type { ShownConnector } from '../control/shown-connector.mts'
@@ -179,7 +180,7 @@ export class Engine {
 	/** The runs whose live usage is being saved. */
 	readonly #liveUsageSaves = new Map<RunId, LiveUsageSave>()
 	/** Sandbox images a run is about to use before its record says so, with how many runs each. */
-	readonly #claimedImages = new Map<string, number>()
+	readonly #claimedImages = countedKeys()
 	#closing: Promise<void> | undefined
 
 	private constructor(options: EngineOptions) {
@@ -602,16 +603,11 @@ export class Engine {
 	 * go is removed then.
 	 */
 	async #withClaimedImage<Result>(image: string, use: () => Promise<Result>): Promise<Result> {
-		this.#claimedImages.set(image, (this.#claimedImages.get(image) ?? 0) + 1)
+		const release = this.#claimedImages.hold(image)
 		try {
 			return await use()
 		} finally {
-			const remaining = (this.#claimedImages.get(image) ?? 1) - 1
-			if (remaining > 0) this.#claimedImages.set(image, remaining)
-			else {
-				this.#claimedImages.delete(image)
-				if (image !== this.#deployment.current()?.sandbox.image) this.#removeUnusedImages()
-			}
+			if (release() && image !== this.#deployment.current()?.sandbox.image) this.#removeUnusedImages()
 		}
 	}
 

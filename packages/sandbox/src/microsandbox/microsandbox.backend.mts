@@ -1,4 +1,4 @@
-import { Image, ImageNotFoundError, Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
+import { Image, Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
@@ -12,6 +12,7 @@ import { SandboxSpecification } from '../sandbox-specification.mts'
 import { buildImageOnMicrosandbox } from './build-image.mts'
 import { MicrosandboxSandbox } from './microsandbox.sandbox.mts'
 import { noNetwork } from './no-network.mts'
+import { removeImageIfThere } from './remove-image.mts'
 import { ownedSnapshots } from './snapshots.mts'
 import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mts'
 
@@ -121,7 +122,7 @@ export function microsandboxBackend(): SandboxBackend {
 		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
 			await abortable(
-				queue(reference, bound, () => removeIfThere(reference)),
+				queue(reference, bound, () => removeImageIfThere(reference)),
 				bound,
 			)
 		},
@@ -137,14 +138,4 @@ export function microsandboxBackend(): SandboxBackend {
 async function loadIfMissing(archive: string, reference: string): Promise<void> {
 	if ((await Image.list()).some((image) => namesReference(image.reference, reference))) return
 	await Image.load(archive, { tag: reference })
-}
-
-/** Removes an image when it's there: one already gone, also by a removal at the same time, is fine. */
-async function removeIfThere(reference: string): Promise<void> {
-	try {
-		await Image.remove(reference)
-	} catch (error) {
-		if (error instanceof ImageNotFoundError) return
-		throw error
-	}
 }

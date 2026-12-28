@@ -9,6 +9,7 @@ import { abortable, SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/control-client.mts'
+import { countedKeys } from '../counted-keys.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
@@ -129,13 +130,13 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 		log(`Left out the app: ${messageOf(error)} Deploy it again.`)
 		return undefined
 	})
-	/** How many `withCurrent` calls hold each version, by version. */
-	const holdCounts = new Map<string, number>()
+	/** The versions `withCurrent` calls hold, each as many times as calls hold it. */
+	const heldVersions = countedKeys()
 	/**
-	 * How many `withCurrent` calls hold each sandbox image, by image: a rebuild deploys the same
+	 * The sandbox images `withCurrent` calls hold, each as many times as calls hold it: a rebuild deploys the same
 	 * version with another image, and a call that held the version before keeps the image it had.
 	 */
-	const heldImageCounts = new Map<string, number>()
+	const heldImages = countedKeys()
 	/** Tells the listeners of `onDeployEnded` that a deploy ended. */
 	const deploysEnded = fanOut<undefined>()
 	let writing: Promise<unknown> = Promise.resolve()
@@ -172,7 +173,7 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 		})
 		for (const entry of entries) {
 			if (closed || abortSignal?.aborted === true) return
-			if (!entry.isDirectory() || entry.name === current?.version || holdCounts.has(entry.name)) continue
+			if (!entry.isDirectory() || entry.name === current?.version || heldVersions.has(entry.name)) continue
 			await removeVersion(entry.name)
 		}
 	}
@@ -223,25 +224,20 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 			const held = current
 			if (held === undefined) return use(undefined)
 			const heldImage = held.sandbox.image
-			holdCounts.set(held.version, (holdCounts.get(held.version) ?? 0) + 1)
-			heldImageCounts.set(heldImage, (heldImageCounts.get(heldImage) ?? 0) + 1)
+			const releaseVersion = heldVersions.hold(held.version)
+			const releaseImage = heldImages.hold(heldImage)
 			try {
 				return await use(held)
 			} finally {
-				const remainingImageHolds = (heldImageCounts.get(heldImage) ?? 1) - 1
-				if (remainingImageHolds > 0) heldImageCounts.set(heldImage, remainingImageHolds)
-				else heldImageCounts.delete(heldImage)
-				const remainingHolds = (holdCounts.get(held.version) ?? 1) - 1
-				if (remainingHolds > 0) holdCounts.set(held.version, remainingHolds)
-				else {
-					holdCounts.delete(held.version)
+				releaseImage()
+				if (releaseVersion()) {
 					// Only a `log` that throws can fail it, and that mustn't fail what `use` returned.
 					if (held.version !== current?.version && !closed) void queued(removeOldVersions).catch(() => undefined)
 				}
 			}
 		},
 		removeUnusedImages: async (runImages) => {
-			const isInUse = (image: string) => image === current?.sandbox.image || heldImageCounts.has(image) || runImages().has(image)
+			const isInUse = (image: string) => image === current?.sandbox.image || heldImages.has(image) || runImages().has(image)
 			await queued(async () => {
 				const removing = images.removeUnused(isInUse, closing.signal)
 				removal = removing

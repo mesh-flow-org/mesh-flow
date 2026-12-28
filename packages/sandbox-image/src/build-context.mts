@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import type { Ignore } from '@balena/dockerignore'
 import picomatch from 'picomatch'
-import { copySourcePath, isCopyPattern } from './copy-source.mts'
+import { copySourcePath, isCopyPattern, leavesBuildContext } from './copy-source.mts'
 import type { Dockerfile } from './dockerfile.mts'
 import { hasErrorCode } from './has-error-code.mts'
 
@@ -95,7 +95,7 @@ type SourceFiles = { readonly files: readonly ContextFile[] } | { readonly probl
 /** The files one `COPY` source takes, walking only the folder it names or its pattern starts in. */
 async function sourceFiles(context: Context, source: string): Promise<SourceFiles> {
 	const relative = copySourcePath(source)
-	if (relative === '..' || relative.startsWith('../')) return { problem: 'leaves the build context.' }
+	if (leavesBuildContext(relative)) return { problem: 'leaves the build context.' }
 	const pattern = isCopyPattern(relative)
 	const reached = await reach(context, pattern ? picomatch.scan(relative).base : relative)
 	if ('problem' in reached) return reached

@@ -138,7 +138,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 		if (backend.name === 'e2b') {
 			throw new EngineError(
 				'unavailable',
-				"E2B builds its templates from a Dockerfile itself: a sandbox image built here can't run on it yet.",
+				"E2B builds its templates from the Dockerfile itself, which mesh-flow doesn't do yet: a Dockerfile app can't deploy on it.",
 			)
 		}
 		await sweep()

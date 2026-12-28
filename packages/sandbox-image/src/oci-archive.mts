@@ -7,12 +7,9 @@ import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 
 import type { ImageStart } from './image-start.mts'
-import { ociArchitecture, ociMediaTypes } from './oci.mts'
+import { digestPrefix, ociArchitecture, ociMediaTypes, ociOperatingSystem } from './oci.mts'
 
 const execFileAsync = promisify(execFile)
-
-/** The only operating system a sandbox image is for. */
-const ociOs = 'linux'
 
 /** What {@link writeOciArchive} packs: a root filesystem and what a process in it starts with. */
 export type OciArchiveOptions = ImageStart & {
@@ -46,7 +43,7 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 			'layer' in options
 				? await copyIntoBlobs(options.layer, blobs, abortSignal)
 				: await moveIntoBlobs(await packLayer(options.rootfs, layout, abortSignal), blobs, abortSignal)
-		const platform = { architecture: ociArchitecture(), os: ociOs }
+		const platform = { architecture: ociArchitecture(), os: ociOperatingSystem }
 		const config = await writeJsonBlob(blobs, {
 			...platform,
 			config: {
@@ -105,9 +102,6 @@ async function copyIntoBlobs(file: string, blobs: string, abortSignal: AbortSign
 	await copyFile(file, blobPath(blobs, descriptor))
 	return descriptor
 }
-
-/** What an OCI digest starts with, before its hex: the layout's blobs are SHA-256 ones. */
-const digestPrefix = 'sha256:'
 
 /** The digest and size of `file`. */
 async function describeBlob(file: string, abortSignal: AbortSignal): Promise<Descriptor> {

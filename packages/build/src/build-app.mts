@@ -98,7 +98,7 @@ export async function buildApp(options: BuildAppOptions): Promise<AppManifest> {
 	if (problems.length > 0) throw new Error(`The app's config doesn't add up:\n${problems.join('\n')}`)
 	const { sandbox } = description
 	const packed = isDockerfileSandbox(sandbox) ? await packImageSource(root, sandbox, out, abortSignal) : undefined
-	if (packed?.success === false) throw new Error(`The app's sandbox can't be built:\n${packed.problems.join('\n')}`)
+	if (packed?.success === false) throw new Error(`The app's Dockerfile can't be built:\n${packed.problems.join('\n')}`)
 	await installForPlatform(out, natives, platform, abortSignal)
 	const manifest: AppManifest = {
 		entry: builtEntry,

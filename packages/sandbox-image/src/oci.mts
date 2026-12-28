@@ -18,6 +18,12 @@ export const indexMediaTypes: readonly string[] = [ociMediaTypes.index, dockerMe
 /** The manifest kinds a registry may answer with, image indexes first, as an `accept` header. */
 export const manifestAccept = [...indexMediaTypes, ociMediaTypes.manifest, dockerMediaTypes.manifest].join(', ')
 
+/** The operating system every image here is for, as the OCI image spec names it. */
+export const ociOperatingSystem = 'linux'
+
+/** What starts a digest, before its hex: the only algorithm images here are hashed with. */
+export const digestPrefix = 'sha256:'
+
 /** A digest as registries and OCI layouts write it. */
 export const digestPattern = /^sha256:[0-9a-f]{64}$/
 

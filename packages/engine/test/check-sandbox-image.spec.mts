@@ -57,7 +57,7 @@ describe('checkSandboxImage', () => {
 
 		// Assert
 		expect(problem).toBe(
-			"The sandbox image's user can't write /sandbox/app and /sandbox/mailbox, where the engine puts the app: end the Dockerfile with USER root, or leave USER out.",
+			"The sandbox image's user can't write /sandbox/app and /sandbox/mailbox, where the engine puts the app: the base image or a USER line set that user, so end the Dockerfile with USER root.",
 		)
 	})
 

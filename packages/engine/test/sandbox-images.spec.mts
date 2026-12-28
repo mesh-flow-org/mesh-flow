@@ -206,7 +206,7 @@ describe('sandboxImages', () => {
 		)
 
 		// Assert
-		await expect(preparing).rejects.toThrow("a sandbox image built here can't run on it yet.")
+		await expect(preparing).rejects.toThrow("a Dockerfile app can't deploy on it.")
 		expect(build).not.toHaveBeenCalled()
 	})
 

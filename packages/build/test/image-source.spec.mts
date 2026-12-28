@@ -95,9 +95,9 @@ describe('buildApp with a Dockerfile sandbox', () => {
 		// Assert
 		await expect(building).rejects.toThrow(
 			[
-				"The app's sandbox can't be built:",
-				'sandbox/Dockerfile, line 1: FROM takes only an image: stage names (AS) are left out with multi-stage builds.',
-				'sandbox/Dockerfile, line 2: COPY takes no --from: it copies from another stage, and multi-stage builds are left out.',
+				"The app's Dockerfile can't be built:",
+				"sandbox/Dockerfile, line 1: FROM takes only an image: stage names (AS) are for multi-stage builds, which aren't supported.",
+				"sandbox/Dockerfile, line 2: COPY takes no --from: it copies from another stage, and multi-stage builds aren't supported.",
 			].join('\n'),
 		)
 		expect(existsSync(path.join(out, appManifestFile))).toBe(false)

@@ -3,8 +3,8 @@ import type { Command, SandboxBackend, SandboxSpecification } from '@mesh-flow/s
 import type { SandboxLayout } from '../engine/sandbox-layout.mts'
 import { messageOf } from '../errors.mts'
 
-/** How long removing the sandbox the check started may take, also once the check was cut short. */
-const removeTimeout = duration.of('30s')
+/** How long destroying the sandbox the check started may take, also once the check was cut short. */
+const destroyTimeout = duration.of('30s')
 
 /** The oldest Node.js major a sandbox image may have: the runtime's own `engines`. */
 const minimumNodeMajor = 26
@@ -18,7 +18,7 @@ const scriptName = 'mesh-flow-check'
 /**
  * What's wrong with a sandbox from `specification`, or nothing: the app runs on the image's own
  * `node`, which has to be 26 or newer, and the engine puts the app and its mailbox where `layout`
- * says, as the user the image starts as. Starts a sandbox to ask, and removes it again.
+ * says, as the user the image starts as. Starts a sandbox to ask, and destroys it again.
  */
 export async function checkSandboxImage(
 	backend: SandboxBackend,
@@ -43,10 +43,10 @@ export async function checkSandboxImage(
 		}
 		const folders = await exec(['/bin/sh', '-c', writableFoldersScript, scriptName, layout.app, layout.mailbox])
 		if (folders.exitCode !== 0) {
-			return `The sandbox image's user can't write ${layout.app} and ${layout.mailbox}, where the engine puts the app: end the Dockerfile with USER root, or leave USER out.`
+			return `The sandbox image's user can't write ${layout.app} and ${layout.mailbox}, where the engine puts the app: the base image or a USER line set that user, so end the Dockerfile with USER root.`
 		}
 		return undefined
 	} finally {
-		await sandbox.destroy(removeTimeout.toAbortSignal()).catch(() => undefined)
+		await sandbox.destroy(destroyTimeout.toAbortSignal()).catch(() => undefined)
 	}
 }
