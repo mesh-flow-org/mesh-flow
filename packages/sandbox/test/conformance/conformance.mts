@@ -1,10 +1,12 @@
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
 import { writeOciArchive } from '@mesh-flow/sandbox-image'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { afterAll, describe, expect, onTestFinished, test } from 'vitest'
 import ts from 'typescript'
 import { z } from 'zod'
@@ -14,7 +16,9 @@ import { prepareRootfs } from '../../src/gvisor/rootfs.mts'
 import type { SandboxBackend } from '../../src/sandbox-backend.mts'
 import type { Sandbox } from '../../src/sandbox.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
+import { blobFile } from '../support/oci-archives.mts'
 
+const execFileAsync = promisify(execFile)
 const stub = guestScript('stub.mts')
 const probe = guestScript('probe.mts')
 const stateDirectory = '/var/tmp/conformance'
@@ -36,6 +40,15 @@ export function conformanceEnabled(backend: BackendName): boolean {
 
 /** How long a step with a whole image, such as unpacking or importing it, may take. */
 const imageStep = duration.of('5m')
+
+/** How long an aborted or closed build may take to settle: it only has its sandbox to remove. */
+const buildStops = duration.of('30s')
+
+/** How long a build step runs before the tests that stop a build halfway stop it. */
+const stepRunsFor = duration.of('2s')
+
+/** The hash the image built from a Dockerfile is named by: any will do, as nothing else builds it. */
+const builtImageHash = 'e'.repeat(64)
 
 function timeout(time = duration.of('1m')): AbortSignal {
 	return time.toAbortSignal()
@@ -66,6 +79,50 @@ async function step<Result>(name: string, run: () => Promise<Result>): Promise<R
 		const elapsed = Math.round(performance.now() - started)
 		throw new Error(`Step "${name}" failed after ${String(elapsed)} ms.`, { cause: error })
 	}
+}
+
+const OciIndex = z.object({ manifests: z.tuple([z.object({ digest: z.string() })]) })
+const OciManifest = z.object({ layers: z.tuple([z.object({ digest: z.string() })]) })
+
+/** The paths in the one layer of the OCI archive at `archive`. */
+async function layerEntries(archive: string, abortSignal: AbortSignal): Promise<string[]> {
+	const folder = await temporaryDirectory()
+	await execFileAsync('tar', ['-xf', archive, '-C', folder], { signal: abortSignal })
+	const read = (file: string) => readFile(file, { encoding: 'utf8', signal: abortSignal })
+	const index = OciIndex.parse(JSON.parse(await read(path.join(folder, 'index.json'))))
+	const manifest = OciManifest.parse(JSON.parse(await read(blobFile(folder, index.manifests[0].digest))))
+	const { stdout } = await execFileAsync('tar', ['-tf', blobFile(folder, manifest.layers[0].digest)], {
+		signal: abortSignal,
+		maxBuffer: layerListingBytes,
+	})
+	return stdout.split('\n').filter((entry) => entry !== '')
+}
+
+/** How much a layer's listing may hold: a whole Node.js image lists tens of thousands of paths. */
+const layerListingBytes = 64 * 1024 * 1024
+
+/** Starts a build of one step that runs for ten minutes, on `image`, and resolves once that step has run a while. */
+async function longBuild(backend: SandboxBackend, image: string, abortSignal: AbortSignal): Promise<{ readonly building: Promise<void> }> {
+	const scratch = await temporaryDirectory()
+	const dockerfile = path.join(scratch, 'Dockerfile')
+	await writeFile(dockerfile, `FROM ${image}\nRUN sleep 600\n`)
+	const { promise: stepStarted, resolve: markStepStarted } = Promise.withResolvers<undefined>()
+	const building = backend.buildImage({
+		dockerfile,
+		context: scratch,
+		archive: path.join(scratch, 'image.tar'),
+		cpus: 1,
+		memoryMb: 1024,
+		log: (line) => {
+			if (line.startsWith('Step 1 of 1')) markStepStarted(undefined)
+		},
+		abortSignal,
+	})
+	// Seen once it settles, so the test's own assertions decide what it should have done.
+	building.catch(() => undefined)
+	await Promise.race([stepStarted, building])
+	await sleep(stepRunsFor.to('ms'))
+	return { building }
 }
 
 /** What a failure needs to tell: whether the stub still runs, what it wrote, and the state files. */
@@ -204,7 +261,9 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 		})
 
 		// E2B builds templates itself, and the archive is made with GNU tar.
-		test.skipIf(name === 'e2b' || process.platform !== 'linux')(
+		const buildsImagesItself = name !== 'e2b' && process.platform === 'linux'
+
+		test.skipIf(!buildsImagesItself)(
 			'creates a sandbox from an imported image, and not once it is removed',
 			async () => {
 				// Arrange
@@ -236,7 +295,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			duration.of('10m').to('ms'),
 		)
 
-		test.skipIf(name === 'e2b' || process.platform !== 'linux')(
+		test.skipIf(!buildsImagesItself)(
 			'builds an image from a Dockerfile itself, which a sandbox is then created from',
 			async () => {
 				// Arrange
@@ -244,6 +303,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				const context = path.join(scratch, 'context')
 				await mkdir(path.join(context, 'scripts'), { recursive: true })
 				await writeFile(path.join(context, 'greeting.txt'), 'from the context\n')
+				await writeFile(path.join(context, 'with space.txt'), 'spaced\n')
 				await writeFile(path.join(context, 'scripts', 'tool.sh'), '#!/bin/sh\necho tool ran\n', { mode: 0o755 })
 				const dockerfile = path.join(scratch, 'Dockerfile')
 				await writeFile(
@@ -255,6 +315,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 						'WORKDIR /workspace',
 						'COPY greeting.txt ./',
 						'COPY scripts/ /opt/scripts/',
+						'COPY ["with space.txt", "/spaced/"]',
 						'RUN echo "$GREETING, $TOOL" > built && cat greeting.txt >> built',
 						'USER nobody',
 						'RUN id -u > /tmp/uid',
@@ -263,7 +324,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 					].join('\n'),
 				)
 				const archive = path.join(scratch, 'image.tar')
-				const reference = builtImageReference('e'.repeat(64))
+				const reference = builtImageReference(builtImageHash)
 				const log: string[] = []
 
 				// Act
@@ -282,56 +343,62 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				onTestFinished(() => backend.removeImage(reference, timeout()))
 				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))
 				cleanUp(sandbox.id)
-				const built = await sandbox.exec(['cat', '/workspace/built', '/tmp/uid'], { abortSignal: timeout() })
+				const built = await sandbox.exec(['cat', '/workspace/built', '/tmp/uid', '/spaced/with space.txt'], { abortSignal: timeout() })
 				const tool = await sandbox.exec(['/opt/scripts/tool.sh'], { abortSignal: timeout() })
 				const environment = await sandbox.exec(['sh', '-c', 'echo "$TOOL $GREETING"'], { abortSignal: timeout() })
 				await sandbox.destroy(timeout())
 
 				// Assert
-				expect(built.stdout).toBe('hello, installed\nfrom the context\n65534\n')
+				expect(built.stdout).toBe('hello, installed\nfrom the context\n65534\nspaced\n')
+				// Nothing of the build's own, or of the backend's, is in the layer.
+				expect((await layerEntries(archive, timeout())).filter((entry) => entry.includes('.mesh-flow'))).toEqual([])
 				expect(tool.stdout).toBe('tool ran\n')
 				// ENV stays in the image, and an ARG only in the build.
 				expect(environment.stdout).toBe('installed \n')
-				expect(log).toContain('Step 6 of 9: line 7, RUN')
+				expect(log).toContain('Step 7 of 10: line 8, RUN')
 			},
 			duration.of('15m').to('ms'),
 		)
 
-		test.skipIf(name === 'e2b' || process.platform !== 'linux')(
+		test.skipIf(!buildsImagesItself)(
 			'stops building an image promptly when the build is aborted halfway',
 			async () => {
 				// Arrange
-				const scratch = await temporaryDirectory()
-				const dockerfile = path.join(scratch, 'Dockerfile')
-				await writeFile(dockerfile, `FROM ${image}\nRUN sleep 600\n`)
 				const controller = new AbortController()
-				const building = backend.buildImage({
-					dockerfile,
-					context: scratch,
-					archive: path.join(scratch, 'image.tar'),
-					cpus: 1,
-					memoryMb: 1024,
-					log: (line) => {
-						if (line.startsWith('Step 1 of 1')) {
-							setTimeout(() => {
-								controller.abort(new Error('Shutting down.'))
-							}, 2000)
-						}
-					},
-					abortSignal: controller.signal,
-				})
+				const { building } = await longBuild(backend, image, controller.signal)
 
 				// Act
-				const settled = await Promise.race([
-					building.then(
-						() => 'built',
-						(error: unknown) => (error instanceof Error ? error.message : String(error)),
-					),
-					sleep(duration.of('3m').to('ms')).then(() => 'still building'),
-				])
+				controller.abort(new Error('Shutting down.'))
 
 				// Assert
-				expect(settled).toBe('Shutting down.')
+				await expect(settlesWithin(building, buildStops)).rejects.toThrow('Shutting down.')
+			},
+			duration.of('5m').to('ms'),
+		)
+
+		test.skipIf(!buildsImagesItself)(
+			'stops a build halfway when the backend closes, and closes once its sandbox is removed',
+			async () => {
+				// Arrange
+				const own = open()
+				onTestFinished(() => own.close(timeout()))
+				const { building } = await longBuild(own, image, timeout(duration.of('5m')))
+
+				let buildSettled = false
+				building
+					.catch(() => undefined)
+					.finally(() => {
+						buildSettled = true
+					})
+
+				// Act
+				const closing = own.close(timeout(buildStops))
+
+				// Assert
+				await expect(settlesWithin(closing, buildStops)).resolves.toBeUndefined()
+				// Its sandbox is gone by then: the build has stopped and removed it.
+				expect(buildSettled).toBe(true)
+				await expect(building).rejects.toThrow('The sandbox backend was closed.')
 			},
 			duration.of('5m').to('ms'),
 		)

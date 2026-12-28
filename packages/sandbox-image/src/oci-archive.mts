@@ -126,17 +126,20 @@ async function copyIntoBlobs(file: string, blobs: string, abortSignal: AbortSign
 	return descriptor
 }
 
+/** What an OCI digest starts with, before its hex: the layout's blobs are SHA-256 ones. */
+const digestPrefix = 'sha256:'
+
 /** The digest and size of `file`. */
 async function describeBlob(file: string, abortSignal: AbortSignal): Promise<Descriptor> {
 	const hash = createHash('sha256')
 	await pipeline(createReadStream(file), hash, { signal: abortSignal })
 	const { size } = await stat(file)
-	return { digest: `sha256:${hash.digest('hex')}`, size }
+	return { digest: `${digestPrefix}${hash.digest('hex')}`, size }
 }
 
 /** Where a blob goes in the layout's blobs. */
 function blobPath(blobs: string, descriptor: Descriptor): string {
-	return path.join(blobs, descriptor.digest.slice('sha256:'.length))
+	return path.join(blobs, descriptor.digest.slice(digestPrefix.length))
 }
 
 /** Writes `value` as JSON into the layout's blobs, named by its digest. */
@@ -144,5 +147,5 @@ async function writeJsonBlob(blobs: string, value: unknown): Promise<Descriptor>
 	const content = Buffer.from(JSON.stringify(value))
 	const hex = createHash('sha256').update(content).digest('hex')
 	await writeFile(path.join(blobs, hex), content)
-	return { digest: `sha256:${hex}`, size: content.length }
+	return { digest: `${digestPrefix}${hex}`, size: content.length }
 }

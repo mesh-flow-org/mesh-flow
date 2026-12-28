@@ -154,21 +154,31 @@ const vm = await abortable(createVm(), deadline, (late) => late.kill())
 The engine builds an app's Dockerfile into an OCI archive and imports it, so a sandbox is created from an image no registry has. `importImage`, `hasImage`, `builtImages` and `removeImage` keep those images; name one with `builtImageReference(hash)`. On a machine without Docker or Podman, `buildImage` builds the Dockerfile on the backend itself: each step runs in a sandbox of its base image that reaches the network, so a `RUN` can install software, and the result is packed from inside it.
 
 ```ts
+import { randomBytes } from 'node:crypto'
 import { builtImageReference } from '@mesh-flow/sandbox'
 
+const resources = { cpus: 2, memoryMb: 2048 }
 await backend.buildImage({
 	dockerfile: 'sandbox/Dockerfile',
 	context: 'sandbox',
 	archive: 'image.tar',
-	cpus: 2,
-	memoryMb: 2048,
+	...resources,
 	log: console.log,
 	abortSignal,
 })
-const image = builtImageReference(hash)
+// Any hash in hex names it; the engine takes a random one for each build.
+const image = builtImageReference(randomBytes(16).toString('hex'))
 await backend.importImage('image.tar', image, abortSignal)
-const sandbox = await backend.create({ image, cpus: 2, memoryMb: 2048 }, abortSignal)
+const sandbox = await backend.create({ image, ...resources }, abortSignal)
 ```
+
+What such a build needs and does differently from a Docker build:
+
+- The base image needs `/bin/sh`, `cp` and GNU `tar`, which a build runs inside it: a distroless image can't be built this way. Extended attributes, such as file capabilities, aren't packed.
+- A `RUN` reaches the network directly, without the host's proxy settings, so on a host that only reaches the internet through a proxy, a step that downloads something fails.
+- A step's output is logged once the step is done, not as it goes.
+- gVisor starts a sandbox as root whatever the image's `USER` says; the user only applies to the build's own `RUN` steps there.
+- Closing the backend stops a build and removes its sandbox, and the next build removes one that a crash left.
 
 ## Setting up E2B
 

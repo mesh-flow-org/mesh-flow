@@ -3,21 +3,18 @@ import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import type { BackendLifetime } from '../backend-lifetime.mts'
-import {
-	buildContextMount,
-	buildFromDockerfile,
-	buildOutputMount,
-	readDockerfileAt,
-	type BuildSandbox,
-} from '../image-build/build-from-dockerfile.mts'
+import { buildContextMount, buildFromDockerfile, buildOutputMount, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
+import { shell } from '../image-build/build-shell.mts'
+import { failedCommandMessage } from '../image-build/failed-command.mts'
+import { readDockerfileAt } from '../image-build/read-dockerfile-at.mts'
 import type { BackendImageBuild } from '../sandbox-backend.mts'
 import { writeBundle } from './bundle.mts'
 import type { Layout } from './layout.mts'
-import type { RootfsCache } from './rootfs.mts'
+import { imageMarker, type RootfsCache } from './rootfs.mts'
 import { runsc, runscOrThrow, type RunscConfig } from './runsc.mts'
 
 /** What a gVisor build works with: the backend's own runsc, folders and images. */
-export interface GvisorBuildContext {
+export interface GvisorBuildBackend {
 	readonly config: RunscConfig
 	readonly layout: Layout
 	readonly images: RootfsCache
@@ -33,8 +30,8 @@ const buildInit = ['sh', '-c', 'while :; do sleep 3600; done']
 /** Where the build keeps the base image's `/etc/resolv.conf` and `/etc/hosts` while it uses the host's. */
 const savedNetworkFiles = '/.mesh-flow-build-saved'
 
-/** How much of a failed step's output its error carries. */
-const failedOutputLines = 30
+/** How many random bytes name a build's container. */
+const buildIdBytes = 6
 
 /**
  * Builds a Dockerfile in a gVisor container of its base image, pulled from Docker Hub as any image
@@ -42,20 +39,24 @@ const failedOutputLines = 30
  * software; it can also reach the host's own ports. Its writes stay in gVisor's overlay, so the
  * shared base image is never changed, and the result is packed from inside the container.
  */
-export async function buildImageOnGvisor(context: GvisorBuildContext, build: BackendImageBuild): Promise<void> {
-	const { config, layout, images, lifetime } = context
+export function buildImageOnGvisor(backend: GvisorBuildBackend, build: BackendImageBuild): Promise<void> {
+	// Kept, so closing the backend waits for the build to stop and remove its sandbox.
+	return backend.lifetime.keep(buildOnGvisor(backend, build))
+}
+
+/** The build itself, which {@link buildImageOnGvisor} keeps for the backend's close to wait for. */
+async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBuild): Promise<void> {
+	const { config, layout, images, lifetime } = backend
 	const abortSignal = lifetime.bind(build.abortSignal)
 	const dockerfile = await readDockerfileAt(build.dockerfile, abortSignal)
-	const id = `build-${randomBytes(6).toString('hex')}`
+	const id = `build-${randomBytes(buildIdBytes).toString('hex')}`
 	const directory = path.join(layout.builds, id)
-	const output = path.join(directory, 'output')
-	const call = (commandArguments: readonly string[], options: { readonly input?: string } = {}) =>
-		runsc(config, commandArguments, { abortSignal, network: 'host', ...options })
+	const outputFolder = path.join(directory, 'output')
 	try {
 		await removeLeftOverBuilds(config, layout, abortSignal)
 		build.log(`Pulling ${dockerfile.base}.`)
 		const rootfs = await images.get(dockerfile.base, abortSignal)
-		await mkdir(output, { recursive: true })
+		await mkdir(outputFolder, { recursive: true })
 		const bundle = path.join(directory, 'bundle')
 		await writeBundle(bundle, {
 			rootfs,
@@ -64,30 +65,37 @@ export async function buildImageOnGvisor(context: GvisorBuildContext, build: Bac
 			cpus: build.cpus,
 			memoryMb: build.memoryMb,
 			mounts: [
-				{ source: path.resolve(build.context), destination: buildContextMount, readonly: true },
-				{ source: output, destination: buildOutputMount, readonly: false },
+				{ source: path.resolve(build.context), destination: buildContextMount, readOnly: true },
+				{ source: outputFolder, destination: buildOutputMount, readOnly: false },
 			],
 			hostNetwork: true,
 		})
+		// Tracked before it starts, so closing the backend removes it even while a step runs.
+		lifetime.track(id, (removeAbortSignal) => removeBuild(config, id, directory, removeAbortSignal))
 		await runscOrThrow(config, ['run', '--detach', `--bundle=${bundle}`, id], {
 			abortSignal,
 			network: 'host',
 			logFile: path.join(directory, 'init.log'),
 		})
 		const asRoot = async (command: readonly string[], input?: string) => {
-			const result = await call(['exec', '--user=0:0', id, ...command], input === undefined ? {} : { input })
-			if (result.exitCode !== 0) throw new Error(failure(result))
+			const result = await runsc(config, ['exec', '--user=0:0', id, ...command], {
+				abortSignal,
+				network: 'host',
+				...(input === undefined ? {} : { input }),
+			})
+			if (result.exitCode !== 0) throw new Error(failedCommandMessage(result.exitCode, `${result.stdout}${result.stderr}`))
 		}
+		const hostFile = (file: string) => readFile(file, { encoding: 'utf8', signal: abortSignal })
 		// The host's, so names resolve as they do on the host, and the base image's back before it's packed.
-		await asRoot(['sh', '-c', saveNetworkFilesScript])
-		await asRoot(['sh', '-c', 'rm -f /etc/resolv.conf && cat > /etc/resolv.conf'], await readFile('/etc/resolv.conf', 'utf8'))
-		await asRoot(['sh', '-c', 'rm -f /etc/hosts && cat > /etc/hosts'], await readFile('/etc/hosts', 'utf8'))
+		await asRoot([...shell, saveNetworkFilesScript])
+		await asRoot([...shell, 'rm -f /etc/resolv.conf && cat > /etc/resolv.conf'], await hostFile('/etc/resolv.conf'))
+		await asRoot([...shell, 'rm -f /etc/hosts && cat > /etc/hosts'], await hostFile('/etc/hosts'))
 		const sandbox: BuildSandbox = {
 			base: rootfs,
-			output,
+			outputFolder,
 			run: async (command, runAbortSignal) => {
 				const flags = [
-					`--user=${String(command.uid)}:${String(command.gid)}`,
+					`--user=${String(command.userId)}:${String(command.groupId)}`,
 					`--cwd=${command.workingDirectory}`,
 					...Object.entries(command.environment).map(([name, value]) => `--env=${name}=${value}`),
 				]
@@ -95,13 +103,15 @@ export async function buildImageOnGvisor(context: GvisorBuildContext, build: Bac
 					abortSignal: lifetime.bind(runAbortSignal),
 					network: 'host',
 				})
-				if (result.exitCode !== 0) throw new Error(failure(result))
-				return { output: `${result.stdout}${result.stderr}` }
+				const written = `${result.stdout}${result.stderr}`
+				if (result.exitCode !== 0) throw new Error(failedCommandMessage(result.exitCode, written))
+				return { output: written }
 			},
-			beforePack: () => asRoot(['sh', '-c', restoreNetworkFilesScript]),
+			beforePack: () => asRoot([...shell, beforePackScript]),
 		}
 		await buildFromDockerfile({ dockerfile, sandbox, archive: build.archive, log: build.log, abortSignal })
 	} finally {
+		lifetime.untrack(id)
 		await lifetime.keep(removeBuild(config, id, directory, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
 			build.log(`Removing the build ${id} failed: ${error instanceof Error ? error.message : String(error)}`)
 		})
@@ -114,20 +124,19 @@ for file in resolv.conf hosts; do
 	if [ -e /etc/$file ] || [ -L /etc/$file ]; then cp -a /etc/$file ${savedNetworkFiles}/; fi
 done`
 
-const restoreNetworkFilesScript = `rm -f /etc/resolv.conf /etc/hosts
+/**
+ * Puts the base image's network files back, and takes away the image marker the base image's root
+ * filesystem has here, before the root filesystem is packed.
+ */
+const beforePackScript = `rm -f /etc/resolv.conf /etc/hosts
 cp -a ${savedNetworkFiles}/. /etc/
-rm -rf ${savedNetworkFiles}`
-
-/** Why a command in the build failed: its exit code and the end of what it wrote. */
-function failure(result: { readonly exitCode: number; readonly stdout: string; readonly stderr: string }): string {
-	const written = `${result.stdout}${result.stderr}`.trimEnd().split('\n').slice(-failedOutputLines).join('\n')
-	return `it exited with ${String(result.exitCode)}${written === '' ? '.' : `:\n${written}`}`
-}
+rm -rf ${savedNetworkFiles}
+rm -f /${imageMarker}`
 
 /** Removes what a build left when the engine stopped halfway: the backend builds one image at a time. */
 async function removeLeftOverBuilds(config: RunscConfig, layout: Layout, abortSignal: AbortSignal): Promise<void> {
-	const left = await readdir(layout.builds).catch(() => [])
-	for (const id of left) await removeBuild(config, id, path.join(layout.builds, id), abortSignal)
+	const leftOverIds = await readdir(layout.builds).catch(() => [])
+	for (const id of leftOverIds) await removeBuild(config, id, path.join(layout.builds, id), abortSignal)
 }
 
 /** Removes the build's container, whether or not it still runs, and its folder. */

@@ -1,6 +1,8 @@
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { readDockerfile, writeOciArchive, type Dockerfile, type DockerfileStep } from '@mesh-flow/sandbox-image'
+import { writeOciArchive, type Dockerfile, type DockerfileStep } from '@mesh-flow/sandbox-image'
+import { scriptName, shell } from './build-shell.mts'
+import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
+import { expandVariables } from './expand-variables.mts'
 
 /** Where a build sandbox has the build context, read-only, for a `COPY` to take files from. */
 export const buildContextMount = '/.mesh-flow-build-context'
@@ -12,29 +14,30 @@ export const buildOutputMount = '/.mesh-flow-build-output'
 const layerFile = 'layer.tar'
 
 /** A command a build runs in the root filesystem of the image it builds. */
-export interface BuildCommand {
+export interface BuildCommand extends BuildUser {
 	readonly command: readonly string[]
 	readonly environment: Readonly<Record<string, string>>
 	readonly workingDirectory: string
-	readonly uid: number
-	readonly gid: number
 	/** Whether it reaches the network: a `RUN` does, so it can install software. */
 	readonly network: boolean
 }
 
 /**
  * A sandbox of the Dockerfile's base image that a build runs its steps in, one after another, with
- * the build context at {@link buildContextMount} and {@link BuildSandbox.output} at {@link buildOutputMount}.
+ * the build context at {@link buildContextMount} and {@link BuildSandbox.outputFolder} at {@link buildOutputMount}.
  */
 export interface BuildSandbox {
 	/** What the base image's config says a process starts with. */
 	readonly base: { readonly environment: readonly string[]; readonly workingDirectory: string }
 	/** Runs a command in the sandbox. Throws when it exits non-zero, with the end of what it wrote. */
 	readonly run: (command: BuildCommand, abortSignal: AbortSignal) => Promise<{ readonly output: string }>
-	/** Undoes what the backend changed in the root filesystem for the build, such as `/etc/resolv.conf`, before it's packed. */
+	/**
+	 * Undoes what the backend changed in the root filesystem for the build, such as `/etc/resolv.conf`,
+	 * and takes away its own files, before it's packed.
+	 */
 	readonly beforePack: (abortSignal: AbortSignal) => Promise<void>
 	/** The host folder at {@link buildOutputMount}. */
-	readonly output: string
+	readonly outputFolder: string
 }
 
 /** What {@link buildFromDockerfile} works on. */
@@ -47,7 +50,21 @@ export interface BuildFromDockerfileOptions {
 	readonly abortSignal: AbortSignal
 }
 
-const root = { uid: 0, gid: 0 }
+/** What the steps so far left for the next one, and for the image once they're all done. */
+interface BuildState {
+	readonly environment: ReadonlyMap<string, string>
+	readonly buildArguments: ReadonlyMap<string, string>
+	readonly workingDirectory: string
+	/** The last `USER`, as it was written and as numbers, if there was one. */
+	readonly user: (BuildUser & { readonly text: string }) | undefined
+}
+
+/** What a step runs in, besides the state the steps before it left. */
+interface StepContext {
+	readonly sandbox: BuildSandbox
+	readonly log: (line: string) => void
+	readonly abortSignal: AbortSignal
+}
 
 /**
  * Builds a Dockerfile in the subset `readDockerfile` takes, without Docker or Podman: each `RUN`, and
@@ -57,62 +74,17 @@ const root = { uid: 0, gid: 0 }
  */
 export async function buildFromDockerfile(options: BuildFromDockerfileOptions): Promise<void> {
 	const { dockerfile, sandbox, log, abortSignal } = options
-	const { run } = sandbox
-	const environment = new Map(sandbox.base.environment.map(splitEntry))
-	const buildArguments = new Map<string, string>()
-	let workingDirectory = sandbox.base.workingDirectory === '' ? '/' : sandbox.base.workingDirectory
-	let user: { readonly text: string; readonly uid: number; readonly gid: number } | undefined
-	const expand = (text: string) => expandVariables(text, { ...Object.fromEntries(buildArguments), ...Object.fromEntries(environment) })
-	const runAs = (command: Omit<BuildCommand, 'environment' | 'workingDirectory'>) =>
-		run(
-			{ ...command, environment: { ...Object.fromEntries(buildArguments), ...Object.fromEntries(environment) }, workingDirectory },
-			abortSignal,
-		)
-	const take = async (step: DockerfileStep) => {
-		switch (step.kind) {
-			case 'run': {
-				const command = typeof step.command === 'string' ? ['/bin/sh', '-c', step.command] : [...step.command]
-				const { output } = await runAs({ command, ...(user ?? root), network: true })
-				for (const line of output.trimEnd().split('\n')) if (line !== '') log(line)
-				return
-			}
-			case 'copy': {
-				const destination = path.posix.resolve(workingDirectory, step.destination)
-				const intoFolder = step.sources.length > 1 || step.destination.endsWith('/') || step.sources.some(hasPattern)
-				const sources = step.sources.map((source) => source.replace(/^(\.\/)+/, '').replace(/^\/+/, '') || '.')
-				const command = ['/bin/sh', '-c', copyScript, 'copy', intoFolder ? 'folder' : 'path', destination, ...sources]
-				await runAs({ command, ...root, network: false })
-				return
-			}
-			case 'workdir': {
-				const next = path.posix.resolve(workingDirectory, expand(step.path))
-				// From where it is now: the new one may not be there yet.
-				await runAs({ command: ['mkdir', '-p', next], ...root, network: false })
-				workingDirectory = next
-				return
-			}
-			case 'user': {
-				const text = expand(step.user)
-				user = { text, ...(await resolveUser(text, (command) => runAs({ command, ...root, network: false }))) }
-				return
-			}
-			case 'env': {
-				for (const [name, value] of Object.entries(step.variables)) environment.set(name, expand(value))
-				return
-			}
-			case 'arg': {
-				// No build arguments are passed in, so an ARG is its default, and only the steps after it see it.
-				buildArguments.set(step.name, step.defaultValue === undefined ? '' : expand(step.defaultValue))
-				return
-			}
-		}
+	let state: BuildState = {
+		environment: new Map(sandbox.base.environment.map(splitEntry)),
+		buildArguments: new Map(),
+		workingDirectory: sandbox.base.workingDirectory === '' ? '/' : sandbox.base.workingDirectory,
+		user: undefined,
 	}
-
 	for (const [index, step] of dockerfile.steps.entries()) {
 		abortSignal.throwIfAborted()
 		log(`Step ${String(index + 1)} of ${String(dockerfile.steps.length)}: line ${String(step.line)}, ${step.kind.toUpperCase()}`)
 		try {
-			await take(step)
+			state = await applyStep(state, step, { sandbox, log, abortSignal })
 		} catch (error) {
 			// What a step's tool throws on an abort says less than why the build was aborted.
 			if (abortSignal.aborted) throw abortSignal.reason
@@ -124,25 +96,95 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 
 	log('Packing the image.')
 	await sandbox.beforePack(abortSignal)
-	await run({ command: ['tar', ...packArguments], environment: {}, workingDirectory: '/', ...root, network: false }, abortSignal)
+	await sandbox.run(
+		{ command: ['tar', ...packArguments], environment: {}, workingDirectory: '/', ...rootUser, network: false },
+		abortSignal,
+	)
 	await writeOciArchive({
-		layer: path.join(sandbox.output, layerFile),
-		environment: [...environment].map(([name, value]) => `${name}=${value}`),
-		workingDirectory,
-		...(user === undefined ? {} : { user: user.text }),
+		layer: path.join(sandbox.outputFolder, layerFile),
+		environment: [...state.environment].map(([name, value]) => `${name}=${value}`),
+		workingDirectory: state.workingDirectory,
+		...(state.user === undefined ? {} : { user: state.user.text }),
 		archive: options.archive,
 		abortSignal,
 	})
+}
+
+/** The variables a step sees: the build arguments so far, and the environment over them. */
+function variablesOf(state: BuildState): Record<string, string> {
+	return { ...Object.fromEntries(state.buildArguments), ...Object.fromEntries(state.environment) }
+}
+
+/** Runs `step`, and gives the state it leaves for the steps after it. */
+async function applyStep(state: BuildState, step: DockerfileStep, context: StepContext): Promise<BuildState> {
+	const { sandbox, log, abortSignal } = context
+	const run = (command: readonly string[], user: BuildUser, network: boolean) =>
+		sandbox.run({ command, environment: variablesOf(state), workingDirectory: state.workingDirectory, ...user, network }, abortSignal)
+	const expand = (text: string) => expandVariables(text, variablesOf(state))
+	switch (step.kind) {
+		case 'run': {
+			const command = typeof step.command === 'string' ? [...shell, step.command] : step.command
+			const { output } = await run(command, state.user ?? rootUser, true)
+			for (const line of output.trimEnd().split('\n')) if (line !== '') log(line)
+			return state
+		}
+		case 'copy': {
+			const destination = path.posix.resolve(state.workingDirectory, step.destination)
+			const intoFolder = step.sources.length > 1 || step.destination.endsWith('/') || step.sources.some(hasPattern)
+			const sources = step.sources.map(contextPath)
+			await run([...shell, copyScript, scriptName, intoFolder ? 'folder' : 'path', destination, ...sources], rootUser, false)
+			return state
+		}
+		case 'workdir': {
+			const nextWorkingDirectory = path.posix.resolve(state.workingDirectory, expand(step.path))
+			// From where it is now: the new one may not be there yet.
+			await run(['mkdir', '-p', nextWorkingDirectory], rootUser, false)
+			return { ...state, workingDirectory: nextWorkingDirectory }
+		}
+		case 'user': {
+			const text = expand(step.user)
+			const user = await resolveUser(text, (command) => run(command, rootUser, false), abortSignal)
+			return { ...state, user: { text, ...user } }
+		}
+		case 'env': {
+			const environment = new Map(state.environment)
+			for (const [name, value] of Object.entries(step.variables)) environment.set(name, expand(value))
+			return { ...state, environment }
+		}
+		case 'arg': {
+			// No build arguments are passed in, so an ARG is its default, and only the steps after it see it.
+			const buildArguments = new Map(state.buildArguments)
+			buildArguments.set(step.name, step.defaultValue === undefined ? '' : expand(step.defaultValue))
+			return { ...state, buildArguments }
+		}
+		default: {
+			const unknownStep: never = step
+			throw new Error(`A build can't take a step like ${JSON.stringify(unknownStep)}.`)
+		}
+	}
+}
+
+/**
+ * Where a `COPY` source is in the build context, relative to it. A source that leads out of it is
+ * refused, as a Docker build refuses it.
+ */
+function contextPath(source: string): string {
+	const relative = path.posix.normalize(source.replace(/^\/+/, '')).replace(/\/$/, '')
+	if (relative === '..' || relative.startsWith('../')) throw new Error(`COPY ${source} leads out of the build context.`)
+	return relative === '' ? '.' : relative
 }
 
 /**
  * Copies files from the build context as `COPY` does: a folder's contents into the destination, a
  * file onto the destination, or into it when there are several sources, a pattern, or a destination
  * that ends in `/`. Takes `folder` or `path`, the destination, then the sources, which the shell
- * matches as patterns in the build context. Owned by root, as a `COPY` without `--chown` makes them.
+ * matches as patterns in the build context, also when a name has a space in it. Owned by root, as
+ * a `COPY` without `--chown` makes them.
  */
 const copyScript = `set -e
 umask 022
+# Patterns are matched, but no name is split at its spaces.
+IFS=''
 mode=$1
 destination=$2
 shift 2
@@ -195,57 +237,4 @@ function hasPattern(source: string): boolean {
 function splitEntry(entry: string): [string, string] {
 	const separator = entry.indexOf('=')
 	return separator === -1 ? [entry, ''] : [entry.slice(0, separator), entry.slice(separator + 1)]
-}
-
-/** `$NAME` and `${NAME}` in `text` replaced with their values, and with nothing when there is none, as a Docker build does. */
-export function expandVariables(text: string, variables: Readonly<Record<string, string>>): string {
-	return text.replaceAll(/\\\$|\$\{(\w+)\}|\$(\w+)/g, (match, braced: string | undefined, bare: string | undefined) => {
-		if (match === '\\$') return '$'
-		const name = braced ?? bare ?? ''
-		return Object.hasOwn(variables, name) ? (variables[name] ?? '') : ''
-	})
-}
-
-/** The uid and gid a `USER` names, by number or looked up by name in the image. */
-async function resolveUser(
-	text: string,
-	runAsRoot: (command: readonly string[]) => Promise<{ readonly output: string }>,
-): Promise<{ readonly uid: number; readonly gid: number }> {
-	const [name = '', group] = text.split(':')
-	const lookUp = async (command: readonly string[], what: string) => {
-		const { output } = await runAsRoot(command).catch(() => ({ output: '' }))
-		const found = numberIn(output.trim())
-		if (found === undefined) throw new Error(`USER ${text}: the image has no ${what}.`)
-		return found
-	}
-	const uid = numberIn(name) ?? (await lookUp(['id', '-u', name], `user ${name}`))
-	if (group !== undefined) {
-		const gid =
-			numberIn(group) ?? (await lookUp(['/bin/sh', '-c', 'grep "^$1:" /etc/group | cut -d: -f3', 'group', group], `group ${group}`))
-		return { uid, gid }
-	}
-	// A uid without a user in the image has group 0, as in Docker.
-	const gid = numberIn(name) === undefined ? await lookUp(['id', '-g', name], `user ${name}`) : await lookUpGroupOf(uid, runAsRoot)
-	return { uid, gid }
-}
-
-/** The number `value` is, when it's only digits. */
-function numberIn(value: string): number | undefined {
-	return /^\d+$/.test(value) ? Number(value) : undefined
-}
-
-/** The primary group of a uid, or 0 when the image has no user of that uid. */
-async function lookUpGroupOf(uid: number, runAsRoot: (command: readonly string[]) => Promise<{ readonly output: string }>) {
-	const { output } = await runAsRoot(['/bin/sh', '-c', 'id -g "$1" 2>/dev/null || echo 0', 'group', String(uid)]).catch(() => ({
-		output: '0',
-	}))
-	const gid = Number(output.trim())
-	return Number.isInteger(gid) ? gid : 0
-}
-
-/** The Dockerfile at `file`, or an error with every line outside the subset. */
-export async function readDockerfileAt(file: string, abortSignal: AbortSignal): Promise<Dockerfile> {
-	const reading = readDockerfile(await readFile(file, { encoding: 'utf8', signal: abortSignal }))
-	if (!reading.success) throw new Error(`The Dockerfile can't be built:\n${reading.problems.join('\n')}`)
-	return reading.dockerfile
 }

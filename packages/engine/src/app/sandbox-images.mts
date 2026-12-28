@@ -102,7 +102,7 @@ const imageNameBytes = 16
 const removeTimeout = duration.of('1m')
 
 /** Docker or Podman, whichever answers here, and otherwise the backend's own builder. */
-function defaultBuild(backend: SandboxBackend, log: (message: string) => void) {
+function defaultBuild(backend: SandboxBackend, log: (message: string) => void): (abortSignal: AbortSignal) => Promise<ImageBuild> {
 	return async (abortSignal: AbortSignal): Promise<ImageBuild> => {
 		const tool = await findImageBuilder(abortSignal)
 		if (tool !== undefined) return (options) => buildImageWith({ ...options, tool })
