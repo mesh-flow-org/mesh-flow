@@ -68,7 +68,15 @@ describe('stepsOf', () => {
 			{ kind: 'text', text: 'Looking at the dice.' },
 			{
 				kind: 'call',
-				call: { tool: 'bash', title: 'bash', status: 'failed', input: { command: 'ls' }, result: undefined, error: 'ls: no such file' },
+				call: {
+					tool: 'bash',
+					title: 'bash',
+					status: 'failed',
+					input: { command: 'ls' },
+					result: undefined,
+					displayLeftOut: false,
+					error: 'ls: no such file',
+				},
 			},
 			{
 				kind: 'call',
@@ -78,11 +86,37 @@ describe('stepsOf', () => {
 					status: 'succeeded',
 					input: { question: 'Which?' },
 					result: 'the red one',
+					displayLeftOut: false,
 					error: undefined,
 				},
 			},
-			{ kind: 'call', call: { title: 'succeed', status: 'succeeded', input: { summary: 'Fixed' }, result: undefined, error: undefined } },
+			{
+				kind: 'call',
+				call: {
+					title: 'succeed',
+					status: 'succeeded',
+					input: { summary: 'Fixed' },
+					result: undefined,
+					displayLeftOut: false,
+					error: undefined,
+				},
+			},
 		])
+	})
+
+	test('knows that an event left out a display that was too long', () => {
+		// Arrange
+		const called: RunEvent[] = [
+			event('1-1', 'workflow', undefined, { workflow: 'fix-issue' }),
+			event('1-2', 'tool-call', '1-1', { tool: 'rollDie', from: 'code', input: {} }),
+			event('1-3', 'tool-call-succeeded', '1-2', { result: '6', displayLeftOut: true }),
+		]
+
+		// Act
+		const [step] = stepsOf(called, false)
+
+		// Assert
+		expect(step?.call?.displayLeftOut).toBe(true)
 	})
 
 	test("puts a node's own steps inside its bar, with their errors", () => {

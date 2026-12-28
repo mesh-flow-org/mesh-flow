@@ -33,12 +33,10 @@ export function callViews(toolViews: ToolViews): CallViews {
 			if (call.status !== 'succeeded' || call.tool === undefined || givenUp.has(id)) return undefined
 			const toolView = toolViews.get(call.tool)
 			if (toolView === undefined) return undefined
-			const checked = checkedDisplay(toolView, call.display)
+			const checked = checkedDisplay(toolView, call)
 			if ('problem' in checked) {
 				givenUp.add(id)
-				console.warn(
-					`The run view shows a call of ${call.tool} as a generic bar, since its display doesn't fit the view. ${checked.problem}`,
-				)
+				console.warn(`The run view shows a call of ${call.tool} as a generic bar, since its view can't show it. ${checked.problem}`)
 				return undefined
 			}
 			return { view: toolView.view, display: checked.display }
@@ -49,8 +47,12 @@ export function callViews(toolViews: ToolViews): CallViews {
 	}
 }
 
-/** `display` as the view takes it, or why it doesn't fit. A schema may throw too, such as from a `transform`. */
-function checkedDisplay(toolView: ToolView, display: unknown): { readonly display: unknown } | { readonly problem: string } {
+/** The call's `display` as the view takes it, or why the view can't show it. A schema may throw too, such as from a `transform`. */
+function checkedDisplay(
+	toolView: ToolView,
+	{ display, displayLeftOut }: Call,
+): { readonly display: unknown } | { readonly problem: string } {
+	if (displayLeftOut) return { problem: 'Its display was too long for the event, which left it out.' }
 	try {
 		const checked = toolView.display.safeParse(display)
 		return checked.success ? { display: checked.data } : { problem: z.prettifyError(checked.error) }
