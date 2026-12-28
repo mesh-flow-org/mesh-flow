@@ -1,14 +1,29 @@
 import { existsSync } from 'node:fs'
-import { chmod, readFile, stat } from 'node:fs/promises'
+import { chmod, mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { appImageContext, appImageDockerfile, appManifestFile, type WorkflowsDescription } from '@mesh-flow/protocol'
-import { temporaryDirectory, test } from '@mesh-flow/test-support'
+import { duration } from '@mesh-flow/duration'
+import {
+	appImageContext,
+	appImageDockerfile,
+	appManifestFile,
+	type DockerfileSandboxDescription,
+	type WorkflowsDescription,
+} from '@mesh-flow/protocol'
+import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { buildApp } from '../src/build-app.mts'
+import { packImageSource } from '../src/image/pack-image-source.mts'
 import { appRepository, describingEntry } from './support/app-repository.mts'
 
+const sandboxDescription: DockerfileSandboxDescription = {
+	dockerfile: { path: 'sandbox/Dockerfile', context: 'sandbox' },
+	cpus: 2,
+	memoryMb: 2048,
+	registries: [],
+}
+
 const description: WorkflowsDescription = {
-	sandbox: { dockerfile: { path: 'sandbox/Dockerfile', context: 'sandbox' }, cpus: 2, memoryMb: 2048, registries: [] },
+	sandbox: sandboxDescription,
 	workflows: [{ name: 'greet', parameters: { type: 'object' } }],
 	triggers: [{ kind: 'user', id: 'greet', workflow: 'greet' }],
 	tools: [],
@@ -16,6 +31,9 @@ const description: WorkflowsDescription = {
 	models: [],
 	ui: {},
 }
+
+/** How soon an aborted pack has to settle. */
+const promptly = duration.of('2s')
 
 const greetingPackage = { files: { 'index.js': `export const punctuation = '!'\n` } }
 
@@ -108,5 +126,80 @@ describe('buildApp with a Dockerfile sandbox', () => {
 
 		// Assert
 		expect((await stat(path.join(out, appImageContext, 'install.sh'))).mode & 0o777).toBe(0o755)
+	})
+})
+
+describe('packImageSource', () => {
+	test("refuses a context or a Dockerfile that a symbolic link takes out of the app's folder", async ({ abortSignal }) => {
+		// Arrange
+		const outside = await temporaryDirectory()
+		await writeFile(path.join(outside, 'Dockerfile'), dockerfileText)
+		const root = await temporaryDirectory()
+		await symlink(outside, path.join(root, 'sandbox'), 'dir')
+
+		// Act
+		const packed = await packImageSource(root, sandboxDescription, await temporaryDirectory(), abortSignal)
+
+		// Assert
+		expect(packed).toEqual({
+			success: false,
+			problems: [
+				"sandbox/Dockerfile leads out of the app's folder, through a symbolic link.",
+				"sandbox leads out of the app's folder, through a symbolic link.",
+			],
+		})
+	})
+
+	test('leaves the built app out of a context that holds it', async ({ abortSignal }) => {
+		// Arrange
+		const root = await temporaryDirectory()
+		await writeFile(path.join(root, 'Dockerfile'), 'FROM node:26-bookworm\nCOPY . /opt/app/\n')
+		await writeFile(path.join(root, 'install.sh'), '')
+		const out = path.join(root, '.mesh-flow', 'app')
+		await mkdir(out, { recursive: true })
+		await writeFile(path.join(out, 'main.mjs'), 'export {}\n')
+		const atRoot: DockerfileSandboxDescription = { ...sandboxDescription, dockerfile: { path: 'Dockerfile', context: '.' } }
+
+		// Act
+		const packed = await packImageSource(root, atRoot, out, abortSignal)
+
+		// Assert
+		expect(packed.success).toBe(true)
+		expect(existsSync(path.join(out, appImageContext, 'install.sh'))).toBe(true)
+		expect(existsSync(path.join(out, appImageContext, '.mesh-flow'))).toBe(false)
+	})
+
+	test("refuses a context that isn't a folder", async ({ abortSignal }) => {
+		// Arrange
+		const root = await temporaryDirectory()
+		await mkdir(path.join(root, 'sandbox'))
+		await writeFile(path.join(root, 'sandbox', 'Dockerfile'), dockerfileText)
+		const fileContext: DockerfileSandboxDescription = {
+			...sandboxDescription,
+			dockerfile: { path: 'sandbox/Dockerfile', context: 'sandbox/Dockerfile' },
+		}
+
+		// Act
+		const packed = await packImageSource(root, fileContext, await temporaryDirectory(), abortSignal)
+
+		// Assert
+		expect(packed).toEqual({ success: false, problems: ["sandbox/Dockerfile in the app's folder isn't a folder."] })
+	})
+
+	test('stops when its abort signal aborts while it packs', async () => {
+		// Arrange
+		const root = await temporaryDirectory()
+		await mkdir(path.join(root, 'sandbox'))
+		await writeFile(path.join(root, 'sandbox', 'Dockerfile'), dockerfileText)
+		await writeFile(path.join(root, 'sandbox', 'install.sh'), '')
+		const out = await temporaryDirectory()
+		const controller = new AbortController()
+
+		// Act
+		const packing = packImageSource(root, sandboxDescription, out, controller.signal)
+		controller.abort(new Error('Shutting down.'))
+
+		// Assert
+		await expect(settlesWithin(packing, promptly)).rejects.toThrow('Shutting down.')
 	})
 })

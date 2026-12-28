@@ -17,5 +17,6 @@ export type DockerfileStep =
 export interface Dockerfile {
 	/** The image the `FROM` names, such as `node:26-bookworm`. */
 	readonly base: string
+	/** Its steps after the `FROM`, in order. */
 	readonly steps: readonly DockerfileStep[]
 }

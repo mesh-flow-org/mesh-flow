@@ -53,7 +53,7 @@ export const TriggerDescription = z.discriminatedUnion('kind', [
 export type TriggerDescription = z.infer<typeof TriggerDescription>
 
 /** What a sandbox gets, whatever its image is made from: its resources and the package registries it restores from. */
-const SandboxResources = {
+const sandboxResourceFields = {
 	cpus: z.int().positive(),
 	memoryMb: z.int().positive(),
 	registries: z.array(PackageRegistry).readonly().default([]),
@@ -62,7 +62,7 @@ const SandboxResources = {
 /** A sandbox from an OCI image on a registry, such as `node:26-slim`. */
 export const ImageSandboxDescription = z.object({
 	image: z.string().min(1),
-	...SandboxResources,
+	...sandboxResourceFields,
 })
 export type ImageSandboxDescription = z.infer<typeof ImageSandboxDescription>
 
@@ -77,7 +77,7 @@ export const DockerfileSandboxDescription = z.object({
 		/** The folder its `COPY` steps copy from: the build context. */
 		context: z.string().min(1),
 	}),
-	...SandboxResources,
+	...sandboxResourceFields,
 })
 export type DockerfileSandboxDescription = z.infer<typeof DockerfileSandboxDescription>
 
