@@ -370,6 +370,8 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				const lookedUp = await baseImageDigest(image, timeout())
 				if (!lookedUp.success) throw new Error(lookedUp.problem)
 				const pinned = pinnedImage(image, lookedUp.digest)
+				// What an earlier run left would be there before the build, and kept.
+				await backend.removeImage(pinned, timeout())
 				const log: string[] = []
 
 				// Act
@@ -404,7 +406,11 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				const sandbox = await step('create a sandbox on the pinned image', () =>
 					backend.create({ ...specification, image: pinned }, timeout(imageStep)),
 				)
-				cleanUp(sandbox.id)
+				// The sandbox first, then its image, so a later run doesn't find the image there already.
+				onTestFinished(async () => {
+					await backend.remove(sandbox.id, timeout())
+					await backend.removeImage(pinned, timeout())
+				})
 				const paused = await sandbox.pause(timeout())
 
 				// Act

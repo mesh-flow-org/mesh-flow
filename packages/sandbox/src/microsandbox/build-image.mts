@@ -6,12 +6,12 @@ import { imageStartOf, messageOf } from '@mesh-flow/sandbox-image'
 import { Image, Sandbox as MicrosandboxSdkSandbox, type MountBuilder } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import type { BackendLifetime } from '../backend-lifetime.mts'
-import { namesReference } from '../built-image.mts'
 import { buildBase } from '../image-build/build-base.mts'
 import { buildContextMount, buildFromDockerfile, buildOutputMount, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
 import { failedCommandMessage } from '../image-build/failed-command.mts'
 import { readDockerfileAt } from '../image-build/read-dockerfile-at.mts'
 import type { BackendImageBuild } from '../sandbox-backend.mts'
+import { hasImage } from './has-image.mts'
 import { removeImageIfThere } from './remove-image.mts'
 import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mts'
 
@@ -37,12 +37,6 @@ export function buildImageOnMicrosandbox(lifetime: BackendLifetime, build: Backe
 	return lifetime.keep(buildOnMicrosandbox(lifetime, build))
 }
 
-/** Whether the image store has `reference`. */
-async function hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean> {
-	const images = await abortable(Image.list(), abortSignal)
-	return images.some((image) => namesReference(image.reference, reference))
-}
-
 /** The build itself, which {@link buildImageOnMicrosandbox} keeps for the backend's close to wait for. */
 async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImageBuild): Promise<void> {
 	const abortSignal = lifetime.bind(build.abortSignal)
@@ -54,7 +48,7 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 	try {
 		await removeLeftOverBuilds(lifetime, abortSignal)
 		// One that's there already may be another's, such as an app that names this very image.
-		pulledByBuild = pinnedByBuild && !(await hasImage(base, abortSignal))
+		pulledByBuild = pinnedByBuild && !(await hasImage(base, lifetime, abortSignal))
 		build.log(`Pulling ${base}.`)
 		// Tracked before it's created, so closing the backend removes it even while a step runs.
 		lifetime.track(name, (removeAbortSignal) => abortable(lifetime.keep(removeSandboxAndSnapshots(name)), removeAbortSignal))
@@ -99,7 +93,7 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 			build.log(`Removing the build VM ${name} failed: ${messageOf(error)}`)
 		})
 		if (pulledByBuild) {
-			await lifetime.keep(removeImageIfThere(base, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
+			await lifetime.keep(removeImageIfThere(base, lifetime, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
 				build.log(`Removing the base image ${base} failed: ${messageOf(error)}`)
 			})
 		}
