@@ -5,7 +5,7 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { replaceFile } from '@mesh-flow/gateway'
 import { AppManifest, appManifestFile } from '@mesh-flow/protocol'
-import { SandboxSpecification } from '@mesh-flow/sandbox'
+import { abortable, SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/control-client.mts'
@@ -73,10 +73,12 @@ export interface Deployment {
 	 */
 	readonly removeUnusedImages: (runImages: () => ReadonlySet<string>) => Promise<void>
 	/**
-	 * Calls `use` once no image removal is under way, and starts none until what it returns settles,
-	 * so an image `use` finds is still there afterwards for whatever keeps it in use by then.
+	 * Calls `use` once the image removal under way, if one is, is done, without waiting for anything
+	 * else such as a deploy. A removal that starts later asks what's in use before each image, so an
+	 * image `use` finds stays for whatever the caller kept in use before calling this. `use` gets
+	 * `abortSignal`, which also aborts once the deployment closes.
 	 */
-	readonly whileNoImageIsRemoved: <Result>(use: () => Promise<Result>) => Promise<Result>
+	readonly afterImageRemoval: <Result>(use: (abortSignal: AbortSignal) => Promise<Result>, abortSignal: AbortSignal) => Promise<Result>
 	/**
 	 * Calls `listener` after each deploy, also one that failed, which may have imported an image no
 	 * version uses, until `abortSignal` aborts.
@@ -140,6 +142,8 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 	let closed = false
 	/** Stops an image removal under way, which waits for nothing else to finish. */
 	const closing = new AbortController()
+	/** The image removal under way, if one is. */
+	let removal: Promise<void> | undefined
 	const queued = <Result,>(write: () => Promise<Result>): Promise<Result> => {
 		if (closed) return Promise.reject(new EngineError('conflict', 'The engine is shutting down.'))
 		const next = writing.then(write)
@@ -238,9 +242,21 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 		},
 		removeUnusedImages: async (runImages) => {
 			const isInUse = (image: string) => image === current?.sandbox.image || heldImageCounts.has(image) || runImages().has(image)
-			await queued(() => images.removeUnused(isInUse, closing.signal)).catch(() => undefined)
+			await queued(async () => {
+				const removing = images.removeUnused(isInUse, closing.signal)
+				removal = removing
+				try {
+					await removing
+				} finally {
+					if (removal === removing) removal = undefined
+				}
+			}).catch(() => undefined)
 		},
-		whileNoImageIsRemoved: (use) => queued(use),
+		afterImageRemoval: async (use, abortSignal) => {
+			const bound = AbortSignal.any([abortSignal, closing.signal])
+			await abortable(removal ?? Promise.resolve(), bound)
+			return use(bound)
+		},
 		onDeployEnded: (listener, abortSignal) => {
 			deploysEnded.onChange(listener, abortSignal)
 		},

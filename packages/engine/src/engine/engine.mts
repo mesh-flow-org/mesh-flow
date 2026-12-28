@@ -580,13 +580,13 @@ export class Engine {
 
 	/**
 	 * Refuses to go on with a run whose sandbox image the engine built and has removed since, which
-	 * happens once the run is archived and nothing else uses it. It looks once no removal is under
-	 * way, so an image it finds stays: the caller has claimed it.
+	 * happens once the run is archived and nothing else uses it. It looks once a removal under way
+	 * is done, so an image it finds stays: the caller has claimed it.
 	 */
 	async #assertImageThere(id: string, image: string, action: ArchivedRunAction, abortSignal: AbortSignal): Promise<void> {
 		if (!isBuiltImage(image)) return
-		const there = await abortable(
-			this.#deployment.whileNoImageIsRemoved(() => this.#backend.hasImage(image, abortSignal)),
+		const there = await this.#deployment.afterImageRemoval(
+			(removedAbortSignal) => abortable(this.#backend.hasImage(image, removedAbortSignal), removedAbortSignal),
 			abortSignal,
 		)
 		if (there) return

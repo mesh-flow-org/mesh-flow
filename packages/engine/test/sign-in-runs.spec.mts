@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { openDeployment } from '../src/app/deployment.mts'
 import type { SignInContext } from '../src/connectors/load-connectors.mts'
@@ -8,10 +9,9 @@ import { openSignIns } from '../src/engine/sign-ins.mts'
 import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore } from '../src/runs/run-store.mts'
 import { approvableSignIn, prompt } from './support/approvable-sign-in.mts'
-import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
-import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
-import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 import { closeDeadlines } from './support/close-deadlines.mts'
+import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
+import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal
 /** How long a shutdown may take while a sign-in never settles. */

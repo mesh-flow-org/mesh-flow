@@ -212,9 +212,9 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 			return []
 		})
 		for (const image of images) {
-			if (abortSignal.aborted) return
 			if (isInUse(image)) continue
 			try {
+				abortSignal.throwIfAborted()
 				await abortable(backend.removeImage(image, abortSignal), abortSignal)
 				log(`Removed the sandbox image ${image}: no deployed version or run uses it.`)
 			} catch (error) {

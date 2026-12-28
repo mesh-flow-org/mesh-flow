@@ -95,6 +95,7 @@ const built = await backend.create(
 )
 
 // Every image the engine built and imported here, by reference: those no version or run uses go.
+const inUse = new Set([image])
 for (const listed of await backend.builtImages(abortSignal)) {
 	if (!inUse.has(listed)) await backend.removeImage(listed, abortSignal)
 }

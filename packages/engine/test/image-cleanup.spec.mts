@@ -1,19 +1,19 @@
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { builtImageReference, type SandboxBackend } from '@mesh-flow/sandbox'
+import { abortable, builtImageReference, type SandboxBackend } from '@mesh-flow/sandbox'
 import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { openDeployment, type DeploymentVersion } from '../src/app/deployment.mts'
-import { sandboxImages } from '../src/app/sandbox-images.mts'
+import { sandboxImages, type ImageBuild } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { Engine } from '../src/engine/engine.mts'
 import type { RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore } from '../src/runs/run-store.mts'
+import { closeDeadlines } from './support/close-deadlines.mts'
 import { countingBuild, dockerfileApp, pinnedDigest } from './support/dockerfile-app.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { runtimeScript, userRun } from './support/test-app.mts'
-import { closeDeadlines } from './support/close-deadlines.mts'
 
 const broken = { broken: runtimeScript(`mailbox.send({ type: 'failed', error: 'The plan was rejected.' })`) }
 const baseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: pinnedDigest })
@@ -24,9 +24,12 @@ const statusTimeout = duration.of('10s')
 const emptyArchive = ''
 
 /** An engine on the host backend whose deploys build Dockerfile images, closed when the test ends. */
-async function openEngine(backend: SandboxBackend, abortSignal: AbortSignal) {
+async function openEngine(
+	backend: SandboxBackend,
+	abortSignal: AbortSignal,
+	findBuild: () => Promise<ImageBuild> = countingBuild().findBuild,
+) {
 	const directory = await temporaryDirectory()
-	const { findBuild } = countingBuild()
 	const images = sandboxImages({ backend, folder: path.join(directory, 'image-builds'), log: () => undefined, findBuild, baseDigest })
 	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 	onTestFinished(() => deployment.close())
@@ -136,6 +139,38 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 		expect(await backend.hasImage(first.sandbox.image, abortSignal)).toBe(false)
 	})
 
+	test('takes a run out of the archive while a deploy builds an image, without waiting for it', async ({ abortSignal }) => {
+		// Arrange
+		const backend = hostBackend(path.join(await temporaryDirectory(), 'sandboxes'))
+		const { build } = countingBuild()
+		const { promise: buildReleased, resolve: releaseBuild } = Promise.withResolvers<undefined>()
+		let builds = 0
+		const heldSecondBuild: ImageBuild = async (options) => {
+			builds += 1
+			if (builds > 1) await buildReleased
+			await build(options)
+		}
+		const { engine, deploy } = await openEngine(backend, abortSignal, () => Promise.resolve(heldSecondBuild))
+		await deploy('a'.repeat(64))
+		const run = await engine.startRun({ ...userRun('broken'), abortSignal })
+		await untilStatus(engine, run.id, 'failed')
+		await engine.archive(run.id, abortSignal)
+		const deploying = deploy('b'.repeat(64))
+		onTestFinished(async () => {
+			releaseBuild(undefined)
+			await deploying
+		})
+		await vi.waitFor(() => {
+			expect(builds).toBe(2)
+		})
+
+		// Act
+		const unarchiving = engine.unarchive(run.id, abortSignal)
+
+		// Assert
+		await expect(settlesWithin(unarchiving, promptly)).resolves.toMatchObject({ id: run.id, archivedAt: undefined })
+	})
+
 	test('keeps the image a version had while it is held, after a rebuild of the same version', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()
@@ -197,6 +232,20 @@ describe('removing sandbox images, on any platform', () => {
 
 		// Assert
 		await expect(settlesWithin(Promise.all([closing, removing]), promptly)).resolves.toBeDefined()
+	})
+
+	test('lets a look for an image after a removal stop once the deployment closes, also when it never settles', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal)
+		const looking = deployment.afterImageRemoval((lookAbortSignal) => abortable(neverSettles(), lookAbortSignal), abortSignal)
+
+		// Act
+		const closing = deployment.close()
+
+		// Assert
+		await expect(settlesWithin(Promise.allSettled([closing, looking]), promptly)).resolves.toBeDefined()
+		await expect(looking).rejects.toThrow()
 	})
 
 	test('lets the deployment close while removing an image never settles', async ({ abortSignal }) => {
