@@ -726,6 +726,9 @@ importers:
       '@mesh-flow/duration':
         specifier: workspace:^
         version: link:../duration
+      '@mesh-flow/sandbox-image':
+        specifier: workspace:^
+        version: link:../sandbox-image
       e2b:
         specifier: ^2.63.0
         version: 2.63.0
@@ -739,9 +742,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@mesh-flow/sandbox-image':
-        specifier: workspace:^
-        version: link:../sandbox-image
       '@mesh-flow/test-support':
         specifier: workspace:^
         version: link:../test-support

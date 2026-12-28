@@ -17,6 +17,7 @@ export interface SandboxPaths {
  * runsc/                runsc's own state (--root)
  * images/<image>/       unpacked root filesystems, shared by every sandbox of that image
  * sandboxes/<id>/       bundle/, checkpoints/, init.log
+ * builds/<id>/          bundle/, output/, init.log of an image build under way
  * ```
  */
 export class Layout {
@@ -32,6 +33,10 @@ export class Layout {
 
 	get images(): string {
 		return path.join(this.directory, 'images')
+	}
+
+	get builds(): string {
+		return path.join(this.directory, 'builds')
 	}
 
 	get sandboxes(): string {

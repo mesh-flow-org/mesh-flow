@@ -8,6 +8,7 @@ import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
 import type { Sandbox } from '../sandbox.mts'
 import { SandboxSpecification } from '../sandbox-specification.mts'
+import { buildImageOnMicrosandbox } from './build-image.mts'
 import { MicrosandboxSandbox } from './microsandbox.sandbox.mts'
 import { noNetwork } from './no-network.mts'
 import { ownedSnapshots } from './snapshots.mts'
@@ -15,7 +16,8 @@ import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mt
 
 /**
  * The local backend with a hypervisor: microVMs through the `microsandbox` npm package, with no
- * daemon. VMs and snapshots live under `~/.microsandbox`. VMs have no network, only loopback.
+ * daemon. VMs and snapshots live under `~/.microsandbox`. VMs have no network, only loopback, but
+ * the VM that builds a Dockerfile without Docker or Podman has, so its `RUN` steps can install software.
  */
 export function microsandboxBackend(): SandboxBackend {
 	const lifetime = new BackendLifetime()
@@ -96,6 +98,8 @@ export function microsandboxBackend(): SandboxBackend {
 		},
 
 		hasImage,
+
+		buildImage: (build) => buildImageOnMicrosandbox(lifetime, build),
 
 		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
 			const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))

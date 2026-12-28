@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -234,6 +234,108 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				await expect(backend.create({ ...specification, image: reference }, timeout())).rejects.toThrow()
 			},
 			duration.of('10m').to('ms'),
+		)
+
+		test.skipIf(name === 'e2b' || process.platform !== 'linux')(
+			'builds an image from a Dockerfile itself, which a sandbox is then created from',
+			async () => {
+				// Arrange
+				const scratch = await mkdtemp(path.join(tmpdir(), 'mesh-flow-build-'))
+				onTestFinished(() => rm(scratch, { recursive: true, force: true }))
+				const context = path.join(scratch, 'context')
+				await mkdir(path.join(context, 'scripts'), { recursive: true })
+				await writeFile(path.join(context, 'greeting.txt'), 'from the context\n')
+				await writeFile(path.join(context, 'scripts', 'tool.sh'), '#!/bin/sh\necho tool ran\n', { mode: 0o755 })
+				const dockerfile = path.join(scratch, 'Dockerfile')
+				await writeFile(
+					dockerfile,
+					[
+						`FROM ${image}`,
+						'ARG GREETING=hello',
+						'ENV TOOL=installed',
+						'WORKDIR /workspace',
+						'COPY greeting.txt ./',
+						'COPY scripts/ /opt/scripts/',
+						'RUN echo "$GREETING, $TOOL" > built && cat greeting.txt >> built',
+						'USER nobody',
+						'RUN id -u > /tmp/uid',
+						'USER root',
+						'',
+					].join('\n'),
+				)
+				const archive = path.join(scratch, 'image.tar')
+				const reference = builtImageReference('e'.repeat(64))
+				const log: string[] = []
+
+				// Act
+				await step('build the image', () =>
+					backend.buildImage({
+						dockerfile,
+						context,
+						out: archive,
+						cpus: 1,
+						memoryMb: 1024,
+						log: (line) => log.push(line),
+						abortSignal: timeout(duration.of('8m')),
+					}),
+				)
+				await step('import the image', () => backend.importImage(archive, reference, timeout(duration.of('5m'))))
+				onTestFinished(() => backend.removeImage(reference, timeout()))
+				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))
+				cleanUp(sandbox.id)
+				const built = await sandbox.exec(['cat', '/workspace/built', '/tmp/uid'], { abortSignal: timeout() })
+				const tool = await sandbox.exec(['/opt/scripts/tool.sh'], { abortSignal: timeout() })
+				const environment = await sandbox.exec(['sh', '-c', 'echo "$TOOL $GREETING"'], { abortSignal: timeout() })
+				await sandbox.destroy(timeout())
+
+				// Assert
+				expect(built.stdout).toBe('hello, installed\nfrom the context\n65534\n')
+				expect(tool.stdout).toBe('tool ran\n')
+				// ENV stays in the image, and an ARG only in the build.
+				expect(environment.stdout).toBe('installed \n')
+				expect(log).toContain('Step 6 of 9: line 7, RUN')
+			},
+			duration.of('15m').to('ms'),
+		)
+
+		test.skipIf(name === 'e2b' || process.platform !== 'linux')(
+			'stops building an image promptly when the build is aborted halfway',
+			async () => {
+				// Arrange
+				const scratch = await mkdtemp(path.join(tmpdir(), 'mesh-flow-build-'))
+				onTestFinished(() => rm(scratch, { recursive: true, force: true }))
+				const dockerfile = path.join(scratch, 'Dockerfile')
+				await writeFile(dockerfile, `FROM ${image}\nRUN sleep 600\n`)
+				const controller = new AbortController()
+				const building = backend.buildImage({
+					dockerfile,
+					context: scratch,
+					out: path.join(scratch, 'image.tar'),
+					cpus: 1,
+					memoryMb: 1024,
+					log: (line) => {
+						if (line.startsWith('Step 1 of 1')) {
+							setTimeout(() => {
+								controller.abort(new Error('Shutting down.'))
+							}, 2000)
+						}
+					},
+					abortSignal: controller.signal,
+				})
+
+				// Act
+				const settled = await Promise.race([
+					building.then(
+						() => 'built',
+						(error: unknown) => (error instanceof Error ? error.message : String(error)),
+					),
+					sleep(duration.of('3m').to('ms')).then(() => 'still building'),
+				])
+
+				// Assert
+				expect(settled).toBe('Shutting down.')
+			},
+			duration.of('5m').to('ms'),
 		)
 	})
 }

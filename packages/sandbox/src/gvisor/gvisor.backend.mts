@@ -11,6 +11,7 @@ import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
 import type { Sandbox } from '../sandbox.mts'
 import { SandboxSpecification } from '../sandbox-specification.mts'
+import { buildImageOnGvisor } from './build-image.mts'
 import { writeBundle } from './bundle.mts'
 import { hasCheckpoint, isCheckpointName } from './checkpoint.mts'
 import type { GvisorContext } from './gvisor.context.mts'
@@ -39,7 +40,8 @@ const cleanupTimeout = duration.of('10s')
  * are pulled from Docker Hub and unpacked by this package, and an image the engine built is
  * unpacked from its OCI archive.
  *
- * Sandboxes have no network (`--network=none`), only loopback.
+ * Sandboxes have no network (`--network=none`), only loopback. The sandbox that builds a Dockerfile
+ * without Docker or Podman shares the host's, so its `RUN` steps can install software.
  *
  * Unlike E2B, timers inside the sandbox do count paused time here.
  */
@@ -159,6 +161,8 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 			images.import(archive, reference, lifetime.bind(abortSignal)),
 
 		hasImage: (reference: string, abortSignal: AbortSignal) => abortable(images.has(reference), lifetime.bind(abortSignal)),
+
+		buildImage: (build) => buildImageOnGvisor({ config, layout, images, lifetime }, build),
 
 		builtImages: (abortSignal: AbortSignal) => abortable(images.built(), lifetime.bind(abortSignal)),
 

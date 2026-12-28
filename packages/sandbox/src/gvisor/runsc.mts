@@ -22,6 +22,11 @@ export interface RunscCall {
 	 * afresh, because runsc as root leaves it unwritable for the engine's own user.
 	 */
 	readonly logFile?: string
+	/**
+	 * `host` for a build sandbox, which reaches the network as the host does, so a `RUN` can install
+	 * software. Default `none`: only loopback.
+	 */
+	readonly network?: 'none' | 'host'
 }
 
 export interface RunscResult {
@@ -37,12 +42,13 @@ export interface RunscResult {
 const outputGrace = duration.of('200ms')
 
 /**
- * Runs `runsc <flags> <args>`. Aborting kills it. Without a network (`--network=none`), and the
- * sandbox can't connect to the host's Unix sockets either, so it has no way out.
+ * Runs `runsc <flags> <args>`. Aborting kills it. Without a network (`--network=none`) unless the
+ * call asks for the host's, and the sandbox can't connect to the host's Unix sockets either, so it
+ * has no way out.
  */
 export function runsc(config: RunscConfig, commandArguments: readonly string[], call: RunscCall): Promise<RunscResult> {
 	const [program = 'runsc', ...prefix] = config.command
-	const flags = [`--root=${config.root}`, '--network=none']
+	const flags = [`--root=${config.root}`, `--network=${call.network ?? 'none'}`]
 	if (config.platform !== undefined) flags.push(`--platform=${config.platform}`)
 
 	const log = call.logFile === undefined ? undefined : freshFile(call.logFile)

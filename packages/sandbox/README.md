@@ -123,6 +123,27 @@ const createVm = (): Promise<{ kill(): Promise<void> }> => sdk.vms.create({ imag
 const vm = await abortable(createVm(), deadline, (late) => late.kill())
 ```
 
+### Images built from a Dockerfile
+
+The engine builds an app's Dockerfile into an OCI archive and imports it, so a sandbox is created from an image no registry has. `importImage`, `hasImage`, `builtImages` and `removeImage` keep those images; name one with `builtImageReference(hash)`. On a machine without Docker or Podman, `buildImage` builds the Dockerfile on the backend itself: each step runs in a sandbox of its base image that reaches the network, so a `RUN` can install software, and the result is packed from inside it.
+
+```ts
+import { builtImageReference } from '@mesh-flow/sandbox'
+
+await backend.buildImage({
+	dockerfile: 'sandbox/Dockerfile',
+	context: 'sandbox',
+	out: 'image.tar',
+	cpus: 2,
+	memoryMb: 2048,
+	log: console.log,
+	abortSignal,
+})
+const image = builtImageReference(hash)
+await backend.importImage('image.tar', image, abortSignal)
+const sandbox = await backend.create({ image, cpus: 2, memoryMb: 2048 }, abortSignal)
+```
+
 ## Setting up E2B
 
 The E2B backend needs two things: an API key and a template for each image a specification names.
@@ -183,7 +204,9 @@ const backend = e2bBackend({ apiKey, domain: 'e2b.internal.example', templates: 
 
   It pulls images from Docker Hub itself, no Docker needed: each layer is checked against its digest, and the image's `Env` and `WorkingDir` apply. Other registries aren't supported yet. The unpacked files belong to the user the engine runs as, so with `sudo runsc` setuid bits are lost; root in the sandbox gets Docker's default capabilities and can still write everywhere.
 
-  Its sandboxes run with `--network=none` and can't connect to the host's Unix sockets either.
+  Its sandboxes run with `--network=none` and can't connect to the host's Unix sockets either. The build sandbox of `buildImage` is the exception: it shares the host's network (`--network=host`), and so it can also reach ports on the host itself. Its base image comes from Docker Hub, as every gVisor image does.
+- **microsandbox** builds with `buildImage` in a VM with the network, of a base image from any registry it pulls from.
+- **E2B** builds a Dockerfile as a template itself, which isn't wired in yet: `buildImage` and `importImage` refuse.
 
 ## Tests
 

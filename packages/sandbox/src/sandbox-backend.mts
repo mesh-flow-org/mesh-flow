@@ -3,6 +3,22 @@ import type { PausedSandbox } from './paused-sandbox.mts'
 import type { Sandbox } from './sandbox.mts'
 import type { SandboxSpecification } from './sandbox-specification.mts'
 
+/** What {@link SandboxBackend.buildImage} builds an image from, and where it writes it. */
+export interface BackendImageBuild {
+	/** The Dockerfile, in the subset `readDockerfile` of `@mesh-flow/sandbox-image` takes. */
+	readonly dockerfile: string
+	/** The build context: the folder its `COPY` steps take files from. */
+	readonly context: string
+	/** The OCI archive to write, for {@link SandboxBackend.importImage}. */
+	readonly out: string
+	/** What the build sandbox gets. */
+	readonly cpus: number
+	readonly memoryMb: number
+	/** Hears what the build does, a line at a time. */
+	readonly log: (line: string) => void
+	readonly abortSignal: AbortSignal
+}
+
 /** A sandbox a backend still holds, found by {@link SandboxBackend.list}. */
 export interface HeldSandbox {
 	readonly id: string
@@ -37,6 +53,12 @@ export interface SandboxBackend {
 	importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void>
 	/** Whether an image built and imported here as `reference` is still here. */
 	hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean>
+	/**
+	 * Builds the image a Dockerfile describes without Docker or Podman, for a machine that has
+	 * neither: its steps run in a sandbox of the base image on this backend, which reaches the
+	 * network so a `RUN` can install software.
+	 */
+	buildImage(build: BackendImageBuild): Promise<void>
 	/** The images built by the engine and imported here, by the reference each was imported as. */
 	builtImages(abortSignal: AbortSignal): Promise<readonly string[]>
 	/**
