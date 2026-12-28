@@ -776,6 +776,37 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(shown).toContain(prompt.code)
 	})
 
+	test('shows the box again on a second Sign in while its window is still open, and leaves the page there as it is', async ({
+		browser,
+	}) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			connectors: [awsConnector],
+		})
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const prompt = { ...awsPrompt, url: await serveSignInPage() }
+		const counted = countWindowsOpened(page)
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		const [signInWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		await signInWindow.waitForURL(prompt.url)
+		// Progress on the sign-in page, which a reload would lose.
+		await signInWindow.evaluate("document.body.dataset.progress = 'typed'")
+		await dialog.getByRole('button', { name: 'Close' }).click()
+		await dialog.waitFor({ state: 'detached' })
+		await signInButton(page).click()
+		const shown = await dialog.textContent()
+		const progress = await signInWindow.evaluate('document.body.dataset.progress')
+
+		// Assert
+		expect(shown).toContain(prompt.code)
+		expect(progress).toBe('typed')
+		expect(counted.windowsOpened).toBe(1)
+	})
+
 	test('closes the window Sign in opened once the code comes with no sign-in page to show', async ({ browser }) => {
 		// Arrange
 		const { page, url, engine } = await openUi(browser, {

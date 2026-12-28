@@ -1,3 +1,5 @@
+import type { SignInPrompt } from './settings.mts'
+
 /** How big a sign-in window opens, in CSS pixels: room for a service's sign-in form. */
 const windowSizePx = { width: 520, height: 720 }
 
@@ -7,10 +9,10 @@ const windowInsetPx = 24
 /** The start of a sign-in window's name, with the connector after it, so each connector has one window. */
 const windowNamePrefix = 'mesh-flow-sign-in-'
 
-/** A connector's sign-in window, the sign-in page it shows once it has one, and whose signal closes it. */
+/** A connector's sign-in window, the sign-in prompt whose page it shows once it has one, and whose signal closes it. */
 interface SignInWindow {
 	readonly window: Window
-	url: string | undefined
+	prompt: SignInPrompt | undefined
 	/** The signal of whoever uses the window now: the click that prepared it, or the light box that shows its page. */
 	owner: AbortSignal
 }
@@ -21,7 +23,7 @@ interface SignInWindow {
  */
 const signInWindows = new Map<string, SignInWindow>()
 
-/** Whoever wants to know when a click prepared a connector's sign-in window, by connector. */
+/** What to call, with its connector, each time a click prepares a sign-in window. */
 const preparedListeners = new Set<(connector: string) => void>()
 
 /** Calls `listener` with the connector each time a click prepares a sign-in window, until `abortSignal` aborts. */
@@ -89,15 +91,15 @@ function closeOnAbort(connector: string, signInWindow: SignInWindow, abortSignal
 export function prepareSignInWindow(connector: string, abortSignal: AbortSignal): void {
 	if (abortSignal.aborted) return
 	const existing = signInWindowOf(connector)
-	if (existing !== undefined) {
+	if (existing === undefined) {
+		const opened = openWindow(connector, 'about:blank')
+		if (opened === undefined) return
+		const prepared: SignInWindow = { window: opened, prompt: undefined, owner: abortSignal }
+		signInWindows.set(connector, prepared)
+		closeOnAbort(connector, prepared, abortSignal)
+	} else {
 		existing.window.focus()
-		return
 	}
-	const opened = openWindow(connector, 'about:blank')
-	if (opened === undefined) return
-	const prepared: SignInWindow = { window: opened, url: undefined, owner: abortSignal }
-	signInWindows.set(connector, prepared)
-	closeOnAbort(connector, prepared, abortSignal)
 	for (const listener of preparedListeners) listener(connector)
 }
 
@@ -109,42 +111,45 @@ export function hasSignInWindow(connector: string): boolean {
 /** Closes `connector`'s sign-in window if it still waits for its page, such as when the sign-in has none to show. */
 export function closeUnusedSignInWindow(connector: string): void {
 	const existing = signInWindowOf(connector)
-	if (existing === undefined || existing.url !== undefined) return
+	if (existing === undefined || existing.prompt !== undefined) return
 	signInWindows.delete(connector)
 	existing.window.close()
 }
 
 /**
- * Shows `connector`'s sign-in page `url` in its sign-in window, in front: the one a click
- * prepared or an earlier sign-in left, or a new small window, which only a click may open. From
- * then on the window closes once `abortSignal` aborts, such as when the sign-in is over, or when
- * this page goes away; another call with another signal takes it over. A second call with the
- * same signal only brings the window to the front, which keeps the person's progress there.
- * Answers whether it is open.
+ * Shows the sign-in page of `connector`'s `prompt` in its sign-in window, in front: the one a
+ * click prepared or an earlier sign-in left, or a new small window, which only a click may open.
+ * From then on the window closes once `abortSignal` aborts, such as when the sign-in is over, or
+ * when this page goes away; another call with another signal takes it over. A window that shows
+ * this prompt already, same page and code, keeps the person's progress there and only comes to
+ * the front. Answers whether it is open.
  *
  * The window keeps its handle back to this page, since a browser only lets a page close a
  * window that has one. The sign-in page comes from a connector, so it's a page we trust.
  *
  * ```ts
- * const isOpen = openSignInWindow(signIn.connector, prompt.url, untilOver.signal)
+ * const isOpen = openSignInWindow(signIn.connector, signIn.prompt, untilOver.signal)
  * ```
  */
-export function openSignInWindow(connector: string, url: string, abortSignal: AbortSignal): boolean {
+export function openSignInWindow(connector: string, prompt: SignInPrompt, abortSignal: AbortSignal): boolean {
 	if (abortSignal.aborted) return false
 	const existing = signInWindowOf(connector)
 	if (existing !== undefined) {
+		const isShown = existing.prompt?.url === prompt.url && existing.prompt.code === prompt.code
+		if (!isShown) {
+			existing.window.location.href = prompt.url
+			existing.prompt = prompt
+		}
 		if (existing.owner !== abortSignal) {
-			existing.window.location.href = url
-			existing.url = url
 			existing.owner = abortSignal
 			closeOnAbort(connector, existing, abortSignal)
 		}
 		existing.window.focus()
 		return true
 	}
-	const opened = openWindow(connector, url)
+	const opened = openWindow(connector, prompt.url)
 	if (opened === undefined) return false
-	const signInWindow: SignInWindow = { window: opened, url, owner: abortSignal }
+	const signInWindow: SignInWindow = { window: opened, prompt, owner: abortSignal }
 	signInWindows.set(connector, signInWindow)
 	closeOnAbort(connector, signInWindow, abortSignal)
 	return true
