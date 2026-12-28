@@ -84,7 +84,7 @@ export const ui = connectorUi({
   names, so a renamed tool fails there and not silently in the run view.
 - `display` is a zod schema for the event's `display`. `view` is a rooted component that gets
   `{ display }`, checked, and takes the place of the whole bar, at full width. The UI only adds the
-  time above it.
+  call's title (its `describe` line) and time above it.
 - `styles` is the view's CSS as a string; the UI adds each one once, however many cards show. Its
   rules sit under one root class named after the connector (`.atlassian-issue-card { .summary { …
   } }`, CSS nesting, which the UI's minimum browsers support; not `@scope`, which Firefox only
@@ -132,7 +132,7 @@ Page:
   tool has one and `display` passes its schema, inside a `try`; otherwise, or when it throws,
   today's bar. rooted catches what a mount throws, so the UI runs the view's mount itself to see
   it. A failed call always gets the generic bar, so a view never hides an error. A view has no
-  frame around it and nothing to open or close: only the time shows above it, as plain text.
+  frame around it and nothing to open or close: only the call's title and time show above it, as plain text.
 
 ### 5. Atlassian
 

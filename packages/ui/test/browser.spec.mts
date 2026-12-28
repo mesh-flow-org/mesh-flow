@@ -321,6 +321,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await takeScreenshot(page, 'run-connector-view')
 		const cards = await page.locator('.dice-die-card').allTextContents()
 		const weight = await page.evaluate<string>("getComputedStyle(document.querySelector('.dice-die-card')).fontWeight")
+		const captions = await page.getByText('Called rollDie').count()
 		const styleElements = await page.locator('head style').count()
 		const footers = await page.getByText('Fair.').count()
 		const generic = await page.locator('details > summary').allTextContents()
@@ -330,6 +331,8 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Assert
 		expect(cards).toEqual(['A die with 6 sides', 'A die with 20 sides'])
 		expect(weight).toBe('700')
+		// Above each of the two views, and on the bar of the call that has none.
+		expect(captions).toBe(3)
 		expect(styleElements).toBe(1)
 		expect(footers).toBe(2)
 		// The event that doesn't fit the view, and the view that throws.
