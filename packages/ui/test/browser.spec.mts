@@ -646,6 +646,34 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(second.isClosed()).toBe(true)
 	})
 
+	test('opens the sign-in window on Sign in, and shows the sign-in page in it once the code is there', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			connectors: [{ name: 'aws', package: '@mesh-flow/aws', signsIn: true, session: { status: 'sign-in-needed' } }],
+		})
+		// A page the test serves stands in for the service's, which a test can't reach.
+		const prompt = { ...awsPrompt, url: new URL('/device', url).href }
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		const [signInWindow] = await Promise.all([
+			page.waitForEvent('popup'),
+			page.getByRole('row', { name: /aws/ }).getByRole('button', { name: 'Sign in', exact: true }).click(),
+		])
+		const openedAt = signInWindow.url()
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		await signInWindow.waitForURL(prompt.url)
+		const closed = signInWindow.waitForEvent('close')
+		engine.setSignIns([])
+		await closed
+		await page.getByText('Signed in to aws.').waitFor()
+
+		// Assert
+		expect(openedAt).toBe('about:blank')
+		expect(signInWindow.isClosed()).toBe(true)
+	})
+
 	test('gives focus back once a light box closes, and stays open after a drag that lets go beside it', async ({ browser }) => {
 		// Arrange
 		const { page, url } = await openUi(browser)

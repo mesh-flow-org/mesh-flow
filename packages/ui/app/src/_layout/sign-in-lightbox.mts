@@ -5,7 +5,7 @@ import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { SignInState, type SignInPrompt } from '../_shared/settings.mts'
 import { isWebAddress, signInPromptLine } from '../_shared/sign-in-prompt.mts'
-import { openSignInWindow } from '../_shared/sign-in-window.mts'
+import { hasPreparedSignInWindow, openSignInWindow } from '../_shared/sign-in-window.mts'
 import { showLightbox } from './lightbox.mts'
 
 /** A sign-in that handed out a code: where to go and what to enter. */
@@ -45,15 +45,19 @@ export const SignInLightbox = component({
 				textContent: 'The browser blocked the sign-in window: open the link instead.',
 			})
 			// The window closes with the box when the sign-in is over, not when the box is closed by hand.
+			const untilSignedIn = AbortSignal.any([abortSignal, untilOver.signal])
 			const openButton = element('button', {
 				type: 'button',
 				textContent: 'Open the sign-in page',
 				on: {
 					click() {
-						blocked.hidden = openSignInWindow(signIn.prompt.url, AbortSignal.any([abortSignal, untilOver.signal]))
+						blocked.hidden = openSignInWindow(signIn.connector, signIn.prompt.url, untilSignedIn)
 					},
 				},
 			})
+			// A click on Sign in opened a window for this sign-in already: its page shows there at once.
+			if (isWebAddress(signIn.prompt.url) && hasPreparedSignInWindow(signIn.connector))
+				openSignInWindow(signIn.connector, signIn.prompt.url, untilSignedIn)
 			await showLightbox(
 				{
 					heading: `Sign in to ${signIn.connector}`,

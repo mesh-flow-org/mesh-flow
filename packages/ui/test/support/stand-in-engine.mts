@@ -324,6 +324,30 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		return context.json(record(run))
 	})
 	api.get('/sign-ins', (context) => context.json(signIns))
+	// As the engine does: answers once the connector's sign-in handed out a code and is over.
+	api.post('/sign-ins/:connector', async (context) => {
+		const connector = context.req.param('connector')
+		const abortSignal = context.req.raw.signal
+		const { promise: over, resolve } = Promise.withResolvers<undefined>()
+		let wasUnderWay = false
+		const listener = (changedConnector: string) => {
+			if (changedConnector !== connector) return
+			const isUnderWay = signIns.some((signIn) => signIn.connector === connector)
+			if (isUnderWay) wasUnderWay = true
+			else if (wasUnderWay) resolve(undefined)
+		}
+		signInListeners.add(listener)
+		abortSignal.addEventListener(
+			'abort',
+			() => {
+				resolve(undefined)
+			},
+			{ once: true },
+		)
+		await over
+		signInListeners.delete(listener)
+		return context.json({ signedIn: connector })
+	})
 	api.get('/connectors', (context) => context.json(connectors))
 	const onRunChange = listenUntilAborted(listeners)
 	api.get(
