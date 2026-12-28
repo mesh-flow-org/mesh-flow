@@ -2,13 +2,15 @@ import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import type { ImageStart } from '@mesh-flow/sandbox-image'
 import { z } from 'zod'
 import { abortable } from '../abortable.mts'
 import type { BackendLifetime } from '../backend-lifetime.mts'
 import { isBuiltImage } from '../built-image.mts'
 import { hasErrorCode } from '../has-error-code.mts'
+import { imageWorkQueue, type ImageWork } from '../image-work-queue.mts'
 import { blob, download, openRepository, parseImage, platformManifest } from './docker-hub.mts'
-import { ImageConfig, type ImageStart } from './image-config.mts'
+import { ImageConfig } from './image-config.mts'
 import { applyLayer } from './layer.mts'
 import { unpackOciArchive } from './oci-archive.mts'
 
@@ -24,7 +26,12 @@ export interface Rootfs extends ImageStart {
 }
 
 /** What the marker holds. */
-const ImageInfo = z.object({ image: z.string(), environment: z.array(z.string()), workingDirectory: z.string() })
+const ImageInfo = z.object({
+	image: z.string(),
+	environment: z.array(z.string()),
+	workingDirectory: z.string(),
+	user: z.string().optional(),
+})
 type ImageInfo = z.infer<typeof ImageInfo>
 
 /**
@@ -36,13 +43,14 @@ type ImageInfo = z.infer<typeof ImageInfo>
 export class RootfsCache {
 	readonly #images: string
 	readonly #lifetime: BackendLifetime
-	/** The last work asked for on each image, while it hasn't settled. */
-	readonly #lastWork = new Map<string, Promise<unknown>>()
+	/** Work on each image, after the sweep, in the order it was asked for. */
+	readonly #queue: ImageWork
 	#swept: Promise<void> | undefined
 
 	constructor(images: string, lifetime: BackendLifetime) {
 		this.#images = images
 		this.#lifetime = lifetime
+		this.#queue = imageWorkQueue(lifetime, () => this.#sweep())
 	}
 
 	/** The unpacked image, pulled first unless it's here. A built image is never pulled. */
@@ -56,8 +64,8 @@ export class RootfsCache {
 
 	/**
 	 * Unpacks the image in an OCI archive as the built image `image`, unless it's here already. A
-	 * built image is named by the hash of what it was built from, so one by that name is always the
-	 * same image, and never replaced under a sandbox that runs on it.
+	 * built image's name is its build's own, so one by that name is always that build, and never
+	 * replaced under a sandbox that runs on it.
 	 */
 	async import(archive: string, image: string, abortSignal: AbortSignal): Promise<void> {
 		if (!isBuiltImage(image)) throw new Error(`Only an image the engine built is imported, not ${image}.`)
@@ -95,30 +103,6 @@ export class RootfsCache {
 			this.#queue(image, abortSignal, () => removeRootfs(this.#images, image)),
 			abortSignal,
 		)
-	}
-
-	/**
-	 * Runs `work` on `image` after the sweep and after what was asked for on it before, kept for
-	 * close. Work whose caller has stopped waiting by its turn doesn't start; once started, only close
-	 * stops it.
-	 */
-	#queue<Result>(image: string, abortSignal: AbortSignal, work: () => Promise<Result>): Promise<Result> {
-		const before = this.#lastWork.get(image) ?? Promise.resolve()
-		const queued = this.#lifetime.keep(
-			before
-				.catch(() => undefined)
-				.then(() => this.#sweep())
-				.then(() => {
-					abortSignal.throwIfAborted()
-					return work()
-				}),
-		)
-		this.#lastWork.set(image, queued)
-		const forget = () => {
-			if (this.#lastWork.get(image) === queued) this.#lastWork.delete(image)
-		}
-		queued.then(forget, forget)
-		return queued
 	}
 
 	#sweep(): Promise<void> {
@@ -181,7 +165,7 @@ async function unpackOnce(images: string, image: string, unpack: (partial: strin
 	try {
 		await mkdir(partial, { recursive: true })
 		const start = await unpack(partial)
-		const info: ImageInfo = { image, environment: [...start.environment], workingDirectory: start.workingDirectory }
+		const info: ImageInfo = { image, ...start, environment: [...start.environment] }
 		await writeFile(path.join(partial, imageMarker), JSON.stringify(info))
 		await rm(target, { recursive: true, force: true })
 		await rename(partial, target)
@@ -205,7 +189,12 @@ async function removeRootfs(images: string, image: string): Promise<void> {
 }
 
 function rootfsOf(target: string, info: ImageInfo): Rootfs {
-	return { path: target, environment: info.environment, workingDirectory: info.workingDirectory }
+	return {
+		path: target,
+		environment: info.environment,
+		workingDirectory: info.workingDirectory,
+		...(info.user === undefined ? {} : { user: info.user }),
+	}
 }
 
 /** The directory an image is unpacked into: readable, with a hash so no two images share one. */

@@ -37,7 +37,7 @@ function heldImages() {
 			}
 		},
 		building: () => building,
-		onChange: () => undefined,
+		onBuildingChange: () => undefined,
 		removeUnused: () => Promise.resolve(),
 	}
 	return {

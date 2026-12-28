@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { replaceFile } from '@mesh-flow/gateway'
-import { AppManifest, appManifestFile } from '@mesh-flow/protocol'
+import { AppManifest, appManifestFile, isDockerfileSandbox } from '@mesh-flow/protocol'
 import { abortable, SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
@@ -36,7 +36,7 @@ export interface DeployOptions {
 }
 
 /** What {@link openDeployment} works with besides its folder. */
-export interface DeploymentOptions {
+export interface OpenDeploymentOptions {
 	/** Where what goes wrong in the background is reported. Default: nowhere. */
 	readonly log?: (message: string) => void
 	/** How a version's sandbox is made ready. Default: only images on a registry, none built. */
@@ -120,7 +120,7 @@ const removeMaxRetries = 3
  * again at the next deploy, release or open. Only one process may use `root` at a time, since each
  * removes the versions it doesn't know.
  */
-export async function openDeployment(root: string, openAbortSignal: AbortSignal, options: DeploymentOptions = {}): Promise<Deployment> {
+export async function openDeployment(root: string, openAbortSignal: AbortSignal, options: OpenDeploymentOptions = {}): Promise<Deployment> {
 	const log = options.log ?? (() => undefined)
 	const images = options.images ?? registryImagesOnly
 	await mkdir(root, { recursive: true })
@@ -217,7 +217,7 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 			}),
 		current: () => current,
 		building: images.building,
-		onBuildingChange: images.onChange,
+		onBuildingChange: images.onBuildingChange,
 		withCurrent: async (use) => {
 			// Taken before anything is awaited, so a deploy that lands meanwhile leaves this version be.
 			const held = current
@@ -324,7 +324,7 @@ async function manifestIn(tarball: string): Promise<AppManifest> {
 	const parsed = AppManifest.safeParse(parseJsonOrUndefined(text))
 	if (!parsed.success) throw new EngineError('invalid', `The app's ${appManifestFile} isn't valid:\n${z.prettifyError(parsed.error)}`)
 	const { sandbox } = parsed.data.description
-	const checked = 'dockerfile' in sandbox ? undefined : SandboxSpecification.safeParse(sandbox)
+	const checked = isDockerfileSandbox(sandbox) ? undefined : SandboxSpecification.safeParse(sandbox)
 	if (checked?.success === false)
 		throw new EngineError('invalid', `The app's sandbox isn't one the engine can make:\n${z.prettifyError(checked.error)}`)
 	return parsed.data
@@ -334,11 +334,11 @@ async function manifestIn(tarball: string): Promise<AppManifest> {
 const registryImagesOnly: SandboxImages = {
 	prepare: async (_tarball, manifest) => {
 		const { sandbox } = manifest.description
-		if ('dockerfile' in sandbox) throw new EngineError('unavailable', 'This deployment builds no sandbox images.')
+		if (isDockerfileSandbox(sandbox)) throw new EngineError('unavailable', 'This deployment builds no sandbox images.')
 		return SandboxSpecification.parse(sandbox)
 	},
 	building: () => undefined,
-	onChange: () => undefined,
+	onBuildingChange: () => undefined,
 	removeUnused: () => Promise.resolve(),
 }
 

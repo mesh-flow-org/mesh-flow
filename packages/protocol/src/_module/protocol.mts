@@ -63,6 +63,7 @@ export { servedPrefixLength } from '../served-path.mts'
 export {
 	DockerfileSandboxDescription,
 	ImageSandboxDescription,
+	isDockerfileSandbox,
 	JsonSchema,
 	SandboxDescription,
 	SignatureScheme,

@@ -66,7 +66,8 @@ export const engineErrorStatus: Record<EngineErrorCode, ContentfulStatusCode> = 
  * | `PUT /app` | deploys a built app as the new current version: `{ tarball, rebuild? }`, once a Dockerfile app's sandbox image is built (`rebuild` builds it even when one from the same source is there); answers with the settings it still needs in `missing`. Runs keep the version they started on |
  *
  * Errors come back as `{ error }`, with 404, 409 or 400 for what the engine refused, and 503 for what it can't do now:
- * a deploy that needs Docker or Podman without either, or a run that would start while a deploy builds the sandbox image.
+ * a Dockerfile app on a backend that can't take one yet, such as E2B, or a run that would start while a deploy builds
+ * the sandbox image.
  */
 export function controlApi(engine: Engine, { deployment, afterDeploy = () => undefined }: ControlApiOptions = {}): Hono {
 	const api = new Hono()

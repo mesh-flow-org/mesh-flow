@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 import type { DeploymentVersion } from '../src/app/deployment.mts'
-import { imageBuildingError } from '../src/app/sandbox-images.mts'
+import { imageBuildingError } from '../src/app/image-building-error.mts'
 import { webhookApi } from '../src/triggers/webhook-api.mts'
 
 const secret = 'correct horse battery staple'

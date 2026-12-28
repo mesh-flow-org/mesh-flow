@@ -30,7 +30,14 @@ async function openEngine(
 	findBuild: () => Promise<ImageBuild> = countingBuild().findBuild,
 ) {
 	const directory = await temporaryDirectory()
-	const images = sandboxImages({ backend, folder: path.join(directory, 'image-builds'), log: () => undefined, findBuild, baseDigest })
+	const images = sandboxImages({
+		layout: hostSandboxLayout,
+		backend,
+		folder: path.join(directory, 'image-builds'),
+		log: () => undefined,
+		findBuild,
+		baseDigest,
+	})
 	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 	onTestFinished(() => deployment.close())
 	const engine = await Engine.open(
@@ -176,7 +183,14 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 		const directory = await temporaryDirectory()
 		const backend = hostBackend(path.join(directory, 'sandboxes'))
 		const { findBuild } = countingBuild()
-		const images = sandboxImages({ backend, folder: path.join(directory, 'image-builds'), log: () => undefined, findBuild, baseDigest })
+		const images = sandboxImages({
+			layout: hostSandboxLayout,
+			backend,
+			folder: path.join(directory, 'image-builds'),
+			log: () => undefined,
+			findBuild,
+			baseDigest,
+		})
 		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 		onTestFinished(() => deployment.close())
 		const { promise: letGo, resolve: release } = Promise.withResolvers<undefined>()
@@ -223,7 +237,7 @@ describe('removing sandbox images, on any platform', () => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const backend: SandboxBackend = { ...hostBackend(path.join(directory, 'sandboxes')), builtImages: () => neverSettles() }
-		const images = sandboxImages({ backend, folder: path.join(directory, 'image-builds'), log: () => undefined })
+		const images = sandboxImages({ layout: hostSandboxLayout, backend, folder: path.join(directory, 'image-builds'), log: () => undefined })
 		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 		const removing = deployment.removeUnusedImages(() => new Set())
 
@@ -253,7 +267,7 @@ describe('removing sandbox images, on any platform', () => {
 		const directory = await temporaryDirectory()
 		const backend: SandboxBackend = { ...hostBackend(path.join(directory, 'sandboxes')), removeImage: () => neverSettles() }
 		await backend.importImage(emptyArchive, builtImageReference('f'.repeat(64)), abortSignal)
-		const images = sandboxImages({ backend, folder: path.join(directory, 'image-builds'), log: () => undefined })
+		const images = sandboxImages({ layout: hostSandboxLayout, backend, folder: path.join(directory, 'image-builds'), log: () => undefined })
 		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 		const removing = deployment.removeUnusedImages(() => new Set())
 

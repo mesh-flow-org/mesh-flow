@@ -28,7 +28,7 @@ async function recordingSandbox(options: { answers?: Record<string, string>; fai
 	const outputFolder = await temporaryDirectory()
 	const commands: BuildCommand[] = []
 	const sandbox: BuildSandbox = {
-		base: { environment: ['PATH=/usr/bin', 'BASE=yes'], workingDirectory: '' },
+		base: { environment: ['PATH=/usr/bin', 'BASE=yes'], workingDirectory: '/' },
 		outputFolder,
 		run: async (command) => {
 			commands.push(command)

@@ -2,7 +2,14 @@ import { realpathSync } from 'node:fs'
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
 import path from 'node:path'
-import { appManifestFile, appSourceMapMarker, type AppManifest, type AppPlatform, type WorkflowsDescription } from '@mesh-flow/protocol'
+import {
+	appManifestFile,
+	appSourceMapMarker,
+	isDockerfileSandbox,
+	type AppManifest,
+	type AppPlatform,
+	type WorkflowsDescription,
+} from '@mesh-flow/protocol'
 import { build } from 'rolldown'
 import { describeBuiltApp } from './describe-built-app.mts'
 import { packImageSource } from './image/pack-image-source.mts'
@@ -90,7 +97,7 @@ export async function buildApp(options: BuildAppOptions): Promise<AppManifest> {
 	const problems = options.check?.(description) ?? []
 	if (problems.length > 0) throw new Error(`The app's config doesn't add up:\n${problems.join('\n')}`)
 	const { sandbox } = description
-	const packed = 'dockerfile' in sandbox ? await packImageSource(root, sandbox, out, abortSignal) : undefined
+	const packed = isDockerfileSandbox(sandbox) ? await packImageSource(root, sandbox, out, abortSignal) : undefined
 	if (packed?.success === false) throw new Error(`The app's sandbox can't be built:\n${packed.problems.join('\n')}`)
 	await installForPlatform(out, natives, platform, abortSignal)
 	const manifest: AppManifest = {

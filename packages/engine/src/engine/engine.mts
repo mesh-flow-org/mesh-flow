@@ -20,7 +20,7 @@ import {
 } from '@mesh-flow/protocol'
 import { abortable, isBuiltImage, type PausedSandbox, type Sandbox, type SandboxBackend } from '@mesh-flow/sandbox'
 import { noAppMessage, type Deployment, type DeploymentVersion } from '../app/deployment.mts'
-import { imageBuildingError } from '../app/sandbox-images.mts'
+import { imageBuildingError } from '../app/image-building-error.mts'
 import { messageOf } from '../errors.mts'
 import { SandboxChannel } from '../mailbox/sandbox-channel.mts'
 import type { ShownConnector } from '../control/shown-connector.mts'

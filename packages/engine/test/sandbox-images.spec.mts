@@ -9,7 +9,7 @@ import { describe, expect, vi } from 'vitest'
 import { builtImagesFile, sandboxImages } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { countingBuild, dockerfileApp, manifestOf, pinnedDigest } from './support/dockerfile-app.mts'
-import { hostBackend } from './support/host-backend.mts'
+import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
 
 vi.mock(import('@mesh-flow/sandbox-image'), async (importOriginal) => ({
@@ -26,6 +26,7 @@ describe('sandboxImages', () => {
 		// Arrange
 		const { build, findBuild } = countingBuild()
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend: hostBackend(await temporaryDirectory()),
 			folder: await temporaryDirectory(),
 			log: () => undefined,
@@ -51,7 +52,14 @@ describe('sandboxImages', () => {
 		let current = pinnedDigest
 		const baseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: current })
 		const backend = hostBackend(await temporaryDirectory())
-		const images = sandboxImages({ backend, folder: await temporaryDirectory(), log: () => undefined, findBuild, baseDigest })
+		const images = sandboxImages({
+			layout: hostSandboxLayout,
+			backend,
+			folder: await temporaryDirectory(),
+			log: () => undefined,
+			findBuild,
+			baseDigest,
+		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
 
@@ -78,6 +86,7 @@ describe('sandboxImages', () => {
 		expect(rebuilt.image).not.toBe(moved.image)
 		expect(afterRebuild).toEqual(rebuilt)
 		expect(build).toHaveBeenCalledTimes(3)
+		expect(build.mock.calls.map(([request]) => request.baseDigest)).toEqual([pinnedDigest, movedDigest, movedDigest])
 		expect(await backend.hasImage(first.image, abortSignal)).toBe(true)
 		expect(existsSync(build.mock.calls[0]?.[0].dockerfile ?? '')).toBe(false)
 	})
@@ -86,6 +95,7 @@ describe('sandboxImages', () => {
 		// Arrange
 		let duringBuild: unknown
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend: hostBackend(await temporaryDirectory()),
 			folder: await temporaryDirectory(),
 			log: () => undefined,
@@ -98,7 +108,7 @@ describe('sandboxImages', () => {
 			now: () => new Date('2026-12-28T12:00:00.000Z'),
 		})
 		const changes = vi.fn()
-		images.onChange(changes, abortSignal)
+		images.onBuildingChange(changes, abortSignal)
 		const folder = await dockerfileApp(hello)
 
 		// Act
@@ -116,6 +126,7 @@ describe('sandboxImages', () => {
 		const lines: string[] = []
 		let lookUp: BaseImageDigest = { success: true, digest: pinnedDigest }
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend: hostBackend(await temporaryDirectory()),
 			folder: await temporaryDirectory(),
 			log: (line) => lines.push(line),
@@ -149,6 +160,7 @@ describe('sandboxImages', () => {
 		const { build, findBuild } = countingBuild()
 		const lines: string[] = []
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend: hostBackend(await temporaryDirectory()),
 			folder: await temporaryDirectory(),
 			log: (line) => lines.push(line),
@@ -167,6 +179,7 @@ describe('sandboxImages', () => {
 		// Assert
 		expect(isBuiltImage(sandbox.image)).toBe(true)
 		expect(build).toHaveBeenCalledTimes(1)
+		expect(build.mock.calls[0]?.[0]).not.toHaveProperty('baseDigest')
 		expect(lines).toContain(
 			'ghcr.io wants a sign-in to look up node:26-slim. The sandbox image is built on the base image as its tag stands.',
 		)
@@ -176,6 +189,7 @@ describe('sandboxImages', () => {
 		// Arrange
 		const { build, findBuild } = countingBuild()
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend: { ...hostBackend(await temporaryDirectory()), name: 'e2b' },
 			folder: await temporaryDirectory(),
 			log: () => undefined,
@@ -207,6 +221,7 @@ describe('sandboxImages', () => {
 		}
 		const { build, findBuild } = countingBuild()
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend: flaky,
 			folder: await temporaryDirectory(),
 			log: () => undefined,
@@ -247,6 +262,7 @@ describe('sandboxImages', () => {
 		const buildImage = vi.spyOn(backend, 'buildImage')
 		const log = vi.fn<(message: string) => void>()
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend,
 			folder: await temporaryDirectory(),
 			log,
@@ -280,6 +296,7 @@ describe('sandboxImages', () => {
 		}
 		const { findBuild } = countingBuild()
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend: oldNode,
 			folder: await temporaryDirectory(),
 			log: () => undefined,
@@ -305,6 +322,7 @@ describe('sandboxImages', () => {
 		// Arrange
 		const controller = new AbortController()
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend: hostBackend(await temporaryDirectory()),
 			folder: await temporaryDirectory(),
 			log: () => undefined,
@@ -343,6 +361,7 @@ describe('sandboxImages', () => {
 		const imagesFolder = await temporaryDirectory()
 		await writeFile(path.join(imagesFolder, builtImagesFile), '{"a":')
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend: hostBackend(await temporaryDirectory()),
 			folder: imagesFolder,
 			log,
@@ -377,6 +396,7 @@ describe('sandboxImages', () => {
 		// A folder with something in it where the record goes, so it can't be written.
 		await mkdir(path.join(imagesFolder, builtImagesFile, 'in-the-way'), { recursive: true })
 		const images = sandboxImages({
+			layout: hostSandboxLayout,
 			backend,
 			folder: imagesFolder,
 			log: () => undefined,

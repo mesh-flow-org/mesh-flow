@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import type { Ignore } from '@balena/dockerignore'
 import picomatch from 'picomatch'
+import { copySourcePath, isCopyPattern } from './copy-source.mts'
 import type { Dockerfile } from './dockerfile.mts'
 import { hasErrorCode } from './has-error-code.mts'
 
@@ -43,9 +44,6 @@ const regularMode = 0o644
 
 /** The mode of an executable file in the context. */
 const executableMode = 0o755
-
-/** Characters that make a `COPY` source a pattern rather than a path. */
-const patternCharacters = /[*?[]/
 
 /** What the context holds, apart from what `.dockerignore` leaves out, by its path in the context. */
 type ContextEntry =
@@ -96,9 +94,9 @@ type SourceFiles = { readonly files: readonly ContextFile[] } | { readonly probl
 
 /** The files one `COPY` source takes, walking only the folder it names or its pattern starts in. */
 async function sourceFiles(context: Context, source: string): Promise<SourceFiles> {
-	const relative = contextPath(source)
+	const relative = copySourcePath(source)
 	if (relative === '..' || relative.startsWith('../')) return { problem: 'leaves the build context.' }
-	const pattern = patternCharacters.test(relative)
+	const pattern = isCopyPattern(relative)
 	const reached = await reach(context, pattern ? picomatch.scan(relative).base : relative)
 	if ('problem' in reached) return reached
 	const taken = pattern ? matchedEntries(reached.entries, picomatch(relative, patternOptions)) : reached.entries
@@ -109,15 +107,6 @@ async function sourceFiles(context: Context, source: string): Promise<SourceFile
 	)
 	if (files.length === 0) return { problem: "matches no file that .dockerignore doesn't leave out." }
 	return { files }
-}
-
-/**
- * A `COPY` source as a path in the context, with `/` between folders and none at either end, as
- * `docker build` reads it: `''` is the whole context, so `.`, `./` and `/` are too.
- */
-function contextPath(source: string): string {
-	const normalized = path.posix.normalize(source.replace(/^\/+/, '') || '.').replace(/\/+$/, '')
-	return normalized === '.' ? '' : normalized
 }
 
 /** The entries a pattern matches, and what's in the folders it matches, at any depth. */
@@ -247,6 +236,6 @@ async function dockerignoreRules(directory: string, abortSignal: AbortSignal): P
 function exceptionsIn(rules: readonly string[]): string[] {
 	return rules.flatMap((rule) => {
 		const trimmed = rule.trim()
-		return trimmed.startsWith('!') ? [contextPath(trimmed.slice(1).trim())] : []
+		return trimmed.startsWith('!') ? [copySourcePath(trimmed.slice(1).trim())] : []
 	})
 }
