@@ -13,8 +13,8 @@ built for.
 Done when:
 
 - `jiraIssue` called from code (what `jira.collect` runs) renders as a Jira card: key, type,
-  status, summary, assignee and labels, always shown in full, with a link that opens the issue in
-  Jira in a new tab.
+  status, summary, assignee and labels, always shown in full. The whole card is one link that opens
+  the issue in Jira in a new tab.
 - An event whose data fails the view's schema, and a view that throws, both show the generic bar
   (tested).
 - A connector without a `./ui` export behaves exactly as today.
@@ -97,7 +97,9 @@ export const ui = connectorUi({
 - `@rooted/*` and `zod` are external, and peer dependencies pinned to the UI's exact versions.
 - `package.json` gets a `./ui` export.
 - The view writes data with `textContent` only, never HTML: events are written in the sandbox and
-  can carry injected text. The Jira link's `href` is checked to be `https:` before it's set.
+  can carry injected text. The Jira card is one `<a target="_blank" rel="noopener noreferrer">`
+  around the whole card, with its `href` checked to be `https:` before it's set; without a valid
+  URL the card renders as plain content.
 
 ### 4. The UI (server and page)
 
@@ -151,7 +153,7 @@ the UI's tokens through `var(--…)`. The first and only view in this step.
 - The built page: the import map's hash is in the CSP (a browser test that loads a fixture
   connector view without a CSP error).
 - Atlassian: `display` on a full issue picks the fields and stays under the cap; a non-`https:` URL
-  renders no link.
+  renders the card without a link.
 - One Playwright screenshot of the Jira card, next to the existing UI screenshots.
 
 ## Delivery
