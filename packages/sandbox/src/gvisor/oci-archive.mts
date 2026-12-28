@@ -86,8 +86,9 @@ async function regularFile(layout: string, relative: string): Promise<string> {
 	const file = path.join(layout, relative)
 	const [status, real, realLayout] = await Promise.all([lstat(file), realpath(file), realpath(layout)])
 	const fromLayout = path.relative(realLayout, real)
-	const inLayout = fromLayout !== '' && !fromLayout.startsWith('..') && !path.isAbsolute(fromLayout)
-	if (!status.isFile() || !inLayout) throw new Error(`${relative} in the image archive isn't a file.`)
+	const inLayout = fromLayout !== '..' && !fromLayout.startsWith(`..${path.sep}`) && !path.isAbsolute(fromLayout)
+	if (!inLayout) throw new Error(`${relative} in the image archive leads out of it.`)
+	if (!status.isFile()) throw new Error(`${relative} in the image archive isn't a file.`)
 	return file
 }
 

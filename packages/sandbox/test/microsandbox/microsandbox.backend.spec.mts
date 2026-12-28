@@ -1,5 +1,6 @@
 import { duration } from '@mesh-flow/duration'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { test as withFixtures } from '@mesh-flow/test-support'
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { builtImageReference } from '../../src/built-image.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
 
@@ -125,25 +126,27 @@ describe('microsandbox backend, on a fake SDK', () => {
 		await expect(importing).rejects.toThrow('closed')
 	})
 
-	test('removing an image that a removal at the same time took away is fine', async () => {
+	withFixtures('removing an image that a removal at the same time took away is fine', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
 
 		// Act
-		const removing = backend.removeImage(builtImageReference('a'.repeat(64)), duration.of('1s').toAbortSignal())
+		const removing = backend.removeImage(builtImageReference('a'.repeat(64)), abortSignal)
 
 		// Assert
 		await expect(removing).resolves.toBeUndefined()
 		expect(sdk.Image.remove).toHaveBeenCalledOnce()
 	})
 
-	test('loads an image once when several callers import it at the same time', async () => {
+	withFixtures('loads an image once when several callers import it at the same time', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
 		const reference = builtImageReference('b'.repeat(64))
 
 		// Act
-		const importing = [1, 2, 3].map(() => backend.importImage('/images/built.tar', reference, duration.of('1s').toAbortSignal()))
+		const importing = Array.from({ length: 3 }, () => backend.importImage('/images/built.tar', reference, abortSignal))
 		for (const each of importing) each.catch(() => undefined)
 		await vi.waitFor(() => {
 			expect(sdk.Image.load).toHaveBeenCalled()
@@ -151,6 +154,5 @@ describe('microsandbox backend, on a fake SDK', () => {
 
 		// Assert
 		expect(sdk.Image.load).toHaveBeenCalledOnce()
-		await backend.close(duration.of('100ms').toAbortSignal())
 	})
 })

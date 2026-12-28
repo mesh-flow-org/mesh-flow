@@ -15,7 +15,7 @@ export const ImageConfig = z
 	.object({
 		config: z.object({ Env: z.array(z.string()).nullish(), WorkingDir: z.string().nullish() }).nullish(),
 	})
-	.transform(({ config }): ImageStart => ({
-		environment: config?.Env ?? [],
-		workingDirectory: config?.WorkingDir === undefined || config.WorkingDir === null || config.WorkingDir === '' ? '/' : config.WorkingDir,
-	}))
+	.transform(({ config }): ImageStart => {
+		const workingDirectory = config?.WorkingDir ?? ''
+		return { environment: config?.Env ?? [], workingDirectory: workingDirectory === '' ? '/' : workingDirectory }
+	})

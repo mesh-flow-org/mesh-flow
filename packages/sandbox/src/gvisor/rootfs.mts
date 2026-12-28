@@ -34,7 +34,7 @@ export class RootfsCache {
 	readonly #images: string
 	readonly #lifetime: BackendLifetime
 	/** The last work asked for on each image, while it hasn't settled. */
-	readonly #queues = new Map<string, Promise<unknown>>()
+	readonly #lastWork = new Map<string, Promise<unknown>>()
 	#swept: Promise<void> | undefined
 
 	constructor(images: string, lifetime: BackendLifetime) {
@@ -46,7 +46,7 @@ export class RootfsCache {
 	get(image: string, abortSignal: AbortSignal): Promise<Rootfs> {
 		const prepare = isBuiltImage(image) ? existingBuiltRootfs : prepareRootfs
 		return abortable(
-			this.#queue(image, () => prepare(this.#images, image, this.#lifetime.closing)),
+			this.#queue(image, abortSignal, () => prepare(this.#images, image, this.#lifetime.closing)),
 			abortSignal,
 		)
 	}
@@ -59,7 +59,7 @@ export class RootfsCache {
 	async import(archive: string, image: string, abortSignal: AbortSignal): Promise<void> {
 		if (!isBuiltImage(image)) throw new Error(`Only an image the engine built is imported, not ${image}.`)
 		await abortable(
-			this.#queue(image, () => importRootfs(this.#images, archive, image, this.#lifetime.closing)),
+			this.#queue(image, abortSignal, () => importRootfs(this.#images, archive, image, this.#lifetime.closing)),
 			abortSignal,
 		)
 	}
@@ -70,33 +70,43 @@ export class RootfsCache {
 		return (await readImageInfo(rootfsDirectory(this.#images, image))) !== undefined
 	}
 
-	/** Removes an unpacked image, once what was asked for on it before is done. Removing one that is gone is fine. */
+	/**
+	 * Removes an unpacked image, once what was asked for on it before is done. Removing one that is
+	 * gone is fine.
+	 */
 	async remove(image: string, abortSignal: AbortSignal): Promise<void> {
 		await abortable(
-			this.#queue(image, () => removeRootfs(this.#images, image)),
+			this.#queue(image, abortSignal, () => removeRootfs(this.#images, image)),
 			abortSignal,
 		)
 	}
 
-	/** Runs `work` on `image` after the sweep and after what was asked for on it before, kept for close. */
-	#queue<Result>(image: string, work: () => Promise<Result>): Promise<Result> {
-		const before = this.#queues.get(image) ?? Promise.resolve()
+	/**
+	 * Runs `work` on `image` after the sweep and after what was asked for on it before, kept for
+	 * close. Work whose caller has stopped waiting by its turn doesn't start; once started, only close
+	 * stops it.
+	 */
+	#queue<Result>(image: string, abortSignal: AbortSignal, work: () => Promise<Result>): Promise<Result> {
+		const before = this.#lastWork.get(image) ?? Promise.resolve()
 		const queued = this.#lifetime.keep(
 			before
 				.catch(() => undefined)
 				.then(() => this.#sweep())
-				.then(work),
+				.then(() => {
+					abortSignal.throwIfAborted()
+					return work()
+				}),
 		)
-		this.#queues.set(image, queued)
+		this.#lastWork.set(image, queued)
 		const forget = () => {
-			if (this.#queues.get(image) === queued) this.#queues.delete(image)
+			if (this.#lastWork.get(image) === queued) this.#lastWork.delete(image)
 		}
 		queued.then(forget, forget)
 		return queued
 	}
 
 	#sweep(): Promise<void> {
-		this.#swept ??= removeUnfinishedPulls(this.#images)
+		this.#swept ??= removeUnfinishedWork(this.#images)
 		return this.#swept
 	}
 }
@@ -199,8 +209,8 @@ async function readImageInfo(target: string): Promise<ImageInfo | undefined> {
 	}
 }
 
-/** What a pull that was killed left behind. Runs once, before the first pull of a backend. */
-async function removeUnfinishedPulls(images: string): Promise<void> {
+/** What a pull, import or removal that was killed left behind. Runs once, before the first work on any image. */
+async function removeUnfinishedWork(images: string): Promise<void> {
 	if (!existsSync(images)) return
 	for (const entry of await readdir(images)) {
 		if (entry.includes('.partial-')) await rm(path.join(images, entry), { recursive: true, force: true })

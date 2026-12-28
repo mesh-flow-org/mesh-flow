@@ -36,6 +36,17 @@ export function microsandboxBackend(): SandboxBackend {
 		return new MicrosandboxSandbox(sandbox, specification, lifetime)
 	}
 
+	/** Loads an image, shared until it settles. */
+	function startImport(archive: string, reference: string): Promise<void> {
+		const started = lifetime.keep(loadIfMissing(archive, reference))
+		imports.set(reference, started)
+		const forget = () => {
+			if (imports.get(reference) === started) imports.delete(reference)
+		}
+		started.then(forget, forget)
+		return started
+	}
+
 	async function hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean> {
 		const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))
 		return images.some((image) => sameReference(image.reference, reference))
@@ -94,31 +105,26 @@ export function microsandboxBackend(): SandboxBackend {
 
 		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
-			let importing = imports.get(reference)
-			if (importing === undefined) {
-				importing = lifetime.keep(loadIfMissing(archive, reference))
-				const started = importing
-				const forget = () => {
-					if (imports.get(reference) === started) imports.delete(reference)
-				}
-				started.then(forget, forget)
-				imports.set(reference, started)
-			}
-			await abortable(importing, bound)
+			await abortable(imports.get(reference) ?? startImport(archive, reference), bound)
 		},
 
 		hasImage,
 
 		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
-			await abortable(lifetime.keep(removeIfThere(reference)), bound)
+			// After an import still going, which would otherwise bring the image back.
+			const importing = imports.get(reference)?.catch(() => undefined) ?? Promise.resolve()
+			await abortable(lifetime.keep(importing.then(() => removeIfThere(reference))), bound)
 		},
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}
 }
 
-/** Loads the image in an OCI archive, unless it's there: a built image is named by what it was built from, so one already here is the same. */
+/**
+ * Loads the image in an OCI archive, unless it's there: a built image is named by what it was built
+ * from, so one already here is the same.
+ */
 async function loadIfMissing(archive: string, reference: string): Promise<void> {
 	if ((await Image.list()).some((image) => sameReference(image.reference, reference))) return
 	await Image.load(archive, { tag: reference })

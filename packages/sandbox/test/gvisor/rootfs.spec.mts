@@ -97,6 +97,26 @@ describe.skipIf(process.platform !== 'linux')('RootfsCache with built images', (
 		expect(await cache.has(reference, abortSignal)).toBe(true)
 	})
 
+	test('leaves an image in place when its caller stopped waiting before the removal had its turn', async ({ abortSignal }) => {
+		// Arrange
+		const cache = await newCache()
+		const reference = builtImageReference('9'.repeat(64))
+		const archive = await archiveOf({ marker: 'built\n' }, abortSignal)
+		await cache.import(archive, reference, abortSignal)
+		const controller = new AbortController()
+		const getting = cache.get(reference, abortSignal)
+
+		// Act
+		const removing = cache.remove(reference, controller.signal)
+		removing.catch(() => undefined)
+		controller.abort(new Error('Not waiting any more.'))
+		await getting
+
+		// Assert
+		await expect(removing).rejects.toThrow('Not waiting any more.')
+		expect(await cache.has(reference, abortSignal)).toBe(true)
+	})
+
 	test('refuses to import an image under a name it could pull', async ({ abortSignal }) => {
 		// Arrange
 		const cache = await newCache()
