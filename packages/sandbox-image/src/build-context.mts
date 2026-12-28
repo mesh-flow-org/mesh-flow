@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs'
 import { lstat, readdir, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -68,7 +69,7 @@ export async function contextFiles(directory: string, dockerfile: Dockerfile, ab
 	const copies = dockerfile.steps.flatMap((step) => (step.kind === 'copy' ? [step] : []))
 	if (copies.length === 0) return { success: true, files: [] }
 	const rules = await dockerignoreRules(directory, abortSignal)
-	const context: Context = { directory, ignore: createIgnore().add(rules), excepts: canExcept(rules), abortSignal }
+	const context: Context = { directory, ignore: createIgnore().add(rules), exceptions: exceptionsIn(rules), abortSignal }
 	const problems: string[] = []
 	const files = new Map<string, ContextFile>()
 	for (const step of copies) {
@@ -86,8 +87,8 @@ export async function contextFiles(directory: string, dockerfile: Dockerfile, ab
 interface Context {
 	readonly directory: string
 	readonly ignore: Ignore
-	/** Whether a `.dockerignore` rule takes something back, so an ignored folder is walked all the same. */
-	readonly excepts: boolean
+	/** The `.dockerignore` rules that take something back, such as `docs/README.md` for `!docs/README.md`, without the `!`. */
+	readonly exceptions: readonly string[]
 	readonly abortSignal: AbortSignal
 }
 
@@ -95,26 +96,45 @@ type SourceFiles = { readonly files: readonly ContextFile[] } | { readonly probl
 
 /** The files one `COPY` source takes, walking only the folder it names or its pattern starts in. */
 async function sourceFiles(context: Context, source: string): Promise<SourceFiles> {
-	const relative = path.posix.normalize(source.replace(/^\/+/, '') || '.')
+	const relative = contextPath(source)
 	if (relative === '..' || relative.startsWith('../')) return { problem: 'leaves the build context.' }
 	const pattern = patternCharacters.test(relative)
-	const start = pattern ? picomatch.scan(relative).base : relative === '.' ? '' : relative
-	const reached = await reach(context, start)
+	const reached = await reach(context, pattern ? picomatch.scan(relative).base : relative)
 	if ('problem' in reached) return reached
-	const entries = reached.entries
-	const isMatch = picomatch(relative, patternOptions)
-	// A path takes all it reached; a pattern takes what it matches, and what's in the folders it matches.
-	const roots = pattern ? entries.filter((entry) => isMatch(entry.relative)) : []
-	const taken = pattern
-		? entries.filter((entry) => roots.some((root) => entry.relative === root.relative || under(entry.relative, root.relative)))
-		: entries
+	const taken = pattern ? matchedEntries(reached.entries, picomatch(relative, patternOptions)) : reached.entries
 	const [link] = taken.filter((entry) => entry.kind === 'link')
-	if (link !== undefined) return { problem: `takes ${link.relative}, a symbolic link: copy what it points at.` }
+	if (link !== undefined) return { problem: linkProblem(link.relative) }
 	const files = taken.flatMap((entry) =>
 		entry.kind === 'file' ? [{ relative: entry.relative, absolute: entry.absolute, mode: entry.mode }] : [],
 	)
 	if (files.length === 0) return { problem: "matches no file that .dockerignore doesn't leave out." }
 	return { files }
+}
+
+/**
+ * A `COPY` source as a path in the context, with `/` between folders and none at either end, as
+ * `docker build` reads it: `''` is the whole context, so `.`, `./` and `/` are too.
+ */
+function contextPath(source: string): string {
+	const normalized = path.posix.normalize(source.replace(/^\/+/, '') || '.').replace(/\/+$/, '')
+	return normalized === '.' ? '' : normalized
+}
+
+/** The entries a pattern matches, and what's in the folders it matches, at any depth. */
+function matchedEntries(entries: readonly ContextEntry[], isMatch: (relative: string) => boolean): ContextEntry[] {
+	const roots = new Set(entries.filter((entry) => isMatch(entry.relative)).map((entry) => entry.relative))
+	return entries.filter((entry) => folderPaths(entry.relative).some((candidate) => roots.has(candidate)))
+}
+
+/** `relative` and each folder it is in, such as `a/b/c`, `a/b` and `a`. */
+function folderPaths(relative: string): string[] {
+	const parts = relative.split('/')
+	return parts.map((_part, index) => parts.slice(0, index + 1).join('/'))
+}
+
+/** Why a source that takes a symbolic link is refused. */
+function linkProblem(relative: string): string {
+	return `takes ${relative}, a symbolic link: copy what it points at.`
 }
 
 /** How Docker matches a `COPY` pattern: names that start with a `.` too, and no braces, extglobs or negation. */
@@ -132,22 +152,22 @@ async function reach(context: Context, start: string): Promise<Reached> {
 		const relative = parts.slice(0, index + 1).join('/')
 		const status = await lstatIfThere(path.join(context.directory, relative))
 		if (status === undefined) return { entries: [] }
-		if (status.isSymbolicLink()) return { problem: `takes ${relative}, a symbolic link: copy what it points at.` }
-		if (index < parts.length - 1 && !status.isDirectory()) return { entries: [] }
-		if (index === parts.length - 1 && !status.isDirectory()) {
-			if (!status.isFile() || context.ignore.ignores(relative)) return { entries: [] }
+		if (status.isSymbolicLink()) return { problem: linkProblem(relative) }
+		if (!status.isDirectory()) {
+			const isLast = index === parts.length - 1
+			if (!isLast || !status.isFile() || context.ignore.ignores(relative)) return { entries: [] }
 			return { entries: [fileEntry(relative, path.join(context.directory, relative), status.mode)] }
 		}
 	}
 	const entries: ContextEntry[] = []
-	if (start !== '' && !context.ignore.ignores(start)) entries.push({ kind: 'folder', relative: start })
-	if (start === '' || !context.ignore.ignores(start) || context.excepts) await walk(context, start, entries)
+	if (start === '') await walk(context, start, entries)
+	else await visitFolder(context, start, entries)
 	return { entries }
 }
 
 /**
  * Adds every file, folder and symbolic link under `relative` that `.dockerignore` doesn't leave out,
- * without following links. An ignored folder is skipped whole unless a rule could take something in it back.
+ * without following links.
  */
 async function walk(context: Context, relative: string, entries: ContextEntry[]): Promise<void> {
 	context.abortSignal.throwIfAborted()
@@ -155,21 +175,43 @@ async function walk(context: Context, relative: string, entries: ContextEntry[])
 		const child = relative === '' ? name : `${relative}/${name}`
 		const absolute = path.join(context.directory, child)
 		const status = await lstat(absolute)
-		const ignored = context.ignore.ignores(child)
-		if (status.isDirectory()) {
-			if (!ignored) entries.push({ kind: 'folder', relative: child })
-			if (!ignored || context.excepts) await walk(context, child, entries)
-		} else if (ignored) continue
+		if (status.isDirectory()) await visitFolder(context, child, entries)
+		else if (context.ignore.ignores(child)) continue
 		else if (status.isSymbolicLink()) entries.push({ kind: 'link', relative: child })
 		else if (status.isFile()) entries.push(fileEntry(child, absolute, status.mode))
 	}
 }
 
+/**
+ * Adds the folder `relative` and what's in it. An ignored folder is skipped, unless an exception
+ * could take something in it back; then it's there as far as the files taken back need it, as Docker
+ * keeps the folders of a file it lets back in.
+ */
+async function visitFolder(context: Context, relative: string, entries: ContextEntry[]): Promise<void> {
+	if (!context.ignore.ignores(relative)) {
+		entries.push({ kind: 'folder', relative })
+		await walk(context, relative, entries)
+		return
+	}
+	if (!context.exceptions.some((exception) => couldTakeBackIn(exception, relative))) return
+	const inside: ContextEntry[] = []
+	await walk(context, relative, inside)
+	if (inside.length > 0) entries.push({ kind: 'folder', relative }, ...inside)
+}
+
+/** Whether an exception's pattern could match something in `folder`: its literal start is in it, or it in that. */
+function couldTakeBackIn(exception: string, folder: string): boolean {
+	const base = picomatch.scan(exception).base
+	return base === '' || base === folder || under(base, folder) || under(folder, base)
+}
+
+/** A file in the context, with its mode as git keeps it: `0o755` when any execute bit is set, else `0o644`. */
 function fileEntry(relative: string, absolute: string, mode: number): ContextEntry {
 	return { kind: 'file', relative, absolute, mode: (mode & anyExecute) === 0 ? regularMode : executableMode }
 }
 
-async function lstatIfThere(absolute: string) {
+/** What's at `absolute`, without following a link, or `undefined` when nothing is. */
+async function lstatIfThere(absolute: string): Promise<Stats | undefined> {
 	try {
 		return await lstat(absolute)
 	} catch (error) {
@@ -192,7 +234,9 @@ function byCodePoint(left: string, right: string): number {
 /** The lines of the context's `.dockerignore`, or none when it has none. */
 async function dockerignoreRules(directory: string, abortSignal: AbortSignal): Promise<string[]> {
 	try {
-		const text = await readFile(path.join(directory, dockerignoreFile), { encoding: 'utf8', signal: abortSignal })
+		// A small file, read whole: the walk after it is what an abort has to stop.
+		const text = await readFile(path.join(directory, dockerignoreFile), 'utf8')
+		abortSignal.throwIfAborted()
 		return text.split(/\r?\n/)
 	} catch (error) {
 		if (hasErrorCode(error, 'ENOENT')) return []
@@ -200,7 +244,10 @@ async function dockerignoreRules(directory: string, abortSignal: AbortSignal): P
 	}
 }
 
-/** Whether a rule takes something back that an earlier one left out, such as `!docs/README.md`. */
-function canExcept(rules: readonly string[]): boolean {
-	return rules.some((rule) => rule.trim().startsWith('!'))
+/** The rules that take something back that an earlier one left out, such as `!docs/README.md`, as paths in the context. */
+function exceptionsIn(rules: readonly string[]): string[] {
+	return rules.flatMap((rule) => {
+		const trimmed = rule.trim()
+		return trimmed.startsWith('!') ? [path.posix.normalize(trimmed.slice(1).trim().replace(/^\/+/, '') || '.')] : []
+	})
 }

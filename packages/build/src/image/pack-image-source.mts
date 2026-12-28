@@ -22,11 +22,12 @@ export async function packImageSource(
 ): Promise<PackedImageSource> {
 	abortSignal.throwIfAborted()
 	const { path: dockerfilePath, context } = sandbox.dockerfile
-	const [dockerfileIn, contextIn] = await Promise.all([insideApp(root, dockerfilePath), insideApp(root, context)])
-	const unreachable = [dockerfileIn, contextIn].flatMap((reached) => ('problem' in reached ? [reached.problem] : []))
-	if ('problem' in dockerfileIn || 'problem' in contextIn) return { success: false, problems: unreachable }
-	const dockerfileAbsolute = dockerfileIn.real
-	const contextAbsolute = contextIn.real
+	const [dockerfileInApp, contextInApp] = await Promise.all([insideApp(root, dockerfilePath), insideApp(root, context)])
+	if ('problem' in dockerfileInApp || 'problem' in contextInApp) {
+		return { success: false, problems: [dockerfileInApp, contextInApp].flatMap((inApp) => ('problem' in inApp ? [inApp.problem] : [])) }
+	}
+	const dockerfileAbsolute = dockerfileInApp.absolute
+	const contextAbsolute = contextInApp.absolute
 	const status = await stat(dockerfileAbsolute)
 	if (!status.isFile()) return { success: false, problems: [`${dockerfilePath} in the app's folder isn't a file.`] }
 	const dockerfileText = await readFile(dockerfileAbsolute, { encoding: 'utf8', signal: abortSignal })
@@ -47,7 +48,7 @@ export async function packImageSource(
 	return { success: true, imageSource: { hash: await imageSourceHash(dockerfileText, files.files, abortSignal) } }
 }
 
-type InsideApp = { readonly real: string } | { readonly problem: string }
+type InsideApp = { readonly absolute: string } | { readonly problem: string }
 
 /**
  * Where `relative` really is, after following symbolic links, as long as that is still in the app's
@@ -56,11 +57,12 @@ type InsideApp = { readonly real: string } | { readonly problem: string }
 async function insideApp(root: string, relative: string): Promise<InsideApp> {
 	const realRoot = await realpath(root)
 	try {
-		const real = await realpath(path.join(root, relative))
-		if (real === realRoot || real.startsWith(`${realRoot}${path.sep}`)) return { real }
+		const absolute = await realpath(path.join(root, relative))
+		const fromRoot = path.relative(realRoot, absolute)
+		if (fromRoot !== '..' && !fromRoot.startsWith(`..${path.sep}`) && !path.isAbsolute(fromRoot)) return { absolute }
 		return { problem: `${relative} leads out of the app's folder, through a symbolic link.` }
 	} catch (error) {
-		if (hasErrorCode(error, 'ENOENT')) return { problem: `There is no ${relative} in the app's folder.` }
+		if (hasErrorCode(error, 'ENOENT') || hasErrorCode(error, 'ENOTDIR')) return { problem: `There is no ${relative} in the app's folder.` }
 		throw error
 	}
 }

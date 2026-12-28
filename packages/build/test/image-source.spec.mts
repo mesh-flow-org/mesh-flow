@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { duration } from '@mesh-flow/duration'
 import {
 	appImageContext,
 	appImageDockerfile,
@@ -8,7 +9,6 @@ import {
 	type DockerfileSandboxDescription,
 	type WorkflowsDescription,
 } from '@mesh-flow/protocol'
-import { duration } from '@mesh-flow/duration'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { buildApp } from '../src/build-app.mts'
@@ -31,6 +31,9 @@ const description: WorkflowsDescription = {
 	models: [],
 	ui: {},
 }
+
+/** How soon an aborted pack has to settle. */
+const promptly = duration.of('2s')
 
 const greetingPackage = { files: { 'index.js': `export const punctuation = '!'\n` } }
 
@@ -160,6 +163,6 @@ describe('packImageSource', () => {
 		const packing = packImageSource(root, sandboxDescription, await temporaryDirectory(), controller.signal)
 
 		// Assert
-		await expect(settlesWithin(packing, duration.of('2s'))).rejects.toThrow('Shutting down.')
+		await expect(settlesWithin(packing, promptly)).rejects.toThrow('Shutting down.')
 	})
 })

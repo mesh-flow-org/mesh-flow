@@ -7,6 +7,9 @@ import { contextFiles, type ContextFile } from '../src/build-context.mts'
 import type { Dockerfile } from '../src/dockerfile.mts'
 import { imageSourceHash } from '../src/image-source-hash.mts'
 
+/** How soon an aborted read of the context has to settle. */
+const promptly = duration.of('2s')
+
 /** Writes `files`, by their path in `directory`, and makes their folders. */
 async function writeFiles(directory: string, files: Readonly<Record<string, string>>): Promise<void> {
 	for (const [relative, content] of Object.entries(files)) {
@@ -109,16 +112,32 @@ describe('contextFiles as Docker reads a context', () => {
 		})
 	})
 
-	test('takes back a file that a .dockerignore exception names in an ignored folder', async ({ abortSignal }) => {
+	test('takes back a file that a .dockerignore exception names in an ignored folder, also through a pattern', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		await writeFiles(directory, { '.dockerignore': 'docs\n!docs/README.md\n', 'docs/README.md': '# Docs\n', 'docs/notes.md': '' })
 
 		// Act
-		const reading = await contextFiles(directory, copying('.'), abortSignal)
+		const everything = await contextFiles(directory, copying('.'), abortSignal)
+		const patterned = await contextFiles(directory, copying('doc*'), abortSignal)
 
 		// Assert
-		expect(reading).toMatchObject({ success: true, files: [{ relative: '.dockerignore' }, { relative: 'docs/README.md' }] })
+		expect(everything).toMatchObject({ success: true, files: [{ relative: '.dockerignore' }, { relative: 'docs/README.md' }] })
+		expect(patterned).toMatchObject({ success: true, files: [{ relative: 'docs/README.md' }] })
+	})
+
+	test('reads a source with a slash at its end as the same path, and leaves out what .dockerignore does', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		await writeFiles(directory, { '.dockerignore': 'src/secret.env\n', 'src/index.ts': '', 'src/secret.env': '' })
+
+		// Act
+		const folder = await contextFiles(directory, copying('src/'), abortSignal)
+		const root = await contextFiles(directory, copying('./'), abortSignal)
+
+		// Assert
+		expect(folder.success && folder.files.map((file) => file.relative)).toEqual(['src/index.ts'])
+		expect(root.success && root.files.map((file) => file.relative)).toEqual(['.dockerignore', 'src/index.ts'])
 	})
 
 	test('matches names that start with a dot, and orders files the same on every machine', async ({ abortSignal }) => {
@@ -145,18 +164,18 @@ describe('contextFiles as Docker reads a context', () => {
 		await expect(reading).rejects.toThrow('EISDIR')
 	})
 
-	test('stops when its abort signal aborts while it walks the context', async () => {
+	test('stops when its abort signal aborts while it reads the context', async () => {
 		// Arrange
 		const directory = await temporaryDirectory()
-		await writeFiles(directory, { 'a/b/c.txt': '' })
+		await writeFiles(directory, { '.dockerignore': '', 'a/b/c.txt': '' })
 		const controller = new AbortController()
-		controller.abort(new Error('Shutting down.'))
 
 		// Act
 		const reading = contextFiles(directory, copying('.'), controller.signal)
+		controller.abort(new Error('Shutting down.'))
 
 		// Assert
-		await expect(settlesWithin(reading, duration.of('2s'))).rejects.toThrow('Shutting down.')
+		await expect(settlesWithin(reading, promptly)).rejects.toThrow('Shutting down.')
 	})
 })
 
