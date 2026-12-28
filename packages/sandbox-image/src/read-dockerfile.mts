@@ -6,6 +6,12 @@ export type DockerfileReading =
 	| { readonly success: true; readonly dockerfile: Dockerfile }
 	| { readonly success: false; readonly problems: readonly string[] }
 
+/** Why the instructions that start or stop a container are left out. */
+const startsItself = 'mesh-flow starts the sandbox itself'
+
+/** Why the instructions that only describe an image are left out. */
+const describesOnly = 'labels mean nothing to a sandbox'
+
 /**
  * Why each instruction outside the subset is left out. E2B builds a template from a Dockerfile with
  * only `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `USER`, `ENV`, `ARG`, `CMD` and `ENTRYPOINT`, and the
@@ -13,16 +19,16 @@ export type DockerfileReading =
  */
 const leftOut: Readonly<Record<string, string>> = {
 	ADD: 'use COPY: ADD unpacks archives and fetches URLs, which not every backend does',
-	CMD: 'mesh-flow starts the sandbox itself',
-	ENTRYPOINT: 'mesh-flow starts the sandbox itself',
+	CMD: startsItself,
+	ENTRYPOINT: startsItself,
 	EXPOSE: 'a sandbox has no network',
 	VOLUME: 'a sandbox keeps its disk as it is',
-	HEALTHCHECK: 'mesh-flow starts the sandbox itself',
-	STOPSIGNAL: 'mesh-flow starts the sandbox itself',
+	HEALTHCHECK: startsItself,
+	STOPSIGNAL: startsItself,
 	ONBUILD: 'the image is only used as a sandbox',
 	SHELL: 'RUN always uses /bin/sh',
-	LABEL: 'labels mean nothing to a sandbox',
-	MAINTAINER: 'labels mean nothing to a sandbox',
+	LABEL: describesOnly,
+	MAINTAINER: describesOnly,
 }
 
 /**
@@ -51,28 +57,28 @@ export function readDockerfile(text: string): DockerfileReading {
 	for (const instruction of parsed.getInstructions()) {
 		const line = instruction.getRange().start.line + 1
 		const keyword = instruction.getKeyword()
-		const problem = (message: string) => problems.push(`line ${String(line)}: ${message}`)
+		const addProblem = (message: string) => problems.push(`line ${String(line)}: ${message}`)
 		const reason = leftOut[keyword]
 		if (reason !== undefined) {
-			problem(`${keyword} isn't supported: ${reason}.`)
+			addProblem(`${keyword} isn't supported: ${reason}.`)
 			continue
 		}
 		if (keyword === 'FROM') {
 			const image = fromImage(instruction)
-			const second = sawFrom
+			const isSecondFrom = sawFrom
 			sawFrom = true
-			if (second) problem('only one FROM is supported: multi-stage builds are left out.')
+			if (isSecondFrom) addProblem('only one FROM is supported: multi-stage builds are left out.')
 			else if (typeof image === 'string') base = image
-			else problem(image.problem)
+			else addProblem(image.problem)
 			continue
 		}
 		if (!sawFrom) {
 			// ARG before FROM sets a variable only FROM can use, and FROM takes no variables.
-			problem(`${keyword} comes before FROM.`)
+			addProblem(`${keyword} comes before FROM.`)
 			continue
 		}
 		const step = stepOf(instruction, keyword, line)
-		if ('problem' in step) problem(step.problem)
+		if ('problem' in step) addProblem(step.problem)
 		else steps.push(step)
 	}
 	if (!sawFrom) problems.push('there is no FROM.')
@@ -82,6 +88,10 @@ export function readDockerfile(text: string): DockerfileReading {
 
 type Problem = { readonly problem: string }
 
+/** Characters that mean a `COPY` path is quoted or holds a variable. */
+const quoteOrVariable = /["'$]/
+
+/** The image a `FROM` names, or why it's outside the subset. */
 function fromImage(instruction: Instruction): string | Problem {
 	const [image, ...rest] = instruction.getArguments().map((argument) => argument.getValue())
 	if (flagNames(instruction).length > 0) return { problem: 'FROM takes no flags, such as --platform.' }
@@ -91,12 +101,13 @@ function fromImage(instruction: Instruction): string | Problem {
 	return image
 }
 
+/** The step an instruction after `FROM` makes, or why it's outside the subset. */
 function stepOf(instruction: Instruction, keyword: string, line: number): DockerfileStep | Problem {
 	const content = instruction.getArgumentsContent() ?? ''
 	switch (keyword) {
 		case 'RUN': {
-			const flags = flagNames(instruction)
-			if (flags.length > 0) return { problem: `RUN takes no flags, such as --${flags[0] ?? ''}.` }
+			const [flag] = flagNames(instruction)
+			if (flag !== undefined) return { problem: `RUN takes no flags, such as --${flag}.` }
 			if (hasHeredoc(instruction)) return { problem: 'RUN takes no heredocs: write the commands on the line.' }
 			const command = execForm(content)
 			if (command === undefined) return { problem: 'RUN as a JSON array takes only strings.' }
@@ -109,7 +120,8 @@ function stepOf(instruction: Instruction, keyword: string, line: number): Docker
 			if (hasHeredoc(instruction)) return { problem: 'COPY takes no heredocs: copy a file of the build context.' }
 			const paths = execForm(content) ?? []
 			const listed = typeof paths === 'string' ? paths.split(/\s+/).filter((part) => part !== '') : paths
-			if (listed.some((part) => /["'$]/.test(part))) return { problem: 'COPY takes no quotes or variables: name the paths themselves.' }
+			if (listed.some((part) => quoteOrVariable.test(part)))
+				return { problem: 'COPY takes no quotes or variables: name the paths themselves.' }
 			const destination = listed.at(-1)
 			if (listed.length < 2 || destination === undefined) return { problem: 'COPY needs a source and a destination.' }
 			return { kind: 'copy', sources: listed.slice(0, -1), destination, line }
@@ -134,6 +146,7 @@ function stepOf(instruction: Instruction, keyword: string, line: number): Docker
 	}
 }
 
+/** Why a `COPY` with the flag `flag` is refused, and what to write instead. */
 function copyFlagProblem(flag: string): string {
 	if (flag === 'from') return 'COPY takes no --from: it copies from another stage, and multi-stage builds are left out.'
 	if (flag === 'chown' || flag === 'chmod') return `COPY takes no --${flag}: set the owner and mode with a RUN after it.`
