@@ -55,7 +55,7 @@
 		"build": "tsdown",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json"
+		"typecheck": "tsc -p tsconfig.json && tsc -p src/ui/tsconfig.json"
 	},
 	"dependencies": {
 		"@mesh-flow/core": "workspace:^",

@@ -22,7 +22,7 @@ export default defineConfig([
 		platform: 'browser',
 		// `.mjs`, as the other build has it.
 		fixedExtension: true,
-		tsconfig: 'tsconfig.ui.json',
+		tsconfig: 'src/ui/tsconfig.json',
 		// What the page itself is built for.
 		target: 'esnext',
 	},

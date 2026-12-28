@@ -4,15 +4,4 @@
  *
  * @module
  */
-import { connectorUi } from '@mesh-flow/ui/connector'
-import { ShownIssue } from '../tools/shown-issue.mts'
-import styles from '../ui/issue-card.css?inline'
-import { IssueCard } from '../ui/issue-card.mts'
-
-export const ui = connectorUi({
-	jiraIssue: {
-		display: ShownIssue,
-		styles,
-		view: IssueCard,
-	},
-})
+export { ui } from '../ui/connector-ui.mts'

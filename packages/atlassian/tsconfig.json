@@ -7,6 +7,6 @@
 		"lib": ["ES2024"]
 	},
 	"include": ["src", "test", "tsdown.config.mts", "vitest.config.mts"],
-	// The browser half: tsconfig.ui.json checks it.
+	// The browser half: src/ui/tsconfig.json checks it.
 	"exclude": ["src/_module/ui.mts", "src/ui"]
 }
