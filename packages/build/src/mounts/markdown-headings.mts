@@ -1,6 +1,6 @@
+import { setImmediate } from 'node:timers/promises'
+import type { IndexedHeading } from '@mesh-flow/protocol'
 import { parse, postprocess, preprocess } from 'micromark'
-import { cutLine } from './cut-line.mts'
-import { takingTurns } from './turns.mts'
 
 /** A heading in a Markdown text. */
 interface Heading {
@@ -11,14 +11,8 @@ interface Heading {
 	readonly text: string
 }
 
-/** The headings a line falls under, outermost first, such as `# Guide > ## Setup`, or nothing above the first heading. */
-export type HeadingFinder = (line: number) => string | undefined
-
-/**
- * The most characters of Markdown whose headings are read. With many short lists or headings, the
- * time that takes grows with the square of the length: tens of seconds at this limit, far more above it.
- */
-export const maxMarkdownLength = 100_000
+/** The most characters of a heading that are kept: a search gives an agent all of them with each hit. */
+export const maxHeadingLength = 300
 
 /**
  * A line that opens a hundred quotes or lists in each other: the one line whose own parsing takes
@@ -51,42 +45,30 @@ const blocksOnly = {
 /** Splits a text after each line break, and keeps the breaks. */
 const lineEnd = /(?<=\r\n|\n|\r(?!\n))/u
 
+/** Marks a file as Unicode, and isn't part of its first line. */
+const byteOrderMark = /^\uFEFF/u
+
 /** The front matter a Markdown file may start with. As Markdown, its last line would be a heading. */
 const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/u
 
 /** What holds text of its own: a heading in a quote or a list says nothing about the text after it. */
 const containers = new Set(['blockQuote', 'listOrdered', 'listUnordered'])
 
-const finders = new Map<string, HeadingFinder>()
-
 /**
- * The headings of a mounted Markdown file, read once per run: parsing takes nearly all the time of a
- * search. A mount's path holds a hash of its content, so what's kept never goes stale. A search
- * that's aborted while it reads them keeps nothing, so searches at the same time may each read them.
+ * The headings of a Markdown text, each with the ones it falls under. Markdown with a hundred quotes
+ * or lists opened in one line has none.
+ *
+ * With many short lists the time grows with the square of the length: a changelog of a million
+ * characters takes about three seconds.
  */
-export async function mountedHeadings(file: string, markdown: string, abortSignal: AbortSignal): Promise<HeadingFinder> {
-	const known = finders.get(file)
-	if (known !== undefined) return known
-	const finder = await headingFinder(markdown, abortSignal)
-	finders.set(file, finder)
-	return finder
-}
-
-async function headingFinder(markdown: string, abortSignal: AbortSignal): Promise<HeadingFinder> {
-	if (markdown.length > maxMarkdownLength || deeplyNested.test(markdown)) return () => undefined
-	const headings = await headingsIn(markdown, abortSignal)
-	/** The headings by line, from each heading to the next. */
-	const byLine: string[] = []
+export async function headingsOf(markdown: string, abortSignal: AbortSignal): Promise<readonly IndexedHeading[]> {
+	if (deeplyNested.test(markdown)) return []
 	const above: Heading[] = []
-	const lineCount = markdown.split(/\r\n|\n|\r/u).length
-	for (const [index, heading] of headings.entries()) {
+	return (await headingsIn(markdown.replace(byteOrderMark, ''), abortSignal)).map((heading) => {
 		while ((above.at(-1)?.depth ?? 0) >= heading.depth) above.pop()
 		above.push(heading)
-		const path = above.map(({ depth, text }) => `${'#'.repeat(depth)} ${text}`).join(' > ')
-		const end = headings[index + 1]?.line ?? lineCount + 1
-		for (let line = heading.line; line < end; line += 1) byLine[line] = path
-	}
-	return (line) => byLine[line]
+		return { line: heading.line, path: above.map(({ depth, text }) => `${'#'.repeat(depth)} ${text}`).join(' > ') }
+	})
 }
 
 async function headingsIn(markdown: string, abortSignal: AbortSignal): Promise<readonly Heading[]> {
@@ -94,11 +76,10 @@ async function headingsIn(markdown: string, abortSignal: AbortSignal): Promise<r
 	const body = markdown.replace(frontMatter, (matter) => matter.replaceAll(/[^\r\n]/gu, ' '))
 	const document = parse({ extensions: [blocksOnly] }).document()
 	const chunksOf = preprocess()
-	const nextTurn = takingTurns(abortSignal)
 	// Line by line, so an abort gets a turn in between.
 	for (const line of body.split(lineEnd)) {
 		document.write(chunksOf(line))
-		await nextTurn()
+		await setImmediate(undefined, { signal: abortSignal })
 	}
 	const events = postprocess(document.write(chunksOf('', undefined, true)))
 	const headings: Heading[] = []
@@ -119,7 +100,11 @@ async function headingsIn(markdown: string, abortSignal: AbortSignal): Promise<r
 		// A heading may close with a sequence too: the first one counts.
 		if (token.type === 'atxHeadingSequence' && depth === 0) depth = written.length
 		if (token.type === 'setextHeadingLineSequence') depth = written.startsWith('=') ? 1 : 2
-		if (token.type === 'atxHeadingText' || token.type === 'setextHeadingText') text = cutLine(written.replaceAll(/\s+/gu, ' '))
+		if (token.type === 'atxHeadingText' || token.type === 'setextHeadingText') text = cutHeading(written.replaceAll(/\s+/gu, ' '))
 	}
 	return headings
+}
+
+function cutHeading(text: string): string {
+	return text.length <= maxHeadingLength ? text : `${text.slice(0, maxHeadingLength).toWellFormed()}…`
 }

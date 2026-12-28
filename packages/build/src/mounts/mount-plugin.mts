@@ -3,10 +3,11 @@ import path from 'node:path'
 import { MagicString } from 'magic-string'
 import type { Plugin } from 'rolldown'
 import { gitFiles } from './git-files.mts'
+import { headingIndex } from './heading-index.mts'
 import { importedMarkdown } from './imported-markdown.mts'
 import { mountCalls } from './mount-calls.mts'
 import { findMountSource, type MountContext } from './mount-source.mts'
-import { packedFiles, packedPath, packedLocation, type PackedFile } from './packed-mounts.mts'
+import { packedFiles, packedHeadings, packedLocation, packedPath, type PackedFile } from './packed-mounts.mts'
 
 /** The plugin, and what it packed once the build is done. */
 export interface MountPlugin {
@@ -49,7 +50,7 @@ export function mountPlugin(directory: string, abortSignal: AbortSignal): MountP
 		name: 'mesh-flow:mounts',
 		async load(id) {
 			if (!markdownFile.test(id) || !isOwn(id)) return null
-			const markdown = await importedMarkdown(id, await mountContext())
+			const markdown = await importedMarkdown(id, await mountContext(), abortSignal)
 			pack(markdown.files)
 			for (const linked of markdown.linked) if (linked.kind === 'folder') folders.add(packedPath(linked.hash, linked.relative))
 			return { code: markdown.code, moduleType: 'js' }
@@ -66,8 +67,10 @@ export function mountPlugin(directory: string, abortSignal: AbortSignal): MountP
 				const found = await findMountSource(call.specifier, path.dirname(id), await mountContext())
 				pack(packedFiles(found))
 				if (found.kind === 'folder') folders.add(packedPath(found.hash, found.relative))
+				const headings = packedHeadings(found.hash, await headingIndex(found, abortSignal))
+				if (headings !== undefined) pack([headings.file])
 				const target = JSON.stringify({ kind: found.kind, source: found.relative })
-				source.appendLeft(call.end, `, { ...${target}, location: ${packedLocation(found)} }`)
+				source.appendLeft(call.end, `, { ...${target}, location: ${packedLocation(found)}, headings: ${headings?.location} }`)
 			}
 			return { code: source.toString(), map: source.generateMap({ hires: true, source: id }) }
 		},

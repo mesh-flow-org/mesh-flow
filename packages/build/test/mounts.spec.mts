@@ -117,16 +117,17 @@ describe('mounts', () => {
 				`export const printed = async () => {`,
 				`	const tables = await schemas.search({ query: 'TABLE \\\\w+', regex: true, files: '*.sql' }, context)`,
 				`	const commits = await guide.search({ query: 'commit' }, context)`,
+				`	const readme = await schemas.search({ query: 'The table' }, context)`,
 				'	return {',
 				'		names: [schemas.search.name, guide.search.name],',
 				'		lines: tables.hits.map((hit) => hit.text),',
-				'		headings: commits.hits.map((hit) => hit.heading),',
+				'		headings: [...commits.hits, ...readme.hits].map((hit) => hit.heading),',
 				'	}',
 				'}',
 				'',
 			].join('\n'),
 			'schemas/nested/orders.sql': 'create table orders\n',
-			'schemas/readme.md': 'The table orders.\n',
+			'schemas/readme.md': '# Tables\n\nThe table orders.\n',
 			'prompts/guide.md': '# Guide\n\n## Git\n\nSmall commits.\n',
 		})
 		const out = await outFolder()
@@ -142,7 +143,7 @@ describe('mounts', () => {
 		expect(printed).toEqual({
 			names: ['searchSchemas', 'searchGuide'],
 			lines: ['create table orders'],
-			headings: ['# Guide > ## Git'],
+			headings: ['# Guide > ## Git', '# Tables'],
 		})
 	})
 

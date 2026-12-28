@@ -1,6 +1,6 @@
 import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { appMountsFolder } from '@mesh-flow/protocol'
+import { appMountsFolder, type HeadingIndex } from '@mesh-flow/protocol'
 import type { MountSource } from './mount-source.mts'
 
 /** A file the build writes into the app's mounts folder: copied, or a text such as rewritten Markdown. */
@@ -17,7 +17,25 @@ export function packedPath(hash: string, relative: string): string {
  */
 export function packedLocation(source: Pick<MountSource, 'kind' | 'hash' | 'relative'>): string {
 	const encoded = packedPath(source.hash, source.relative).split('/').map(encodeURIComponent).join('/')
-	const relative = `./${encoded}${source.kind === 'folder' ? '/' : ''}`
+	return urlOf(`./${encoded}${source.kind === 'folder' ? '/' : ''}`)
+}
+
+/** A mount's {@link HeadingIndex} in the built app: the file, next to the mount's folder, and code for its URL. */
+export interface PackedHeadings {
+	readonly file: PackedFile
+	readonly location: string
+}
+
+/** Packs the headings of the mount with this hash, or nothing when it has none. */
+export function packedHeadings(hash: string, index: HeadingIndex): PackedHeadings | undefined {
+	if (index.length === 0) return undefined
+	// Beside the mount, not in it, so an agent doesn't come across it.
+	const to = path.posix.join(appMountsFolder, `${hash}.headings.json`)
+	return { file: { to, text: JSON.stringify(index) }, location: urlOf(`./${to}`) }
+}
+
+/** Code for a URL relative to the built entry file. */
+function urlOf(relative: string): string {
 	return `new URL(${JSON.stringify(relative)}, import.meta.url)`
 }
 

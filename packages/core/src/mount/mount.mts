@@ -100,6 +100,8 @@ export interface BuiltMount {
 	readonly location: URL
 	/** Where it is in the app's repository, POSIX. `.` for the repository itself. */
 	readonly source: string
+	/** The headings of the Markdown in it, when there are any: a `HeadingIndex` of `@mesh-flow/protocol`. */
+	readonly headings?: URL | undefined
 	/** An imported file's text, with each relative link as the URL of its packed copy. */
 	readonly content?: readonly (string | URL)[]
 }
@@ -139,7 +141,12 @@ export function builtMount(relative: string, built?: BuiltMount): MountedPath | 
 	const refuse = () => {
 		throw new Error(`A mount goes in a prompt by its .path or .search, or by .content for an imported file: ${path}`)
 	}
-	const target = { kind: built.kind, path, source: built.source }
+	const target = {
+		kind: built.kind,
+		path,
+		source: built.source,
+		...(built.headings === undefined ? {} : { headings: fileURLToPath(built.headings) }),
+	}
 	const shared = { path, [mountMarker]: true as const, [toPrompt]: refuse }
 	if (built.content === undefined) return Object.freeze({ kind: built.kind, search: mountSearch(target), ...shared })
 	// A URL's pathname is the absolute path, already encoded the way a Markdown link wants it.

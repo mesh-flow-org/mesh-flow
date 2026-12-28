@@ -14,7 +14,7 @@ export interface SearchResult {
 	readonly hits: readonly SearchHit[]
 	/** The files with a match, or the files found, absolute. Only those in this part of the result. */
 	readonly files: readonly string[]
-	/** Files too large to search, over 100 MB. They may hold more. */
+	/** Files that weren't searched, because they have a line of over 100 million characters. */
 	readonly skipped: readonly string[]
 	/** The file in the run's workspace with everything, as text, when this is only the first part. Very long lines are cut in it too. */
 	readonly fullResult?: string
@@ -45,7 +45,7 @@ export async function searchResult(found: Found, writeFull: (text: string) => Pr
 	const fullResult = countOf(shown) < total ? await writeFull(`${textOf(found)}\n`) : undefined
 	const skipped = found.kind === 'lines' ? found.skipped : []
 	const render = () => {
-		const tooLarge = skipped.length === 0 ? '' : `\n\nNot searched, because they're too large: ${skipped.join(', ')}`
+		const tooLarge = skipped.length === 0 ? '' : `\n\nNot searched, because they have a line that's too long: ${skipped.join(', ')}`
 		return `${renderFound()}${tooLarge}`
 	}
 	const renderFound = () => {

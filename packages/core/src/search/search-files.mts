@@ -1,10 +1,11 @@
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { toPosix } from '../run/to-posix.mts'
+import type { IndexedHeading } from '@mesh-flow/protocol'
 import { cutLine } from './cut-line.mts'
 import type { FileFilter } from './file-filter.mts'
 import type { LineMatcher } from './line-matcher.mts'
-import { mountedHeadings } from './markdown-headings.mts'
+import { readLines } from './line-reader.mts'
 import { takingTurns } from './turns.mts'
 
 /** A line that matches, with the lines around it. */
@@ -26,22 +27,9 @@ export interface SearchHit {
 /** What reading files for a search gives. */
 export interface SearchedFiles {
 	readonly hits: readonly SearchHit[]
-	/** The files that are too large to search. */
+	/** The files with a line too long to search. */
 	readonly skipped: readonly string[]
 }
-
-/** How many lines around a hit come with it, on either side. */
-const contextLines = 1
-
-/** The largest file that's searched. A file is read whole, and Node can't hold every size as text. */
-export const maxFileBytes = 100_000_000
-
-/** Marks a file as Unicode, and isn't part of its first line. */
-const byteOrderMark = /^\uFEFF/u
-
-const lineBreak = /\r\n|\n|\r/u
-
-const markdownFile = /\.(?:md|markdown)$/iu
 
 /**
  * The files in `folder` and its subfolders whose path in it `wanted` takes, absolute and sorted.
@@ -62,41 +50,63 @@ export async function filesIn(folder: string, wanted: FileFilter, abortSignal: A
 	return files.toSorted()
 }
 
-/** The lines `match` finds in `files`, in order. Binary files hold none. */
-export async function searchFiles(files: readonly string[], match: LineMatcher, abortSignal: AbortSignal): Promise<SearchedFiles> {
+/** What to find in which files. */
+export interface FileSearch {
+	readonly files: readonly string[]
+	readonly match: LineMatcher
+	/** A Markdown file's headings, in the order of their lines. None for another file. */
+	readonly headingsOf: (file: string) => readonly IndexedHeading[]
+}
+
+/** The lines that match, in the order of the files. Binary files hold none. */
+export async function searchFiles({ files, match, headingsOf }: FileSearch, abortSignal: AbortSignal): Promise<SearchedFiles> {
 	const hits: SearchHit[] = []
 	const skipped: string[] = []
 	for (const file of files) {
-		const { size } = await stat(file)
-		if (size > maxFileBytes) {
-			skipped.push(file)
-			continue
-		}
-		const text = (await readFile(file, { encoding: 'utf8', signal: abortSignal })).replace(byteOrderMark, '')
-		if (text.includes('\0')) continue
-		for await (const hit of hitsIn(file, text, match, abortSignal)) hits.push(hit)
+		const found = await hitsIn(file, match, headingsOf(file), abortSignal)
+		if (found === 'line too long') skipped.push(file)
+		else if (found !== 'binary') for (const hit of found) hits.push(hit)
 	}
 	return { hits, skipped }
 }
 
-async function* hitsIn(file: string, text: string, match: LineMatcher, abortSignal: AbortSignal): AsyncGenerator<SearchHit> {
-	const lines = text.split(lineBreak)
-	// What comes after the last line break is only a line when there's something in it.
-	if (lines.at(-1) === '') lines.pop()
+async function hitsIn(
+	file: string,
+	match: LineMatcher,
+	headings: readonly IndexedHeading[],
+	abortSignal: AbortSignal,
+): Promise<readonly SearchHit[] | 'binary' | 'line too long'> {
+	const hits: SearchHit[] = []
 	const nextTurn = takingTurns(abortSignal)
-	for (const [index, line] of lines.entries()) {
-		await nextTurn()
-		const at = match(line)
-		if (at === undefined) continue
-		// Only parsed once something in the file matches.
-		const heading = markdownFile.test(file) ? (await mountedHeadings(file, text, abortSignal))(index + 1) : undefined
-		yield {
-			path: file,
-			line: index + 1,
-			text: cutLine(line, at),
-			before: lines.slice(Math.max(0, index - contextLines), index).map((each) => cutLine(each)),
-			after: lines.slice(index + 1, index + 1 + contextLines).map((each) => cutLine(each)),
-			...(heading === undefined ? {} : { heading }),
+	let number = 0
+	let previous: string | undefined
+	/** The hit on the previous line, which this line comes after. */
+	let last: SearchHit | undefined
+	/** How many headings are at or above this line. */
+	let headingsAbove = 0
+	for await (const lines of readLines(file, abortSignal)) {
+		if (typeof lines === 'string') return lines
+		for (const line of lines) {
+			await nextTurn()
+			number += 1
+			if (last !== undefined) hits.push({ ...last, after: [cutLine(line)] })
+			last = undefined
+			const at = match(line)
+			if (at !== undefined) {
+				while ((headings[headingsAbove]?.line ?? Infinity) <= number) headingsAbove += 1
+				const heading = headings[headingsAbove - 1]?.path
+				last = {
+					path: file,
+					line: number,
+					text: cutLine(line, at),
+					before: previous === undefined ? [] : [cutLine(previous)],
+					after: [],
+					...(heading === undefined ? {} : { heading }),
+				}
+			}
+			previous = line
 		}
 	}
+	if (last !== undefined) hits.push(last)
+	return hits
 }
