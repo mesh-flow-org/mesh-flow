@@ -22,6 +22,7 @@ export {
 	RunGrant,
 	ToolName,
 } from '../gateway-call.mts'
+export { HeadingIndex, IndexedHeading } from '../heading-index.mts'
 export {
 	answerFile,
 	defaultMailboxDirectory,
