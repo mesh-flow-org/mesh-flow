@@ -35,7 +35,10 @@ const blank = /^[ \t]*[\r\n]*$/u
  */
 const minSectionLength = 1000
 
-/** The most lines of a section, which only gets this long when a single block does, such as a table or fenced code. */
+/**
+ * The most lines of a section, which only gets this long when a single block does, such as a table or
+ * fenced code. A nested list this long takes seconds, and one twice as long four times that.
+ */
 export const maxSectionLines = 20_000
 
 /**

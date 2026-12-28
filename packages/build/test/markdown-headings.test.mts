@@ -7,6 +7,9 @@ import { maxHeadingLength } from '../src/mounts/markdown-section.mts'
 /** How long a stopped build may take to settle. */
 const promptly = duration.of('1s')
 
+/** How long the longest table that's still read may take, with room for a slow machine. */
+const longestTableTime = duration.of('2s')
+
 describe('headingsOf', () => {
 	test('gives each heading with the ones above it, and none from code or front matter', async ({ abortSignal }) => {
 		// Arrange
@@ -141,7 +144,7 @@ describe('headingsOf', () => {
 		await headingsOf(rows, abortSignal)
 
 		// Assert
-		expect(performance.now() - start).toBeLessThan(promptly.to('ms') * 2)
+		expect(performance.now() - start).toBeLessThan(longestTableTime.to('ms'))
 	})
 
 	test('stops once aborted', async () => {

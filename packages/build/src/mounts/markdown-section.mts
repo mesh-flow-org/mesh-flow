@@ -39,15 +39,11 @@ export interface Section {
  */
 function blockParser(): ReturnType<typeof parse> {
 	const parser = parse()
-	const {
-		[codes.carriageReturn]: carriageReturn,
-		[codes.lineFeed]: lineFeed,
-		[codes.carriageReturnLineFeed]: both,
-	} = parser.constructs.text
+	const { text } = parser.constructs
 	parser.constructs.text = {
-		[codes.carriageReturn]: carriageReturn,
-		[codes.lineFeed]: lineFeed,
-		[codes.carriageReturnLineFeed]: both,
+		[codes.carriageReturn]: text[codes.carriageReturn],
+		[codes.lineFeed]: text[codes.lineFeed],
+		[codes.carriageReturnLineFeed]: text[codes.carriageReturnLineFeed],
 	}
 	return parser
 }
