@@ -15,14 +15,15 @@ interface Heading {
 export type HeadingFinder = (line: number) => string | undefined
 
 /**
- * The most characters of Markdown whose headings are read. With many short lists, the time that
- * takes grows with the square of the length: up to twenty seconds at this limit, and far more above it.
+ * The most characters of Markdown whose headings are read. With many short lists or headings, the
+ * time that takes grows with the square of the length: tens of seconds at this limit, far more above it.
  */
 export const maxMarkdownLength = 100_000
 
 /**
- * A line that opens a hundred quotes or lists in each other. No one writes that, and it's the one line
- * whose own parsing takes seconds, which nothing can interrupt.
+ * A line that opens a hundred quotes or lists in each other: the one line whose own parsing takes
+ * seconds, which nothing can interrupt. A rule of a hundred spaced dashes matches too, and costs the
+ * file its headings.
  */
 const deeplyNested = /^(?:[ \t]*(?:>|(?:[*+-]|\d{1,9}[.)])[ \t])){100}/mu
 

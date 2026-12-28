@@ -402,7 +402,7 @@ describe("a mounted file's search", () => {
 		['a table', '| [x] | [ ] | text |\n'],
 		['nested quotes', '>'],
 		['nested lists', '- '],
-	] as const)('lets other work go on while it reads Markdown full of %s', async ([name, part], { abortSignal }) => {
+	] as const)('gets through Markdown full of %s promptly', async ([name, part], { abortSignal }) => {
 		// Arrange
 		const file = `/mesh-flow/app/mounts/0123456789ab/${name}.md`
 		const markdown = part.repeat(Math.floor(maxMarkdownLength / part.length))
@@ -413,6 +413,17 @@ describe("a mounted file's search", () => {
 
 		// Assert
 		expect(performance.now() - start).toBeLessThan(promptly.to('ms'))
+	})
+
+	test('leaves the headings out of Markdown with a hundred quotes in each other', async ({ abortSignal }) => {
+		// Arrange
+		const file = '/mesh-flow/app/mounts/0123456789ab/nested.md'
+
+		// Act
+		const headingOf = await mountedHeadings(file, `# Guide\n${'>'.repeat(100)}`, abortSignal)
+
+		// Assert
+		expect(headingOf(1)).toBeUndefined()
 	})
 
 	test('keeps the headings of Markdown with long rules in it', async ({ abortSignal }) => {
