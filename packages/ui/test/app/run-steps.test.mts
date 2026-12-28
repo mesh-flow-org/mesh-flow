@@ -68,11 +68,18 @@ describe('stepsOf', () => {
 			{ kind: 'text', text: 'Looking at the dice.' },
 			{
 				kind: 'call',
-				call: { title: 'bash', status: 'failed', input: { command: 'ls' }, result: undefined, error: 'ls: no such file' },
+				call: { tool: 'bash', title: 'bash', status: 'failed', input: { command: 'ls' }, result: undefined, error: 'ls: no such file' },
 			},
 			{
 				kind: 'call',
-				call: { title: 'requestUserInput', status: 'succeeded', input: { question: 'Which?' }, result: 'the red one', error: undefined },
+				call: {
+					tool: 'requestUserInput',
+					title: 'requestUserInput',
+					status: 'succeeded',
+					input: { question: 'Which?' },
+					result: 'the red one',
+					error: undefined,
+				},
 			},
 			{ kind: 'call', call: { title: 'succeed', status: 'succeeded', input: { summary: 'Fixed' }, result: undefined, error: undefined } },
 		])
