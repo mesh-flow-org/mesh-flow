@@ -3,13 +3,15 @@ import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { readDockerfile, type Dockerfile } from '@mesh-flow/sandbox-image'
-import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { duration } from '@mesh-flow/duration'
+import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { z } from 'zod'
-import { buildFromDockerfile, expandVariables, type BuildCommand, type BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
+import { buildFromDockerfile, type BuildCommand, type BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
+import { expandVariables } from '../../src/image-build/expand-variables.mts'
 
 const execFileAsync = promisify(execFile)
+const promptly = duration.of('2s')
 
 function dockerfileOf(text: string): Dockerfile {
 	const reading = readDockerfile(text)
@@ -22,18 +24,18 @@ function dockerfileOf(text: string): Dockerfile {
  * `fails` picks, and packs an empty root filesystem.
  */
 async function recordingSandbox(options: { answers?: Record<string, string>; fails?: (command: BuildCommand) => boolean } = {}) {
-	const output = await temporaryDirectory()
+	const outputFolder = await temporaryDirectory()
 	const commands: BuildCommand[] = []
 	const sandbox: BuildSandbox = {
 		base: { environment: ['PATH=/usr/bin', 'BASE=yes'], workingDirectory: '' },
-		output,
+		outputFolder,
 		run: async (command) => {
 			commands.push(command)
 			if (options.fails?.(command) === true) throw new Error('it exited with 1:\nE: Unable to locate package nothing')
 			if (command.command[0] === 'tar') {
-				const empty = path.join(output, 'empty')
+				const empty = path.join(outputFolder, 'empty')
 				await mkdir(empty, { recursive: true })
-				await execFileAsync('tar', ['-cf', path.join(output, 'layer.tar'), '-C', empty, '.'])
+				await execFileAsync('tar', ['-cf', path.join(outputFolder, 'layer.tar'), '-C', empty, '.'])
 			}
 			return { output: options.answers?.[command.command.join(' ')] ?? '' }
 		},
@@ -72,27 +74,27 @@ describe('buildFromDockerfile', () => {
 			].join('\n'),
 		)
 		const { sandbox, commands } = await recordingSandbox({
-			answers: { 'id -u app': '1000\n', '/bin/sh -c grep "^$1:" /etc/group | cut -d: -f3 group staff': '50\n' },
+			answers: { 'id -u app': '1000\n', '/bin/sh -c grep "^$1:" /etc/group | cut -d: -f3 mesh-flow-build staff': '50\n' },
 		})
-		const out = path.join(await temporaryDirectory(), 'image.tar')
+		const archive = path.join(await temporaryDirectory(), 'image.tar')
 
 		// Act
-		await buildFromDockerfile({ dockerfile, sandbox, archive: out, log: () => undefined, abortSignal })
+		await buildFromDockerfile({ dockerfile, sandbox, archive, log: () => undefined, abortSignal })
 
 		// Assert
 		const environment = { PATH: '/opt/tool/bin:/usr/bin', BASE: 'yes', TOOL_HOME: '/opt/tool', CHANNEL: 'stable' }
-		expect(commands[0]).toMatchObject({ command: ['mkdir', '-p', '/opt/tool'], workingDirectory: '/', uid: 0, network: false })
+		expect(commands[0]).toMatchObject({ command: ['mkdir', '-p', '/opt/tool'], workingDirectory: '/', userId: 0, network: false })
 		expect(commands[1]?.command.slice(4)).toEqual(['folder', '/opt/tool', 'setup.sh'])
 		expect(commands[2]).toEqual({
 			command: ['/bin/sh', '-c', './setup.sh $CHANNEL'],
 			environment,
 			workingDirectory: '/opt/tool',
-			uid: 0,
-			gid: 0,
+			userId: 0,
+			groupId: 0,
 			network: true,
 		})
-		expect(commands[5]).toMatchObject({ command: ['tool', '--version'], uid: 1000, gid: 50, network: true })
-		expect(await configOf(out)).toMatchObject({
+		expect(commands[5]).toMatchObject({ command: ['tool', '--version'], userId: 1000, groupId: 50, network: true })
+		expect(await configOf(archive)).toMatchObject({
 			config: { Env: ['PATH=/opt/tool/bin:/usr/bin', 'BASE=yes', 'TOOL_HOME=/opt/tool'], WorkingDir: '/opt/tool', User: 'app:staff' },
 		})
 	})
@@ -133,6 +135,25 @@ describe('buildFromDockerfile', () => {
 		await expect(building).rejects.toThrow('Line 2 of the Dockerfile failed: USER nobody-here: the image has no user nobody-here.')
 	})
 
+	test('refuses a COPY source that leads out of the build context', async ({ abortSignal }) => {
+		// Arrange
+		const dockerfile = dockerfileOf('FROM node:26-slim\nCOPY ../../etc/passwd /copied\n')
+		const { sandbox, commands } = await recordingSandbox()
+
+		// Act
+		const building = buildFromDockerfile({
+			dockerfile,
+			sandbox,
+			archive: path.join(await temporaryDirectory(), 'image.tar'),
+			log: () => undefined,
+			abortSignal,
+		})
+
+		// Assert
+		await expect(building).rejects.toThrow('Line 2 of the Dockerfile failed: COPY ../../etc/passwd leads out of the build context.')
+		expect(commands).toEqual([])
+	})
+
 	test('stops when its abort signal aborts while a step never ends', async () => {
 		// Arrange
 		const dockerfile = dockerfileOf('FROM node:26-slim\nRUN sleep infinity\n')
@@ -160,7 +181,7 @@ describe('buildFromDockerfile', () => {
 		controller.abort(new Error('Shutting down.'))
 
 		// Assert
-		await expect(settlesWithin(building, duration.of('2s'))).rejects.toThrow('Shutting down.')
+		await expect(settlesWithin(building, promptly)).rejects.toThrow('Shutting down.')
 	})
 })
 

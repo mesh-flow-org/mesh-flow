@@ -1,80 +1,90 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { Image, Sandbox as MicrosandboxSdkSandbox, type MountBuilder } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import type { BackendLifetime } from '../backend-lifetime.mts'
-import {
-	buildContextMount,
-	buildFromDockerfile,
-	buildOutputMount,
-	readDockerfileAt,
-	type BuildSandbox,
-} from '../image-build/build-from-dockerfile.mts'
+import { buildContextMount, buildFromDockerfile, buildOutputMount, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
+import { failedCommandMessage } from '../image-build/failed-command.mts'
+import { readDockerfileAt } from '../image-build/read-dockerfile-at.mts'
 import type { BackendImageBuild } from '../sandbox-backend.mts'
-import { removeSandbox } from './vms.mts'
+import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mts'
 
 /** The SDK's mount builder, which its sandbox builder types loosely. */
 type Mount = InstanceType<typeof MountBuilder>
 
-/** How much of a failed step's output its error carries. */
-const failedOutputLines = 30
-
 /** What a build VM is named before its random part: never a sandbox id, so the backend's `list` leaves it out. */
-export const buildVmPrefix = 'mesh-flow-build-'
+const buildVmPrefix = 'mesh-flow-build-'
+
+/** How many random bytes name a build VM after its prefix. */
+const buildIdBytes = 6
 
 /**
  * Builds a Dockerfile in a microVM of its base image, pulled from its registry as any image is. The
  * VM has the network, as a microsandbox VM has by default, so a `RUN` can install software. The
  * result is packed from inside the VM, into a folder of the host's it has mounted.
  */
-export async function buildImageOnMicrosandbox(lifetime: BackendLifetime, build: BackendImageBuild): Promise<void> {
+export function buildImageOnMicrosandbox(lifetime: BackendLifetime, build: BackendImageBuild): Promise<void> {
+	// Kept, so closing the backend waits for the build to stop and remove its sandbox.
+	return lifetime.keep(buildOnMicrosandbox(lifetime, build))
+}
+
+async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImageBuild): Promise<void> {
 	const abortSignal = lifetime.bind(build.abortSignal)
 	const dockerfile = await readDockerfileAt(build.dockerfile, abortSignal)
-	const output = await mkdtemp(`${build.archive}.output-`)
-	let vm: MicrosandboxSdkSandbox | undefined
+	const outputFolder = await mkdtemp(`${build.archive}.output-`)
+	const name = `${buildVmPrefix}${randomBytes(buildIdBytes).toString('hex')}`
 	try {
-		await mkdir(output, { recursive: true })
+		await removeLeftOverBuilds(abortSignal)
 		build.log(`Pulling ${dockerfile.base}.`)
-		const starting = MicrosandboxSdkSandbox.builder(`${buildVmPrefix}${randomBytes(6).toString('hex')}`)
+		// Tracked before it's created, so closing the backend removes it even while a step runs.
+		lifetime.track(name, () => removeSandboxAndSnapshots(name))
+		const starting = MicrosandboxSdkSandbox.builder(name)
 			.image(dockerfile.base)
 			.cpus(build.cpus)
 			.memory(build.memoryMb)
 			.volume(buildContextMount, (mount: Mount) => mount.bind(path.resolve(build.context)).readonly())
-			.volume(buildOutputMount, (mount: Mount) => mount.bind(output))
+			.volume(buildOutputMount, (mount: Mount) => mount.bind(outputFolder))
 			.create()
-		vm = await abortable(lifetime.keep(starting), abortSignal, (late) => lifetime.keep(removeSandbox(late)))
-		const started = vm
+		// One that's created after the build was aborted is removed once it's there.
+		const vm = await abortable(lifetime.keep(starting), abortSignal, (late) => lifetime.keep(removeSandbox(late)))
 		const { config } = await abortable(Image.inspect(dockerfile.base), abortSignal)
 		const sandbox: BuildSandbox = {
 			base: { environment: config?.env ?? [], workingDirectory: config?.workingDir ?? '/' },
-			output,
+			outputFolder,
 			run: async (command, runAbortSignal) => {
-				const [program = 'true', ...commandArguments] = command.command
+				const [program, ...commandArguments] = command.command
+				if (program === undefined) throw new Error('A build command needs a program.')
 				const result = await abortable(
 					lifetime.keep(
-						started.execWith(program, (options) =>
+						vm.execWith(program, (options) =>
 							options
 								.args(commandArguments)
 								.envs({ ...command.environment })
 								.cwd(command.workingDirectory)
-								.user(`${String(command.uid)}:${String(command.gid)}`),
+								.user(`${String(command.userId)}:${String(command.groupId)}`),
 						),
 					),
 					lifetime.bind(runAbortSignal),
 				)
 				const written = `${result.stdout()}${result.stderr()}`
-				if (result.code !== 0) {
-					const end = written.trimEnd().split('\n').slice(-failedOutputLines).join('\n')
-					throw new Error(`it exited with ${String(result.code)}${end === '' ? '.' : `:\n${end}`}`)
-				}
+				if (result.code !== 0) throw new Error(failedCommandMessage(result.code, written))
 				return { output: written }
 			},
 			beforePack: () => Promise.resolve(),
 		}
 		await buildFromDockerfile({ dockerfile, sandbox, archive: build.archive, log: build.log, abortSignal })
 	} finally {
-		if (vm !== undefined) await lifetime.keep(removeSandbox(vm)).catch(() => undefined)
-		await rm(output, { recursive: true, force: true })
+		lifetime.untrack(name)
+		await lifetime.keep(removeSandboxAndSnapshots(name)).catch((error: unknown) => {
+			build.log(`Removing the build VM ${name} failed: ${error instanceof Error ? error.message : String(error)}`)
+		})
+		await rm(outputFolder, { recursive: true, force: true })
 	}
+}
+
+/** Removes the build VMs a build left when the engine stopped halfway: the backend builds one image at a time. */
+async function removeLeftOverBuilds(abortSignal: AbortSignal): Promise<void> {
+	const leftOver = (await abortable(allSandboxes(), abortSignal)).filter((handle) => handle.name.startsWith(buildVmPrefix))
+	for (const handle of leftOver) await abortable(removeSandboxAndSnapshots(handle.name), abortSignal)
 }

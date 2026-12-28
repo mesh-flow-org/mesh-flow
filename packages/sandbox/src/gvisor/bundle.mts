@@ -20,7 +20,7 @@ export interface BundleOptions {
 export interface BundleMount {
 	readonly source: string
 	readonly destination: string
-	readonly readonly: boolean
+	readonly readOnly: boolean
 }
 
 const defaultPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
@@ -77,7 +77,7 @@ export async function writeBundle(directory: string, options: BundleOptions): Pr
 				destination: mount.destination,
 				type: 'bind',
 				source: mount.source,
-				options: ['rbind', mount.readonly ? 'ro' : 'rw'],
+				options: ['rbind', mount.readOnly ? 'ro' : 'rw'],
 			})),
 		],
 		linux: {
