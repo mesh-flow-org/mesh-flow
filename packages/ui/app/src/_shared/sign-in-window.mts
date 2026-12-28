@@ -21,6 +21,22 @@ interface SignInWindow {
  */
 const signInWindows = new Map<string, SignInWindow>()
 
+/** Whoever wants to know when a click prepared a connector's sign-in window, by connector. */
+const preparedListeners = new Set<(connector: string) => void>()
+
+/** Calls `listener` with the connector each time a click prepares a sign-in window, until `abortSignal` aborts. */
+export function onSignInWindowPrepared(listener: (connector: string) => void, abortSignal: AbortSignal): void {
+	if (abortSignal.aborted) return
+	preparedListeners.add(listener)
+	abortSignal.addEventListener(
+		'abort',
+		() => {
+			preparedListeners.delete(listener)
+		},
+		{ once: true },
+	)
+}
+
 /** Opens `url` in a small window at the browser's left, named for `connector`. */
 function openWindow(connector: string, url: string): Window | undefined {
 	const left = Math.round(window.screenX + windowInsetPx)
@@ -82,6 +98,7 @@ export function prepareSignInWindow(connector: string, abortSignal: AbortSignal)
 	const prepared: SignInWindow = { window: opened, url: undefined, owner: abortSignal }
 	signInWindows.set(connector, prepared)
 	closeOnAbort(connector, prepared, abortSignal)
+	for (const listener of preparedListeners) listener(connector)
 }
 
 /** Whether `connector` has a sign-in window open, which a click opened. */

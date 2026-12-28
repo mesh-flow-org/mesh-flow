@@ -665,9 +665,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Arrange
 		const { page, url, engine } = await openUi(browser)
 		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
-		const signInPage = await serveSignInPage()
-		const firstPrompt = { ...awsPrompt, url: `${signInPage}?code=first` }
-		const nextPrompt = { ...awsPrompt, code: 'WXYZ-1234', url: `${signInPage}?code=next` }
+		const signInPageUrl = await serveSignInPage()
+		const firstPrompt = { ...awsPrompt, url: `${signInPageUrl}?code=first` }
+		const nextPrompt = { ...awsPrompt, code: 'WXYZ-1234', url: `${signInPageUrl}?code=next` }
 		const counted = countWindowsOpened(page)
 
 		// Act
@@ -749,6 +749,31 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Assert
 		expect(await openPage.isVisible()).toBe(true)
 		expect(counted.windowsOpened).toBe(1)
+	})
+
+	test('shows the box again on a second Sign in, after it was closed by hand, and its page in the new window', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			connectors: [awsConnector],
+		})
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const prompt = { ...awsPrompt, url: await serveSignInPage() }
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		const [firstWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		await firstWindow.waitForURL(prompt.url)
+		await dialog.getByRole('button', { name: 'Close' }).click()
+		await dialog.waitFor({ state: 'detached' })
+		await firstWindow.close()
+		const [secondWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		await secondWindow.waitForURL(prompt.url)
+		const shown = await dialog.textContent()
+
+		// Assert
+		expect(shown).toContain(prompt.code)
 	})
 
 	test('closes the window Sign in opened once the code comes with no sign-in page to show', async ({ browser }) => {

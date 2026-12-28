@@ -5,7 +5,7 @@ import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { SignInState, type SignInPrompt } from '../_shared/settings.mts'
 import { isWebAddress, signInPromptLine } from '../_shared/sign-in-prompt.mts'
-import { closeUnusedSignInWindow, hasSignInWindow, openSignInWindow } from '../_shared/sign-in-window.mts'
+import { closeUnusedSignInWindow, hasSignInWindow, onSignInWindowPrepared, openSignInWindow } from '../_shared/sign-in-window.mts'
 import { showLightbox } from './lightbox.mts'
 
 /** A sign-in that handed out a code: where to go and what to enter. */
@@ -57,9 +57,12 @@ export const SignInLightbox = component({
 					},
 				},
 			})
-			// A click on Sign in opened a window for this sign-in already: its page shows there at once.
-			if (!hasWebAddress) closeUnusedSignInWindow(signIn.connector)
-			else if (hasSignInWindow(signIn.connector)) openSignInWindow(signIn.connector, signIn.prompt.url, untilOverAbortSignal)
+			// A window a click on Sign in opened shows this sign-in's page at once, or closes when there is none to show.
+			if (hasWebAddress) {
+				if (hasSignInWindow(signIn.connector)) openSignInWindow(signIn.connector, signIn.prompt.url, untilOverAbortSignal)
+			} else {
+				closeUnusedSignInWindow(signIn.connector)
+			}
 			await showLightbox(
 				{
 					heading: `Sign in to ${signIn.connector}`,
@@ -105,6 +108,11 @@ export const SignInLightbox = component({
 		}
 
 		const refresh = refresher(check, abortSignal)
+		// Sign in clicked again asks to see the box again, even for a code whose box was closed by hand.
+		onSignInWindowPrepared((connector) => {
+			for (const key of closedByHand) if (key.startsWith(`${connector}\n`)) closedByHand.delete(key)
+			refresh()
+		}, abortSignal)
 		onChange((change) => {
 			if (change.kind !== 'run') refresh()
 		}, abortSignal)
