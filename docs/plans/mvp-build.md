@@ -21,7 +21,7 @@ common with `@mesh-flow/github` through [`@mesh-flow/code-repository`](../../pac
 [`@mesh-flow/toolchain-dotnet`](../../packages/toolchain-dotnet/README.md);
 [`@mesh-flow/preset-development`](../../packages/preset-development/README.md); and
 [`examples/big-repo`](../../examples/big-repo), which builds and describes itself in CI, and
-names a sandbox image built from its own Dockerfile (built and pushed by hand, not in CI).
+names a sandbox image built from its own Dockerfile (by the engine on deploy, since #36).
 Running `develop` against a real story is what's left of "done when". A dependent repository that
 takes another's new NuGet packages needs the private registry shim, which isn't built: until it
 is, a dependent repository's restore fails, so only plans whose repositories don't depend on each
