@@ -4,8 +4,8 @@ import type { IndexedHeading } from '@mesh-flow/protocol'
 import { toPosix } from '../run/to-posix.mts'
 import { cutLine } from './cut-line.mts'
 import type { FileFilter } from './file-filter.mts'
-import type { LineMatcher } from './line-matcher.mts'
 import { headingsByLine } from './headings-by-line.mts'
+import type { LineMatcher } from './line-matcher.mts'
 import { readLines, type Unsearchable } from './line-reader.mts'
 import { takingTurns } from './turns.mts'
 
@@ -55,7 +55,7 @@ export async function filesIn(folder: string, wanted: FileFilter, abortSignal: A
 }
 
 /** What to find in which files. */
-export interface FileSearch {
+export interface LineSearch {
 	readonly files: readonly string[]
 	readonly match: LineMatcher
 	/** A Markdown file's headings, in the order of their lines. None for another file. */
@@ -69,13 +69,13 @@ export interface FileSearch {
 export const maxKeptHits = 10_000
 
 /** The lines that match, in the order of the files. Binary files hold none. */
-export async function searchFiles({ files, match, headingsOf }: FileSearch, abortSignal: AbortSignal): Promise<SearchedFiles> {
+export async function searchFiles({ files, match, headingsOf }: LineSearch, abortSignal: AbortSignal): Promise<SearchedFiles> {
 	const hits: SearchHit[] = []
 	const skipped: string[] = []
 	let total = 0
 	for (const file of files) {
-		const find: LineFinder = { match, headingAt: headingsByLine(headingsOf(file)), maxHits: maxKeptHits - hits.length }
-		const found = await hitsIn(file, find, abortSignal)
+		const search: SearchInFile = { match, headingAt: headingsByLine(headingsOf(file)), hitsToKeep: maxKeptHits - hits.length }
+		const found = await hitsIn(file, search, abortSignal)
 		if (found === 'line too long') skipped.push(file)
 		if (typeof found === 'string') continue
 		hits.push(...found.hits)
@@ -84,19 +84,25 @@ export async function searchFiles({ files, match, headingsOf }: FileSearch, abor
 	return { hits, total, skipped }
 }
 
+/** What one file gives. */
+interface FileHits {
+	readonly hits: readonly SearchHit[]
+	readonly total: number
+}
+
 /** What to look for in one file. */
-interface LineFinder {
+interface SearchInFile {
 	readonly match: LineMatcher
 	readonly headingAt: (line: number) => string | undefined
 	/** How many hits to keep. The rest are counted. */
-	readonly maxHits: number
+	readonly hitsToKeep: number
 }
 
 async function hitsIn(
 	file: string,
-	{ match, headingAt, maxHits }: LineFinder,
+	{ match, headingAt, hitsToKeep }: SearchInFile,
 	abortSignal: AbortSignal,
-): Promise<Omit<SearchedFiles, 'skipped'> | Unsearchable> {
+): Promise<FileHits | Unsearchable> {
 	const hits: SearchHit[] = []
 	const nextTurn = takingTurns(abortSignal)
 	let total = 0
@@ -113,7 +119,7 @@ async function hitsIn(
 			pendingHit = undefined
 			const at = match(line)
 			if (at !== undefined) total += 1
-			if (at !== undefined && total <= maxHits) {
+			if (at !== undefined && total <= hitsToKeep) {
 				const heading = headingAt(lineNumber)
 				pendingHit = {
 					path: file,

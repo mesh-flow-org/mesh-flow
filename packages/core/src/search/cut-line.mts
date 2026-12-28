@@ -11,7 +11,7 @@ export function cutLine(line: string, at = 0): string {
 
 /**
  * The same text on its own. V8 keeps a part of a string as a view on the whole, so a short line would
- * hold on to all of the file that was read with it. Half a character at a cut becomes `U+FFFD`.
+ * hold on to all of the piece of the file it was read with. Half a character at a cut becomes `U+FFFD`.
  */
 function copyOf(text: string): string {
 	return Buffer.from(text).toString()

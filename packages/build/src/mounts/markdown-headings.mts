@@ -54,34 +54,83 @@ const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/u
 /** What holds text of its own: a heading in a quote or a list says nothing about the text after it. */
 const containers = new Set(['blockQuote', 'listOrdered', 'listUnordered'])
 
+/** A line that starts a block of its own when a blank one comes before it: nothing around it goes on without an indent. */
+const unindented = /^\S/u
+
+const blank = /^\s*$/u
+
 /**
- * The headings of a Markdown text, each with the ones it falls under, or nothing when a line opens a
- * hundred quotes or lists, which takes too long to read.
- *
- * With many short lists the time grows with the square of the length: a changelog of a million
- * characters takes about three seconds.
+ * How many characters are parsed together, at least. The parser's time grows with the square of a
+ * text with many lists, and its memory is hundreds of times the text, so a long one goes in sections.
+ */
+const sectionLength = 1000
+
+/** The most characters of a section, which only gets this long without a blank line to end it at. */
+export const maxSectionLength = 500_000
+
+/**
+ * The headings of a Markdown text, each with the ones it falls under. Nothing when the text can't be
+ * read in reasonable time: a line opens a hundred quotes or lists, or half a million characters have
+ * no blank line to split them at.
  */
 export async function headingsOf(markdown: string, abortSignal: AbortSignal): Promise<readonly IndexedHeading[] | undefined> {
 	if (deeplyNested.test(markdown)) return undefined
+	const headings = await headingsIn(markdown.replace(byteOrderMark, ''), abortSignal)
 	const above: Heading[] = []
-	return (await headingsIn(markdown.replace(byteOrderMark, ''), abortSignal)).map((heading) => {
+	return headings?.map((heading) => {
 		while ((above.at(-1)?.depth ?? 0) >= heading.depth) above.pop()
 		above.push(heading)
 		return { line: heading.line, path: above.map(({ depth, text }) => `${'#'.repeat(depth)} ${text}`).join(' > ') }
 	})
 }
 
-async function headingsIn(markdown: string, abortSignal: AbortSignal): Promise<readonly Heading[]> {
+async function headingsIn(markdown: string, abortSignal: AbortSignal): Promise<readonly Heading[] | undefined> {
 	// Blanked, not cut, so the lines keep their numbers.
 	const body = markdown.replace(frontMatter, (matter) => matter.replaceAll(/[^\r\n]/gu, ' '))
-	const document = parse({ extensions: [blocksOnly] }).document()
-	const chunksOf = preprocess()
-	// Line by line, so an abort gets a turn in between.
-	for (const line of body.split(lineEnd)) {
-		document.write(chunksOf(line))
+	const headings: Heading[] = []
+	let section = startSection(1)
+	let afterBlank = false
+	for (const [index, line] of body.split(lineEnd).entries()) {
+		if (section.length() > maxSectionLength) return undefined
+		if (section.length() > sectionLength && afterBlank && unindented.test(line) && !section.isInsideBlock()) {
+			headings.push(...section.end())
+			section = startSection(index + 1)
+		}
+		section.add(line)
+		afterBlank = blank.test(line)
+		// Line by line, so an abort gets a turn in between.
 		await setImmediate(undefined, { signal: abortSignal })
 	}
-	const events = postprocess(document.write(chunksOf('', undefined, true)))
+	return [...headings, ...section.end()]
+}
+
+/** A part of a Markdown text that's parsed on its own. */
+interface Section {
+	readonly add: (line: string) => void
+	readonly length: () => number
+	/** Whether the next line still belongs to a block that goes on after a blank line: fenced code or HTML. */
+	readonly isInsideBlock: () => boolean
+	/** Parses what's left, and gives the headings. */
+	readonly end: () => readonly Heading[]
+}
+
+function startSection(firstLine: number): Section {
+	const document = parse({ extensions: [blocksOnly] }).document()
+	const chunksOf = preprocess()
+	let text = ''
+	return {
+		add: (line) => {
+			text += line
+			document.write(chunksOf(line))
+		},
+		length: () => text.length,
+		// oxlint-disable-next-line eslint/no-underscore-dangle -- micromark's only way to say what the line before ended in
+		isInsideBlock: () => document.events.at(-1)?.[1]._tokenizer?.currentConstruct?.concrete === true,
+		end: () => headingsFrom(postprocess(document.write(chunksOf('', undefined, true))), text, firstLine),
+	}
+}
+
+function headingsFrom(events: ReturnType<typeof postprocess>, markdown: string, firstLine: number): readonly Heading[] {
 	const headings: Heading[] = []
 	let containersAround = 0
 	let depth = 0
@@ -91,12 +140,12 @@ async function headingsIn(markdown: string, abortSignal: AbortSignal): Promise<r
 		if (containersAround > 0) continue
 		if (kind === 'exit') {
 			if (token.type !== 'atxHeading' && token.type !== 'setextHeading') continue
-			headings.push({ line: token.start.line, depth, text })
+			headings.push({ line: firstLine + token.start.line - 1, depth, text })
 			depth = 0
 			text = ''
 			continue
 		}
-		const written = body.slice(token.start.offset, token.end.offset)
+		const written = markdown.slice(token.start.offset, token.end.offset)
 		// A heading may close with a sequence too: the first one counts.
 		if (token.type === 'atxHeadingSequence' && depth === 0) depth = written.length
 		if (token.type === 'setextHeadingLineSequence') depth = written.startsWith('=') ? 1 : 2

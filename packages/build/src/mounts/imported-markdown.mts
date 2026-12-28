@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fileHeadingIndex, unreadHeadings } from './heading-index.mts'
+import { fileHeadingIndex, unreadHeadingsWarnings } from './heading-index.mts'
 import { markdownLinks, relativeDestination } from './markdown-links.mts'
 import { findMountSource, hashOfText, type MountContext, type MountSource } from './mount-source.mts'
 import { packedFiles, packedHeadings, packedLocation, packedPath, type PackedFile } from './packed-mounts.mts'
@@ -64,7 +64,7 @@ export default mount(${JSON.stringify(own.relative)}, {
 		...(headings === undefined ? [] : [headings.file]),
 		...linked.flatMap(packedFiles),
 	]
-	return { code, files, linked, warnings: unreadHeadings(own.relative, unread) }
+	return { code, files, linked, warnings: unreadHeadingsWarnings(own.relative, unread) }
 }
 
 /** A relative POSIX path as a URL path: each segment encoded, so `#` or a space in a name still links. */

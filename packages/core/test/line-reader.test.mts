@@ -4,7 +4,7 @@ import { temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { maxSearchedLineLength, readLines, type LineBatch } from '../src/search/line-reader.mts'
 
-/** How much Node batches of a file at a time. */
+/** How much Node reads of a file at a time. */
 const pieceLength = 64 * 1024
 
 describe('readLines', () => {

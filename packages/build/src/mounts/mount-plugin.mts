@@ -3,7 +3,7 @@ import path from 'node:path'
 import { MagicString } from 'magic-string'
 import type { Plugin } from 'rolldown'
 import { gitFiles } from './git-files.mts'
-import { mountHeadingIndex, unreadHeadings } from './heading-index.mts'
+import { mountHeadingIndex, unreadHeadingsWarnings } from './heading-index.mts'
 import { importedMarkdown } from './imported-markdown.mts'
 import { mountCalls } from './mount-calls.mts'
 import { findMountSource, type MountContext } from './mount-source.mts'
@@ -70,7 +70,7 @@ export function mountPlugin(directory: string, abortSignal: AbortSignal): MountP
 				pack(packedFiles(found))
 				if (found.kind === 'folder') folders.add(packedPath(found.hash, found.relative))
 				const { index, unread } = await mountHeadingIndex(found, abortSignal)
-				for (const warning of unreadHeadings(found.relative, unread)) this.warn(warning)
+				for (const warning of unreadHeadingsWarnings(found.relative, unread)) this.warn(warning)
 				const headings = packedHeadings(found.hash, index)
 				if (headings !== undefined) pack([headings.file])
 				const target = JSON.stringify({ kind: found.kind, source: found.relative })

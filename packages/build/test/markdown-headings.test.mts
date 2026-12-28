@@ -50,6 +50,38 @@ describe('headingsOf', () => {
 		expect(headings).toEqual([{ line: 1, path: '# Guide' }])
 	})
 
+	test('reads a long text in sections, without taking code or HTML apart', async ({ abortSignal }) => {
+		// Arrange
+		const filler = 'A line of text.\n\n'.repeat(200)
+		const markdown = `# Guide\n\n${filler}\`\`\`\n\n${filler}# code\n\n\`\`\`\n\n<!--\n\n${filler}# comment\n\n-->\n\n${filler}## Next\n`
+
+		// Act
+		const headings = await headingsOf(markdown, abortSignal)
+
+		// Assert
+		expect(headings).toEqual([
+			{ line: 1, path: '# Guide' },
+			{ line: markdown.split('\n').indexOf('## Next') + 1, path: '# Guide > ## Next' },
+		])
+	})
+
+	test('takes about as long per line for a long text with many lists as for a short one', async ({ abortSignal }) => {
+		// Arrange
+		const timeFor = async (entries: number) => {
+			const start = performance.now()
+			await headingsOf('### An entry\n\n- one\n- two\n\n'.repeat(entries), abortSignal)
+			return performance.now() - start
+		}
+
+		// Act
+		const short = await timeFor(1000)
+		const long = await timeFor(10_000)
+
+		// Assert
+		// Parsed as a whole, ten times the text takes over eighty times as long.
+		expect(long / short).toBeLessThan(30)
+	})
+
 	test('cuts a very long heading', async ({ abortSignal }) => {
 		// Act
 		const headings = await headingsOf(`# ${'a'.repeat(maxHeadingLength * 10)}`, abortSignal)

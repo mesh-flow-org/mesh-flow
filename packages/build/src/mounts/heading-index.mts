@@ -14,11 +14,8 @@ export interface FoundHeadings {
 
 const markdownFile = /\.(?:md|markdown)$/iu
 
-/**
- * The largest Markdown file whose headings are read. The parser takes about 250 times a file's size
- * in memory, so a larger one could end the build.
- */
-export const maxMarkdownBytes = 2_000_000
+/** The largest Markdown file whose headings are read. A file is read whole, and Node can't hold every size as text. */
+export const maxMarkdownBytes = 100_000_000
 
 /** Kept between builds in one process, so a rebuild of `mesh-flow dev` only reads what changed. */
 const headingsByHash = new Map<string, readonly IndexedHeading[]>()
@@ -49,10 +46,10 @@ export async function fileHeadingIndex(file: string, markdown: string, abortSign
 	return { index: headings.length === 0 ? [] : [{ file, headings: [...headings] }], unread: [] }
 }
 
-/** What to tell whoever builds the app, for each mount path with headings that couldn't be read. */
-export function unreadHeadings(mounted: string, unread: readonly string[]): readonly string[] {
+/** A warning for whoever builds the app, for each Markdown file in `unread`. `mounted` is the mount's path in the repository. */
+export function unreadHeadingsWarnings(mounted: string, unread: readonly string[]): readonly string[] {
 	return unread.map(
 		(file) =>
-			`${path.posix.join(mounted, file)} is searched without its headings: it's over ${maxMarkdownBytes / 1_000_000} MB, or opens a hundred quotes or lists in one line.`,
+			`${path.posix.join(mounted, file)} is searched without its headings: it's over 100 MB, opens a hundred quotes or lists in one line, or has half a million characters without a blank line.`,
 	)
 }
