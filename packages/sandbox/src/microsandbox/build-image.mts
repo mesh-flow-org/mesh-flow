@@ -93,7 +93,7 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 			build.log(`Removing the build VM ${name} failed: ${messageOf(error)}`)
 		})
 		if (pulledByBuild) {
-			await lifetime.keep(removeImageIfThere(base, lifetime, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
+			await removeImageIfThere(base, lifetime, cleanupTimeout.toAbortSignal()).catch((error: unknown) => {
 				build.log(`Removing the base image ${base} failed: ${messageOf(error)}`)
 			})
 		}
