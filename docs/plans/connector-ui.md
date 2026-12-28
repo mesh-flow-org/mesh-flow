@@ -87,8 +87,8 @@ export const ui = connectorUi({
   `{ display }`, checked, and takes the place of the whole bar, at full width. The UI only adds the
   call's title (its `describe` line) and time above it.
 - `styles` is the view's CSS as a string; the UI adds each one once, however many cards show. Its
-  rules sit under one root class named after the connector, and the classes inside it get names of
-  their own too, since the page's `.title` would reach into the card
+  rules sit under one root class named after the connector and the view, and the classes inside it
+  get names of their own too, since the page's `.title` would reach into the card
   (`.atlassian-issue-card { .issue-title { … } }`). That is CSS nesting, which the UI's minimum
   browsers support; not `@scope`, which Firefox only added after the UI's minimum of 119.
 - `connectorUi` checks the shape and returns it frozen; it is small and bundled into the
@@ -116,8 +116,9 @@ Server (`@mesh-flow/ui/server`):
 - Resolves `<package>/ui` for each connector in `connectors.json`, from where it runs, as the engine
   resolves `<package>/host`. No engine change: this works without a running engine, like the other
   settings.
-- Checks the package's peer ranges for `@rooted/*` and `zod` against the UI's own versions. A
-  mismatch leaves that connector's view off and logs why.
+- Checks the ranges the package declares for `@rooted/*` and `zod`, as dependencies or peers,
+  against the UI's own versions. A mismatch leaves that connector's views off, and the page logs
+  why.
 - `GET /api/connector-ui` lists each connector that ships views: its package and module URL, or the
   problem that keeps them off.
 - Serves each `ui.mjs` under `/connector-ui/<package>/`, behind the same access middleware as `/api`.
@@ -159,9 +160,9 @@ its own. The first and only view in this step.
   leaves the call succeeded. No abort case: `display` is synchronous.
 - UI server: a connector with `./ui` is listed and served; without it, not listed; a rooted
   version mismatch is listed with its problem and not served; the served file needs the access cookie.
-- Page (vitest + DOM, like `run-steps.test`): view renders for a valid `display`; generic bar for
-  a `display` failing the schema, for a throwing view, for a failed call, and for a tool without a
-  view; styles added once for two cards.
+- Page (which calls get a view in `test/app/connector-views.test.mts`, what shows in the browser
+  test): view renders for a valid `display`; generic bar for a `display` failing the schema, for a
+  throwing view, for a failed call, and for a tool without a view; styles added once for two cards.
 - The built page: the import map's hash is in the CSP (a browser test that loads a fixture
   connector view without a CSP error).
 - Atlassian: `display` on a full issue picks the fields and stays under the cap; a non-`https:` URL
