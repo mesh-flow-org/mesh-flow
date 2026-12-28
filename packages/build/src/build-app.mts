@@ -5,6 +5,7 @@ import path from 'node:path'
 import { appManifestFile, appSourceMapMarker, type AppManifest, type AppPlatform, type WorkflowsDescription } from '@mesh-flow/protocol'
 import { build } from 'rolldown'
 import { describeBuiltApp } from './describe-built-app.mts'
+import { packImageSource } from './image/pack-image-source.mts'
 import { assertInstallable, installForPlatform } from './install-for-platform.mts'
 import { mountPlugin } from './mounts/mount-plugin.mts'
 import { writePacked } from './mounts/packed-mounts.mts'
@@ -38,8 +39,9 @@ const defaultPlatform: AppPlatform = { os: 'linux', cpu: 'x64' }
  * Builds the app in `directory` into `out`, ready to deploy: its entry file (`main` in
  * `package.json`) and everything it imports bundled into one file, the dependencies that ship
  * native code installed next to it for the sandbox's platform, what it mounts (`mount`, imported
- * Markdown) in `mounts/`, and `mesh-flow.json`, which says what the app declares. The sandbox then
- * only runs `node main.mjs`: no setup, no install.
+ * Markdown) in `mounts/`, a Dockerfile sandbox's Dockerfile and the files it copies in `image/`, and
+ * `mesh-flow.json`, which says what the app declares. The sandbox then only runs `node main.mjs`: no
+ * setup, no install.
  *
  * Describing runs the built app on this machine, the way the engine would start it.
  */
@@ -87,8 +89,17 @@ export async function buildApp(options: BuildAppOptions): Promise<AppManifest> {
 	const description = await describeBuiltApp({ bundle: path.join(out, builtEntry), directory, abortSignal })
 	const problems = options.check?.(description) ?? []
 	if (problems.length > 0) throw new Error(`The app's config doesn't add up:\n${problems.join('\n')}`)
+	const { sandbox } = description
+	const packed = 'dockerfile' in sandbox ? await packImageSource(root, sandbox, out, abortSignal) : undefined
+	if (packed?.success === false) throw new Error(`The app's sandbox can't be built:\n${packed.problems.join('\n')}`)
 	await installForPlatform(out, natives, platform, abortSignal)
-	const manifest: AppManifest = { entry: builtEntry, platform, description, builtAt: new Date().toISOString() }
+	const manifest: AppManifest = {
+		entry: builtEntry,
+		platform,
+		description,
+		...(packed === undefined ? {} : { imageSource: packed.imageSource }),
+		builtAt: new Date().toISOString(),
+	}
 	await writeFile(path.join(out, appManifestFile), JSON.stringify(manifest, null, '\t'))
 	return manifest
 }

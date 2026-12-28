@@ -1,0 +1,111 @@
+import { existsSync } from 'node:fs'
+import { chmod, readFile, stat } from 'node:fs/promises'
+import path from 'node:path'
+import { appImageContext, appImageDockerfile, appManifestFile, type WorkflowsDescription } from '@mesh-flow/protocol'
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
+import { describe, expect } from 'vitest'
+import { buildApp } from '../src/build-app.mts'
+import { appRepository, describingEntry } from './support/app-repository.mts'
+
+const description: WorkflowsDescription = {
+	sandbox: { dockerfile: { path: 'sandbox/Dockerfile', context: 'sandbox' }, cpus: 2, memoryMb: 2048, registries: [] },
+	workflows: [{ name: 'greet', parameters: { type: 'object' } }],
+	triggers: [{ kind: 'user', id: 'greet', workflow: 'greet' }],
+	tools: [],
+	providers: [],
+	models: [],
+	ui: {},
+}
+
+const greetingPackage = { files: { 'index.js': `export const punctuation = '!'\n` } }
+
+const dockerfileText = 'FROM node:26-bookworm\nCOPY install.sh /opt/\nRUN sh /opt/install.sh\n'
+
+/** An app whose sandbox is `sandbox/Dockerfile`, with `files` next to it. */
+function dockerfileApp(files: Readonly<Record<string, string>>): Promise<string> {
+	return appRepository({
+		files: { 'main.mts': describingEntry(description), 'greeting.mts': `export const greeting: string = 'Hello'\n`, ...files },
+		packages: { greeting: greetingPackage },
+	})
+}
+
+describe('buildApp with a Dockerfile sandbox', () => {
+	test('packs the Dockerfile and only the files it copies, and records their hash', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await dockerfileApp({
+			'sandbox/Dockerfile': dockerfileText,
+			'sandbox/install.sh': 'apt-get install --yes git\n',
+			'sandbox/notes.md': 'Not copied.\n',
+		})
+		const out = path.join(await temporaryDirectory(), 'app')
+
+		// Act
+		const manifest = await buildApp({ directory, out, abortSignal })
+
+		// Assert
+		expect(await readFile(path.join(out, appImageDockerfile), 'utf8')).toBe(dockerfileText)
+		expect(await readFile(path.join(out, appImageContext, 'install.sh'), 'utf8')).toBe('apt-get install --yes git\n')
+		expect(existsSync(path.join(out, appImageContext, 'notes.md'))).toBe(false)
+		expect(manifest.imageSource?.hash).toMatch(/^[0-9a-f]{64}$/)
+		expect(JSON.parse(await readFile(path.join(out, appManifestFile), 'utf8'))).toMatchObject({ imageSource: manifest.imageSource })
+	})
+
+	test('gives the same hash for the same source, whatever else changed', async ({ abortSignal }) => {
+		// Arrange
+		const files = { 'sandbox/Dockerfile': dockerfileText, 'sandbox/install.sh': 'apt-get install --yes git\n' }
+		const first = await dockerfileApp(files)
+		const second = await dockerfileApp({ ...files, 'sandbox/notes.md': 'Changed.\n' })
+
+		// Act
+		const [firstManifest, secondManifest] = await Promise.all([
+			buildApp({ directory: first, out: path.join(await temporaryDirectory(), 'app'), abortSignal }),
+			buildApp({ directory: second, out: path.join(await temporaryDirectory(), 'app'), abortSignal }),
+		])
+
+		// Assert
+		expect(secondManifest.imageSource).toEqual(firstManifest.imageSource)
+	})
+
+	test("fails without a manifest when the Dockerfile isn't one every backend builds", async ({ abortSignal }) => {
+		// Arrange
+		const directory = await dockerfileApp({ 'sandbox/Dockerfile': 'FROM node:26 AS build\nCOPY --from=build /app /app\n' })
+		const out = path.join(await temporaryDirectory(), 'app')
+
+		// Act
+		const building = buildApp({ directory, out, abortSignal })
+
+		// Assert
+		await expect(building).rejects.toThrow(
+			[
+				"The app's sandbox can't be built:",
+				'sandbox/Dockerfile, line 1: FROM takes only an image: stage names (AS) are left out with multi-stage builds.',
+				'sandbox/Dockerfile, line 2: COPY takes no --from: it copies from another stage, and multi-stage builds are left out.',
+			].join('\n'),
+		)
+		expect(existsSync(path.join(out, appManifestFile))).toBe(false)
+	})
+
+	test('fails when there is no Dockerfile', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await dockerfileApp({})
+
+		// Act
+		const building = buildApp({ directory, out: path.join(await temporaryDirectory(), 'app'), abortSignal })
+
+		// Assert
+		await expect(building).rejects.toThrow("There is no sandbox/Dockerfile in the app's folder.")
+	})
+
+	test('keeps the permissions of what it packs', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await dockerfileApp({ 'sandbox/Dockerfile': dockerfileText, 'sandbox/install.sh': '' })
+		await chmod(path.join(directory, 'sandbox', 'install.sh'), 0o755)
+		const out = path.join(await temporaryDirectory(), 'app')
+
+		// Act
+		await buildApp({ directory, out, abortSignal })
+
+		// Assert
+		expect((await stat(path.join(out, appImageContext, 'install.sh'))).mode & 0o777).toBe(0o755)
+	})
+})
