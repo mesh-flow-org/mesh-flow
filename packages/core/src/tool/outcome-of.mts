@@ -8,8 +8,8 @@ interface ShownCall<Input, Output> {
 
 /**
  * What a call returned, with the line its tool's `describe` gives and the data its `display` gives.
- * One that throws only loses its own part: the call did its work, so it doesn't fail for how it
- * looks in the run view, which falls back to the tool's name, and to the call's input and result.
+ * One that throws only loses its own part, since the call did its work: without a title the run view
+ * shows the tool's name, and without a display the call's input and result.
  */
 export function outcomeOf<Input, Output>(
 	{ describe, display }: ShownCall<Input, Output>,
@@ -19,8 +19,18 @@ export function outcomeOf<Input, Output>(
 	return {
 		output,
 		title: unlessItThrows(() => describe?.(input, output)),
-		display: unlessItThrows(() => display?.(input, output)),
+		display: unlessPromised(unlessItThrows(() => display?.(input, output))),
 	}
+}
+
+/**
+ * `value`, unless it's the promise of an async `display`, which the event can't wait for. A rejection
+ * of it is dropped, since nobody else handles it and it would end the process.
+ */
+function unlessPromised(value: unknown): unknown {
+	if (!(value instanceof Promise)) return value
+	value.catch(() => undefined)
+	return undefined
 }
 
 function unlessItThrows<Result>(work: () => Result): Result | undefined {
