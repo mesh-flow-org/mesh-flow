@@ -1,0 +1,162 @@
+import { Arg, Copy, DockerfileParser, Env, ModifiableInstruction, Run, type Instruction } from 'dockerfile-ast'
+import type { Dockerfile, DockerfileStep } from './dockerfile.mts'
+
+/** What {@link readDockerfile} makes of a Dockerfile: the file, or each line it can't take. */
+export type DockerfileReading =
+	| { readonly success: true; readonly dockerfile: Dockerfile }
+	| { readonly success: false; readonly problems: readonly string[] }
+
+/**
+ * Why each instruction outside the subset is left out. E2B builds a template from a Dockerfile with
+ * only `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `USER`, `ENV`, `ARG`, `CMD` and `ENTRYPOINT`, and the
+ * other backends keep to the same, so an app's sandbox is the same on all of them.
+ */
+const leftOut: Readonly<Record<string, string>> = {
+	ADD: 'use COPY: ADD unpacks archives and fetches URLs, which not every backend does',
+	CMD: 'mesh-flow starts the sandbox itself',
+	ENTRYPOINT: 'mesh-flow starts the sandbox itself',
+	EXPOSE: 'a sandbox has no network',
+	VOLUME: 'a sandbox keeps its disk as it is',
+	HEALTHCHECK: 'mesh-flow starts the sandbox itself',
+	STOPSIGNAL: 'mesh-flow starts the sandbox itself',
+	ONBUILD: 'the image is only used as a sandbox',
+	SHELL: 'RUN always uses /bin/sh',
+	LABEL: 'labels mean nothing to a sandbox',
+	MAINTAINER: 'labels mean nothing to a sandbox',
+}
+
+/**
+ * Reads a Dockerfile, as text, into its base image and steps, or into the problems with it: every
+ * line outside the subset that every sandbox backend builds the same, with why.
+ *
+ * The subset is one `FROM` without flags, a stage name or variables; `RUN` without flags or
+ * heredocs; `COPY` without flags, heredocs or variables, of paths in the build context; and
+ * `WORKDIR`, `USER`, `ENV` and `ARG`. No parser directives such as `# syntax=`.
+ *
+ * ```ts
+ * const reading = readDockerfile(await readFile('Dockerfile', 'utf8'))
+ * if (!reading.success) throw new Error(reading.problems.join('\n'))
+ * console.log(reading.dockerfile.base)
+ * ```
+ */
+export function readDockerfile(text: string): DockerfileReading {
+	const parsed = DockerfileParser.parse(text)
+	const problems: string[] = parsed.getDirectives().map((directive) => {
+		const line = directive.getRange().start.line + 1
+		return `line ${String(line)}: parser directives such as # ${directive.getName()}= aren't supported.`
+	})
+	let base: string | undefined
+	let sawFrom = false
+	const steps: DockerfileStep[] = []
+	for (const instruction of parsed.getInstructions()) {
+		const line = instruction.getRange().start.line + 1
+		const keyword = instruction.getKeyword()
+		const problem = (message: string) => problems.push(`line ${String(line)}: ${message}`)
+		const reason = leftOut[keyword]
+		if (reason !== undefined) {
+			problem(`${keyword} isn't supported: ${reason}.`)
+			continue
+		}
+		if (keyword === 'FROM') {
+			const image = fromImage(instruction)
+			const second = sawFrom
+			sawFrom = true
+			if (second) problem('only one FROM is supported: multi-stage builds are left out.')
+			else if (typeof image === 'string') base = image
+			else problem(image.problem)
+			continue
+		}
+		if (!sawFrom) {
+			// ARG before FROM sets a variable only FROM can use, and FROM takes no variables.
+			problem(`${keyword} comes before FROM.`)
+			continue
+		}
+		const step = stepOf(instruction, keyword, line)
+		if ('problem' in step) problem(step.problem)
+		else steps.push(step)
+	}
+	if (!sawFrom) problems.push('there is no FROM.')
+	if (base === undefined || problems.length > 0) return { success: false, problems }
+	return { success: true, dockerfile: { base, steps } }
+}
+
+type Problem = { readonly problem: string }
+
+function fromImage(instruction: Instruction): string | Problem {
+	const [image, ...rest] = instruction.getArguments().map((argument) => argument.getValue())
+	if (flagNames(instruction).length > 0) return { problem: 'FROM takes no flags, such as --platform.' }
+	if (rest.length > 0) return { problem: 'FROM takes only an image: stage names (AS) are left out with multi-stage builds.' }
+	if (image === undefined) return { problem: 'FROM names no image.' }
+	if (image.includes('$')) return { problem: 'FROM takes no variables: name the image itself.' }
+	return image
+}
+
+function stepOf(instruction: Instruction, keyword: string, line: number): DockerfileStep | Problem {
+	const content = instruction.getArgumentsContent() ?? ''
+	switch (keyword) {
+		case 'RUN': {
+			const flags = flagNames(instruction)
+			if (flags.length > 0) return { problem: `RUN takes no flags, such as --${flags[0] ?? ''}.` }
+			if (hasHeredoc(instruction)) return { problem: 'RUN takes no heredocs: write the commands on the line.' }
+			const command = execForm(content)
+			if (command === undefined) return { problem: 'RUN as a JSON array takes only strings.' }
+			if (command.length === 0) return { problem: 'RUN has no command.' }
+			return { kind: 'run', command, line }
+		}
+		case 'COPY': {
+			const [flag] = flagNames(instruction)
+			if (flag !== undefined) return { problem: copyFlagProblem(flag) }
+			if (hasHeredoc(instruction)) return { problem: 'COPY takes no heredocs: copy a file of the build context.' }
+			const paths = execForm(content) ?? []
+			const listed = typeof paths === 'string' ? paths.split(/\s+/).filter((part) => part !== '') : paths
+			if (listed.some((part) => /["'$]/.test(part))) return { problem: 'COPY takes no quotes or variables: name the paths themselves.' }
+			const destination = listed.at(-1)
+			if (listed.length < 2 || destination === undefined) return { problem: 'COPY needs a source and a destination.' }
+			return { kind: 'copy', sources: listed.slice(0, -1), destination, line }
+		}
+		case 'WORKDIR':
+			return content === '' ? { problem: 'WORKDIR names no folder.' } : { kind: 'workdir', path: content, line }
+		case 'USER':
+			return content === '' ? { problem: 'USER names no user.' } : { kind: 'user', user: content, line }
+		case 'ENV': {
+			const variables: Record<string, string> = {}
+			const properties = instruction instanceof Env ? instruction.getProperties() : []
+			for (const property of properties) variables[property.getName()] = property.getValue() ?? ''
+			return Object.keys(variables).length === 0 ? { problem: 'ENV sets no variable.' } : { kind: 'env', variables, line }
+		}
+		case 'ARG': {
+			const property = instruction instanceof Arg ? instruction.getProperty() : null
+			if (property === null) return { problem: 'ARG names no variable.' }
+			return { kind: 'arg', name: property.getName(), defaultValue: property.getValue() ?? undefined, line }
+		}
+		default:
+			return { problem: `${keyword} isn't an instruction mesh-flow knows.` }
+	}
+}
+
+function copyFlagProblem(flag: string): string {
+	if (flag === 'from') return 'COPY takes no --from: it copies from another stage, and multi-stage builds are left out.'
+	if (flag === 'chown' || flag === 'chmod') return `COPY takes no --${flag}: set the owner and mode with a RUN after it.`
+	return `COPY takes no flags, such as --${flag}.`
+}
+
+/** A JSON array of strings, `undefined` for one with anything else, or the text when it's no array. */
+function execForm(content: string): string | readonly string[] | undefined {
+	if (!content.trimStart().startsWith('[')) return content
+	try {
+		const parsed: unknown = JSON.parse(content)
+		if (Array.isArray(parsed) && parsed.every((part) => typeof part === 'string')) return parsed
+		return undefined
+	} catch {
+		// Docker runs text that isn't valid JSON with the shell, as written.
+		return content
+	}
+}
+
+function flagNames(instruction: Instruction): readonly string[] {
+	return instruction instanceof ModifiableInstruction ? instruction.getFlags().map((flag) => flag.getName()) : []
+}
+
+function hasHeredoc(instruction: Instruction): boolean {
+	return (instruction instanceof Run || instruction instanceof Copy) && instruction.getHeredocs().length > 0
+}

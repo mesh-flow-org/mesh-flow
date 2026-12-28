@@ -1,0 +1,57 @@
+{
+	"name": "@mesh-flow/sandbox-image",
+	"version": "1.0.0-alpha.0",
+	"description": "Sandbox images from a Dockerfile in a mesh-flow app: the Dockerfile subset every backend builds, its build context and its hash",
+	"keywords": [
+		"dockerfile",
+		"mesh-flow",
+		"oci",
+		"sandbox"
+	],
+	"homepage": "https://github.com/mesh-flow-org/mesh-flow/tree/main/packages/sandbox-image#readme",
+	"bugs": "https://github.com/mesh-flow-org/mesh-flow/issues",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/mesh-flow-org/mesh-flow.git",
+		"directory": "packages/sandbox-image"
+	},
+	"files": [
+		"dist",
+		"README.md"
+	],
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": {
+			"source": "./src/_module/sandbox-image.mts",
+			"types": "./dist/sandbox-image.d.mts",
+			"import": "./dist/sandbox-image.mjs"
+		}
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true,
+		"registry": "https://registry.npmjs.org/"
+	},
+	"scripts": {
+		"build": "tsdown",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck": "tsc -p tsconfig.json"
+	},
+	"dependencies": {
+		"@balena/dockerignore": "^1.0.2",
+		"dockerfile-ast": "^0.7.1"
+	},
+	"devDependencies": {
+		"@mesh-flow/test-support": "workspace:^",
+		"@types/node": "^26.6.6",
+		"tsdown": "^0.23.4",
+		"typescript": "~6.0.3",
+		"vitest": "^5.1.0"
+	},
+	"engines": {
+		"node": ">=26"
+	}
+}
