@@ -49,20 +49,23 @@ export interface DockerfileOptions {
  * ```
  */
 export function dockerfile(options: DockerfileOptions): DockerfileSandboxDescription {
-	const file = appRelative(options.path, 'path')
-	const context = options.context === undefined ? path.posix.dirname(file) : appRelative(options.context, 'context')
+	const dockerfilePath = appRelative(options.path, 'path')
+	const context = options.context === undefined ? path.posix.dirname(dockerfilePath) : appRelative(options.context, 'context')
 	return Object.freeze({
-		dockerfile: Object.freeze({ path: file, context }),
+		dockerfile: Object.freeze({ path: dockerfilePath, context }),
 		cpus: options.cpus ?? defaultCpus,
 		memoryMb: options.memoryMb ?? defaultMemoryMb,
 		registries: Object.freeze(uniqueRegistries(options.registries ?? [])),
 	})
 }
 
+/** A Windows drive, such as `C:`, which no path relative to the app starts with. */
+const windowsDrive = /^[a-z]:/i
+
 /** `relative` as a path in the app's folder, with `/` between folders; throws for one outside it. */
 function appRelative(relative: string, option: string): string {
 	const normalized = path.posix.normalize(relative.replaceAll('\\', '/'))
-	if (path.posix.isAbsolute(normalized) || /^[a-z]:/i.test(normalized) || normalized === '..' || normalized.startsWith('../')) {
+	if (path.posix.isAbsolute(normalized) || windowsDrive.test(normalized) || normalized === '..' || normalized.startsWith('../')) {
 		throw new Error(`dockerfile's ${option} has to be in the app's folder, relative to it: ${relative}`)
 	}
 	return normalized
