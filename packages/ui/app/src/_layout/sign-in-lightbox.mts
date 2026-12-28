@@ -25,14 +25,16 @@ function isPrompted(signIn: SignInState): signIn is PromptedSignIn {
  * On every page: once a connector's sign-in hands out a code, such as AWS's device authorization,
  * a light box says where to sign in and with which code, with a button that opens the sign-in page
  * in a small window, and closes by itself, with that window, once that sign-in is over. A window
- * the Sign in click opened shows the page at once. One closed by hand stays closed for that code until Sign in is clicked again,
- * and leaves its window to the person; the connectors page still lists it.
+ * the Sign in click opened shows the page at once. One closed by hand stays closed for that code
+ * until Sign in is clicked again, and leaves its window to the person; the connectors page still
+ * lists it.
  */
 export const SignInLightbox = component({
 	name: 'sign-in-lightbox',
 	onMount({ element, signal: abortSignal }) {
 		/** The codes whose box was closed by hand, by connector. */
 		const closedByHand = new Map<string, Set<string>>()
+		const isClosedByHand = (signIn: PromptedSignIn) => closedByHand.get(signIn.connector)?.has(signIn.prompt.code) === true
 		let shown: { readonly key: string; readonly untilOver: AbortController } | undefined
 
 		const show = async (signIn: PromptedSignIn) => {
@@ -106,7 +108,7 @@ export const SignInLightbox = component({
 			// Over, if one was shown, such as for a new code from the same sign-in, which this same check shows next.
 			const over = shown
 			shown = undefined
-			const next = prompted.find((signIn) => closedByHand.get(signIn.connector)?.has(signIn.prompt.code) !== true)
+			const next = prompted.find((signIn) => !isClosedByHand(signIn))
 			// The next box comes first, so it takes over a sign-in window that the box that's over would close.
 			if (next !== undefined) void show(next)
 			over?.untilOver.abort()
