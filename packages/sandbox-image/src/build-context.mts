@@ -126,7 +126,7 @@ function matchedEntries(entries: readonly ContextEntry[], isMatch: (relative: st
 	return entries.filter((entry) => folderPaths(entry.relative).some((candidate) => roots.has(candidate)))
 }
 
-/** `relative` and each folder it is in, such as `a/b/c`, `a/b` and `a`. */
+/** Each folder `relative` is in and then `relative` itself, such as `a`, `a/b` and `a/b/c`. */
 function folderPaths(relative: string): string[] {
 	const parts = relative.split('/')
 	return parts.map((_part, index) => parts.slice(0, index + 1).join('/'))
@@ -147,14 +147,13 @@ type Reached = { readonly entries: readonly ContextEntry[] } | { readonly proble
  * symbolic link is a problem, one that isn't there leaves nothing. `''` is the whole context.
  */
 async function reach(context: Context, start: string): Promise<Reached> {
-	const parts = start === '' ? [] : start.split('/')
-	for (const [index] of parts.entries()) {
-		const relative = parts.slice(0, index + 1).join('/')
+	const folders = start === '' ? [] : folderPaths(start)
+	for (const [index, relative] of folders.entries()) {
 		const status = await lstatIfThere(path.join(context.directory, relative))
 		if (status === undefined) return { entries: [] }
 		if (status.isSymbolicLink()) return { problem: linkProblem(relative) }
 		if (!status.isDirectory()) {
-			const isLast = index === parts.length - 1
+			const isLast = index === folders.length - 1
 			if (!isLast || !status.isFile() || context.ignore.ignores(relative)) return { entries: [] }
 			return { entries: [fileEntry(relative, path.join(context.directory, relative), status.mode)] }
 		}
@@ -248,6 +247,6 @@ async function dockerignoreRules(directory: string, abortSignal: AbortSignal): P
 function exceptionsIn(rules: readonly string[]): string[] {
 	return rules.flatMap((rule) => {
 		const trimmed = rule.trim()
-		return trimmed.startsWith('!') ? [path.posix.normalize(trimmed.slice(1).trim().replace(/^\/+/, '') || '.')] : []
+		return trimmed.startsWith('!') ? [contextPath(trimmed.slice(1).trim())] : []
 	})
 }

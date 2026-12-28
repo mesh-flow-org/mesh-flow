@@ -5,9 +5,9 @@ import { webhookPath } from '../triggers/webhook-api.mts'
 export function formatDescription(description: WorkflowsDescription): string {
 	const { sandbox } = description
 	const { cpus, memoryMb, registries } = sandbox
-	const image = 'image' in sandbox ? sandbox.image : `built from ${sandbox.dockerfile.path}`
+	const sandboxImage = 'image' in sandbox ? sandbox.image : `built from ${sandbox.dockerfile.path}`
 	const restores = registries.length === 0 ? 'no registries' : `restores from ${registries.map((registry) => registry.name).join(', ')}`
-	const lines = [`sandbox: ${image}, ${String(cpus)} CPUs, ${String(memoryMb)} MB, ${restores}`, 'workflows:']
+	const lines = [`sandbox: ${sandboxImage}, ${String(cpus)} CPUs, ${String(memoryMb)} MB, ${restores}`, 'workflows:']
 	for (const { name, parameters } of description.workflows) lines.push(`  ${name}  ${JSON.stringify(parameters)}`)
 	lines.push('triggers:')
 	if (description.triggers.length === 0) lines.push('  none')

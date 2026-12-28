@@ -11,18 +11,24 @@ export type DockerfileReading =
  * only `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `USER`, `ENV`, `ARG`, `CMD` and `ENTRYPOINT`, and the
  * other backends keep to the same, so an app's sandbox is the same on all of them.
  */
+/** Why the instructions that start or stop a container are left out. */
+const startsItself = 'mesh-flow starts the sandbox itself'
+
+/** Why the instructions that only describe an image are left out. */
+const describesOnly = 'labels mean nothing to a sandbox'
+
 const leftOut: Readonly<Record<string, string>> = {
 	ADD: 'use COPY: ADD unpacks archives and fetches URLs, which not every backend does',
-	CMD: 'mesh-flow starts the sandbox itself',
-	ENTRYPOINT: 'mesh-flow starts the sandbox itself',
+	CMD: startsItself,
+	ENTRYPOINT: startsItself,
 	EXPOSE: 'a sandbox has no network',
 	VOLUME: 'a sandbox keeps its disk as it is',
-	HEALTHCHECK: 'mesh-flow starts the sandbox itself',
-	STOPSIGNAL: 'mesh-flow starts the sandbox itself',
+	HEALTHCHECK: startsItself,
+	STOPSIGNAL: startsItself,
 	ONBUILD: 'the image is only used as a sandbox',
 	SHELL: 'RUN always uses /bin/sh',
-	LABEL: 'labels mean nothing to a sandbox',
-	MAINTAINER: 'labels mean nothing to a sandbox',
+	LABEL: describesOnly,
+	MAINTAINER: describesOnly,
 }
 
 /**
@@ -82,6 +88,10 @@ export function readDockerfile(text: string): DockerfileReading {
 
 type Problem = { readonly problem: string }
 
+/** Characters that mean a `COPY` path is quoted or holds a variable. */
+const quoteOrVariable = /["'$]/
+
+/** The image a `FROM` names, or why it's outside the subset. */
 function fromImage(instruction: Instruction): string | Problem {
 	const [image, ...rest] = instruction.getArguments().map((argument) => argument.getValue())
 	if (flagNames(instruction).length > 0) return { problem: 'FROM takes no flags, such as --platform.' }
@@ -91,6 +101,7 @@ function fromImage(instruction: Instruction): string | Problem {
 	return image
 }
 
+/** The step an instruction after `FROM` makes, or why it's outside the subset. */
 function stepOf(instruction: Instruction, keyword: string, line: number): DockerfileStep | Problem {
 	const content = instruction.getArgumentsContent() ?? ''
 	switch (keyword) {
@@ -109,7 +120,8 @@ function stepOf(instruction: Instruction, keyword: string, line: number): Docker
 			if (hasHeredoc(instruction)) return { problem: 'COPY takes no heredocs: copy a file of the build context.' }
 			const paths = execForm(content) ?? []
 			const listed = typeof paths === 'string' ? paths.split(/\s+/).filter((part) => part !== '') : paths
-			if (listed.some((part) => /["'$]/.test(part))) return { problem: 'COPY takes no quotes or variables: name the paths themselves.' }
+			if (listed.some((part) => quoteOrVariable.test(part)))
+				return { problem: 'COPY takes no quotes or variables: name the paths themselves.' }
 			const destination = listed.at(-1)
 			if (listed.length < 2 || destination === undefined) return { problem: 'COPY needs a source and a destination.' }
 			return { kind: 'copy', sources: listed.slice(0, -1), destination, line }
@@ -134,6 +146,7 @@ function stepOf(instruction: Instruction, keyword: string, line: number): Docker
 	}
 }
 
+/** Why a `COPY` with the flag `flag` is refused, and what to write instead. */
 function copyFlagProblem(flag: string): string {
 	if (flag === 'from') return 'COPY takes no --from: it copies from another stage, and multi-stage builds are left out.'
 	if (flag === 'chown' || flag === 'chmod') return `COPY takes no --${flag}: set the owner and mode with a RUN after it.`

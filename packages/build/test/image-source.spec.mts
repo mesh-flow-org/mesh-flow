@@ -150,17 +150,54 @@ describe('packImageSource', () => {
 		})
 	})
 
-	test('stops when its abort signal aborts', async () => {
+	test('leaves the built app out of a context that holds it', async ({ abortSignal }) => {
+		// Arrange
+		const root = await temporaryDirectory()
+		await writeFile(path.join(root, 'Dockerfile'), 'FROM node:26-bookworm\nCOPY . /opt/app/\n')
+		await writeFile(path.join(root, 'install.sh'), '')
+		const out = path.join(root, '.mesh-flow', 'app')
+		await mkdir(out, { recursive: true })
+		await writeFile(path.join(out, 'main.mjs'), 'export {}\n')
+		const atRoot: DockerfileSandboxDescription = { ...sandboxDescription, dockerfile: { path: 'Dockerfile', context: '.' } }
+
+		// Act
+		const packed = await packImageSource(root, atRoot, out, abortSignal)
+
+		// Assert
+		expect(packed.success).toBe(true)
+		expect(existsSync(path.join(out, appImageContext, 'install.sh'))).toBe(true)
+		expect(existsSync(path.join(out, appImageContext, '.mesh-flow'))).toBe(false)
+	})
+
+	test("refuses a context that isn't a folder", async ({ abortSignal }) => {
+		// Arrange
+		const root = await temporaryDirectory()
+		await mkdir(path.join(root, 'sandbox'))
+		await writeFile(path.join(root, 'sandbox', 'Dockerfile'), dockerfileText)
+		const fileContext: DockerfileSandboxDescription = {
+			...sandboxDescription,
+			dockerfile: { path: 'sandbox/Dockerfile', context: 'sandbox/Dockerfile' },
+		}
+
+		// Act
+		const packed = await packImageSource(root, fileContext, await temporaryDirectory(), abortSignal)
+
+		// Assert
+		expect(packed).toEqual({ success: false, problems: ["sandbox/Dockerfile in the app's folder isn't a folder."] })
+	})
+
+	test('stops when its abort signal aborts while it packs', async () => {
 		// Arrange
 		const root = await temporaryDirectory()
 		await mkdir(path.join(root, 'sandbox'))
 		await writeFile(path.join(root, 'sandbox', 'Dockerfile'), dockerfileText)
 		await writeFile(path.join(root, 'sandbox', 'install.sh'), '')
+		const out = await temporaryDirectory()
 		const controller = new AbortController()
-		controller.abort(new Error('Shutting down.'))
 
 		// Act
-		const packing = packImageSource(root, sandboxDescription, await temporaryDirectory(), controller.signal)
+		const packing = packImageSource(root, sandboxDescription, out, controller.signal)
+		controller.abort(new Error('Shutting down.'))
 
 		// Assert
 		await expect(settlesWithin(packing, promptly)).rejects.toThrow('Shutting down.')
