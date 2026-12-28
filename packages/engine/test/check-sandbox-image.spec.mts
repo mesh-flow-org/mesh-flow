@@ -45,7 +45,7 @@ describe('checkSandboxImage', () => {
 				return {
 					...sandbox,
 					exec: (command) =>
-						command[0] === 'node'
+						command[1] === '--version'
 							? Promise.resolve({ exitCode: 0, stdout: 'v26.15.1\n', stderr: '' })
 							: Promise.resolve({ exitCode: 1, stdout: '', stderr: 'mkdir: Permission denied' }),
 				}
