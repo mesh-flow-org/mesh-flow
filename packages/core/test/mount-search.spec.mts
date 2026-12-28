@@ -1,7 +1,8 @@
-import { mkdir, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { duration } from '@mesh-flow/duration'
+import type { HeadingIndex, IndexedHeading } from '@mesh-flow/protocol'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { callsTool, scriptedModel, textOf } from '@mesh-flow/test-support/scripted-model'
 import { describe, expect, expectTypeOf, vi } from 'vitest'
@@ -10,8 +11,8 @@ import { succeed } from '../src/exits/succeed.mts'
 import { builtMount, type MountedFile, type MountedPath } from '../src/mount/mount.mts'
 import { renderValue } from '../src/render/to-prompt.mts'
 import { maxLineLength } from '../src/search/cut-line.mts'
-import { maxMarkdownLength, mountedHeadings } from '../src/search/markdown-headings.mts'
-import { maxFileBytes, searchFiles } from '../src/search/search-files.mts'
+import { maxSearchedLineLength } from '../src/search/line-reader.mts'
+import { maxKeptHits, searchFiles } from '../src/search/search-files.mts'
 import { maxHits } from '../src/search/search-result.mts'
 import { searchToolName } from '../src/search/search-tool.mts'
 import { longestTurn } from '../src/search/turns.mts'
@@ -112,18 +113,31 @@ describe("a mounted folder's search", () => {
 		await expect(settlesWithin(searching, promptly)).resolves.toMatchObject({ total: 0 })
 	})
 
-	test('names a file that is too large, and searches the others', async ({ abortSignal }) => {
+	test('names a file with a line that is too long, and searches the others', async ({ abortSignal }) => {
 		// Arrange
 		const { mounted, folder } = await mountedFolder({ 'dump.sql': '', 'orders.sql': 'needle' })
 		const dump = path.join(folder, 'dump.sql')
-		await truncate(dump, maxFileBytes + 1)
+		await writeFile(dump, Buffer.alloc(maxSearchedLineLength + 1, 'a'))
 
 		// Act
 		const found = await mounted.search({ query: 'needle' }, { abortSignal })
 
 		// Assert
 		expect(found).toMatchObject({ total: 1, skipped: [dump] })
-		expect(await renderValue(found)).toContain(`Not searched, because they're too large: ${dump}`)
+		expect(await renderValue(found)).toContain(`Not searched, because they have a line that's too long: ${dump}`)
+	})
+
+	test('names the headings of a file in a folder', async ({ abortSignal }) => {
+		// Arrange
+		const { mounted } = await mountedFolder({ 'docs/guide.md': '# Guide\nneedle' }, [
+			{ file: 'docs/guide.md', headings: [{ line: 1, path: '# Guide' }] },
+		])
+
+		// Act
+		const found = await mounted.search({ query: 'needle' }, { abortSignal })
+
+		// Assert
+		expect(found.hits.map(({ heading }) => heading)).toEqual(['# Guide'])
 	})
 
 	test('finds no line after the last line break', async ({ abortSignal }) => {
@@ -251,6 +265,24 @@ describe("a mounted folder's search", () => {
 		expect(result).toHaveProperty('full', expect.stringContaining(`${matchCount}: match ${matchCount}`))
 	})
 
+	test('counts more matches than it keeps', async ({ abortSignal }) => {
+		// Arrange
+		const { mounted } = await mountedFolder({ 'a.txt': 'match\n'.repeat(maxKeptHits), 'b.txt': 'match\nmatch\n' })
+
+		// Act
+		const run = await runBody(async () => {
+			const found = await mounted.search({ query: 'match' }, { abortSignal })
+			return { total: found.total, text: await renderValue(found), full: await readFile(found.fullResult ?? '', 'utf8') }
+		})
+		const result = await run.result
+
+		// Assert
+		expect(result).toMatchObject({ total: maxKeptHits + 2 })
+		expect(result).toHaveProperty('text', expect.stringContaining(`The first ${maxKeptHits} are in ${run.workspace}`))
+		expect(result).toHaveProperty('full', expect.stringContaining(`\n${maxKeptHits}: match\n`))
+		expect(result).toHaveProperty('full', expect.not.stringContaining('b.txt'))
+	})
+
 	test('leaves no partial file when the full result cannot be written', async () => {
 		// Arrange
 		const { mounted } = await mountedFolder({ 'log.txt': 'match\n'.repeat(maxHits + 1) })
@@ -301,7 +333,10 @@ describe("a mounted folder's search", () => {
 		}
 
 		// Act
-		const searching = searchFiles([path.join(folder, 'long.txt')], slowAndAborting, controller.signal)
+		const searching = searchFiles(
+			{ files: [path.join(folder, 'long.txt')], match: slowAndAborting, headingsOf: () => [] },
+			controller.signal,
+		)
 
 		// Assert
 		await expect(searching).rejects.toThrow(/aborted/u)
@@ -310,144 +345,24 @@ describe("a mounted folder's search", () => {
 })
 
 describe("a mounted file's search", () => {
-	test('names the headings a line falls under, and takes no heading from code or front matter', async ({ abortSignal }) => {
+	test('names the headings a line falls under', async ({ abortSignal }) => {
 		// Arrange
-		const guide = await mountedGuide(
-			[
-				'---',
-				'title: needle',
-				'---',
-				'# Guide',
-				'',
-				'Setup',
-				'-----',
-				'',
-				'```',
-				'# not a heading',
-				'needle',
-				'```',
-				'### Deep ###',
-				'needle',
-				'## Next',
-				'needle',
-			].join('\n'),
-		)
+		const guide = await mountedGuide('needle\n# Guide\n\nneedle\n## Next\nneedle\nneedle', [
+			{ line: 2, path: '# Guide' },
+			{ line: 5, path: '# Guide > ## Next' },
+		])
 
 		// Act
 		const found = await guide.search({ query: 'needle' }, { abortSignal })
 
 		// Assert
 		expect(found.hits.map(({ line, heading }) => [line, heading])).toEqual([
-			[2, undefined],
-			[11, '# Guide > ## Setup'],
-			[14, '# Guide > ## Setup > ### Deep'],
-			[16, '# Guide > ## Next'],
+			[1, undefined],
+			[4, '# Guide'],
+			[6, '# Guide > ## Next'],
+			[7, '# Guide > ## Next'],
 		])
-		expect(await renderValue(found)).toContain('# Guide > ## Next\n\n15- ## Next\n16: needle')
-	})
-
-	test('reads headings after a byte order mark, and none from quotes and lists', async ({ abortSignal }) => {
-		// Arrange
-		const guide = await mountedGuide('\uFEFF# Guide\n\n> # Quoted\n\n- ## Listed\n\nneedle')
-
-		// Act
-		const found = await guide.search({ query: 'needle' }, { abortSignal })
-
-		// Assert
-		expect(found.hits[0]?.heading).toBe('# Guide')
-	})
-
-	test('cuts a very long heading', async ({ abortSignal }) => {
-		// Arrange
-		const guide = await mountedGuide(`# ${'a'.repeat(maxLineLength * 10)}\n\nmore\n\nneedle`)
-
-		// Act
-		const found = await guide.search({ query: 'needle' }, { abortSignal })
-
-		// Assert
-		expect(found.hits[0]?.heading).toBe(`# ${'a'.repeat(maxLineLength)}…`)
-	})
-
-	test('leaves the headings out of Markdown that takes too long to read', async ({ abortSignal }) => {
-		// Arrange
-		const file = '/mesh-flow/app/mounts/0123456789ab/long.md'
-
-		// Act
-		const headingOf = await mountedHeadings(file, `# Guide\n${' '.repeat(maxMarkdownLength)}`, abortSignal)
-
-		// Assert
-		expect(headingOf(1)).toBeUndefined()
-	})
-
-	test('stops reading headings once aborted, and reads them for the next search', async ({ abortSignal }) => {
-		// Arrange
-		const file = '/mesh-flow/app/mounts/0123456789ab/lists.md'
-		// Slow to parse: a second or more.
-		const markdown = `# Guide\n\n${'- a\n\nb\n\n'.repeat(4000)}`
-		const controller = new AbortController()
-
-		// Act
-		const stopped = mountedHeadings(file, markdown, controller.signal)
-		controller.abort(new Error('Stopped.'))
-
-		// Assert
-		await expect(settlesWithin(stopped, promptly)).rejects.toThrow(/aborted/u)
-		const next = await mountedHeadings(file, '# Guide', abortSignal)
-		expect(next(1)).toBe('# Guide')
-	})
-
-	test.for([
-		['emphasis', '*a_ '],
-		['links', '[a]('],
-		['a table', '| [x] | [ ] | text |\n'],
-		['nested quotes', '>'],
-		['nested lists', '- '],
-	] as const)('gets through Markdown full of %s promptly', async ([name, part], { abortSignal }) => {
-		// Arrange
-		const file = `/mesh-flow/app/mounts/0123456789ab/${name}.md`
-		const markdown = part.repeat(Math.floor(maxMarkdownLength / part.length))
-		const start = performance.now()
-
-		// Act
-		await mountedHeadings(file, markdown, abortSignal)
-
-		// Assert
-		expect(performance.now() - start).toBeLessThan(promptly.to('ms'))
-	})
-
-	test('leaves the headings out of Markdown with a hundred quotes in each other', async ({ abortSignal }) => {
-		// Arrange
-		const file = '/mesh-flow/app/mounts/0123456789ab/nested.md'
-
-		// Act
-		const headingOf = await mountedHeadings(file, `# Guide\n${'>'.repeat(100)}`, abortSignal)
-
-		// Assert
-		expect(headingOf(1)).toBeUndefined()
-	})
-
-	test('keeps the headings of Markdown with long rules in it', async ({ abortSignal }) => {
-		// Arrange
-		const guide = await mountedGuide(`# Guide\n\n${'-'.repeat(200)}\n\n${'*'.repeat(200)}\n\nneedle`)
-
-		// Act
-		const found = await guide.search({ query: 'needle' }, { abortSignal })
-
-		// Assert
-		expect(found.hits[0]?.heading).toBe('# Guide')
-	})
-
-	test('reads the headings of a file once, for every search', async ({ abortSignal }) => {
-		// Arrange
-		const file = '/mesh-flow/app/mounts/0123456789ab/once.md'
-
-		// Act
-		const first = await mountedHeadings(file, '# Guide', abortSignal)
-		const second = await mountedHeadings(file, '# Guide', abortSignal)
-
-		// Assert
-		expect(second).toBe(first)
-		expect(second(1)).toBe('# Guide')
+		expect(await renderValue(found)).toContain('# Guide > ## Next\n\n5- ## Next\n6: needle\n7: needle')
 	})
 
 	test('prints lines that follow each other once', async ({ abortSignal }) => {
@@ -585,8 +500,11 @@ function searchingLoop(helper: ReturnType<typeof agent>, mounted: MountedPath): 
 	return helper.loop`Search with ${mounted.search}, then ${succeed()}.`
 }
 
-/** A folder named `schemas` with `files` in it, mounted. */
-async function mountedFolder(files: Record<string, string>): Promise<{ readonly mounted: MountedPath; readonly folder: string }> {
+/** A folder named `schemas` with `files` in it, mounted, and the headings the build found in them. */
+async function mountedFolder(
+	files: Record<string, string>,
+	index: HeadingIndex = [],
+): Promise<{ readonly mounted: MountedPath; readonly folder: string }> {
 	const folder = path.join(await temporaryDirectory(), 'schemas')
 	await mkdir(folder)
 	await Promise.all(
@@ -596,15 +514,28 @@ async function mountedFolder(files: Record<string, string>): Promise<{ readonly 
 			await writeFile(file, content)
 		}),
 	)
-	return { mounted: schemasIn(folder), folder }
+	return { mounted: schemasIn(folder, await indexFile(index)), folder }
 }
 
-function schemasIn(folder: string): MountedPath {
-	return builtMount('./schemas', { kind: 'folder', location: pathToFileURL(`${folder}/`), source: 'schemas' })
+function schemasIn(folder: string, headingsLocation?: URL): MountedPath {
+	return builtMount('./schemas', { kind: 'folder', location: pathToFileURL(`${folder}/`), source: 'schemas', headingsLocation })
 }
 
-async function mountedGuide(markdown: string): Promise<MountedFile> {
+/** A mounted `guide.md` with this text, and the headings the build found in it. */
+async function mountedGuide(markdown: string, headings: readonly IndexedHeading[] = []): Promise<MountedFile> {
 	const file = path.join(await temporaryDirectory(), 'guide.md')
 	await writeFile(file, markdown)
-	return builtMount('./guide.md', { kind: 'file', location: pathToFileURL(file), source: 'guide.md', content: [markdown] })
+	return builtMount('./guide.md', {
+		kind: 'file',
+		location: pathToFileURL(file),
+		source: 'guide.md',
+		headingsLocation: await indexFile([{ file: '', headings: [...headings] }]),
+		content: [markdown],
+	})
+}
+
+async function indexFile(index: HeadingIndex): Promise<URL> {
+	const file = path.join(await temporaryDirectory(), 'headings.json')
+	await writeFile(file, JSON.stringify(index))
+	return pathToFileURL(file)
 }

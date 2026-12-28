@@ -4,12 +4,14 @@ import path from 'node:path'
 import { z } from 'zod'
 import { counted } from '../render/counted.mts'
 import { findScope } from '../run/run-scope.mts'
+import { toPosix } from '../run/to-posix.mts'
 import { maxToolNameLength, specificationOf, tool, toolOf, type Tool } from '../tool/tool.mts'
 import { workspaceFile } from '../workspace/workspace-file.mts'
 import { fileFilter } from './file-filter.mts'
-import { lineMatcher } from './line-matcher.mts'
+import { lineMatcher, type LineMatcher } from './line-matcher.mts'
+import { mountHeadings } from './mount-headings.mts'
 import { oncePerKey } from './once-per-key.mts'
-import { filesIn, searchFiles } from './search-files.mts'
+import { filesIn, searchFiles, type SearchedFiles } from './search-files.mts'
 import { searchResult, type Found, type SearchResult } from './search-result.mts'
 
 /** What a file's `.search` takes. */
@@ -39,6 +41,8 @@ export interface SearchTarget {
 	readonly path: string
 	/** Where it is in the app's repository, POSIX: what the tool is named after. */
 	readonly source: string
+	/** The file with the headings of its Markdown, absolute, when there are any. */
+	readonly headingsFile?: string
 }
 
 /** The longest `query` or `files`. Longer ones aren't searches, and take long to read. */
@@ -112,7 +116,7 @@ function makeFolderSearch(target: SearchTarget): Tool<MountSearchInput, SearchRe
 			const found: Found =
 				query === undefined
 					? { kind: 'files', files }
-					: { kind: 'lines', ...(await searchFiles(files, lineMatcher({ ...input, query }), abortSignal)) }
+					: { kind: 'lines', ...(await searchTarget(target, files, lineMatcher({ ...input, query }), abortSignal)) }
 			return searchResult(found, fullResultWriter(name, [target.path, input]))
 		},
 		describe: ({ query, files }, { total }) =>
@@ -129,11 +133,22 @@ function makeFileSearch(target: SearchTarget): Tool<FileSearchInput, SearchResul
 		reads: target.path,
 		input: FileSearch,
 		action: async (input, { abortSignal }) => {
-			const searched = await searchFiles([target.path], lineMatcher(input), abortSignal)
+			const searched = await searchTarget(target, [target.path], lineMatcher(input), abortSignal)
 			return searchResult({ kind: 'lines', ...searched }, fullResultWriter(name, [target.path, input]))
 		},
 		describe: ({ query }, { total }) => `Found ${counted(total, 'line')} for ${query} in ${target.source}`,
 	})
+}
+
+async function searchTarget(
+	target: SearchTarget,
+	files: readonly string[],
+	match: LineMatcher,
+	abortSignal: AbortSignal,
+): Promise<SearchedFiles> {
+	const headings = await mountHeadings(target.headingsFile, abortSignal)
+	const headingsOf = (file: string) => headings.get(toPosix(path.relative(target.path, file))) ?? []
+	return searchFiles({ files, match, headingsOf }, abortSignal)
 }
 
 /** `search` and the name of the folder, or of the file without its extension: `searchApiSchemas` for `docs/api-schemas/`. */

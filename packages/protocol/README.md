@@ -14,6 +14,8 @@ packages together while on alpha: alphas may break each other. Setting up an app
 
 Two packages use it. [`@mesh-flow/engine`](../engine/README.md) reads the mailbox from the host. `@mesh-flow/core` writes it from inside the sandbox. Workflow code never sees it.
 
+It also holds the formats of what [`@mesh-flow/build`](../build/README.md) writes into a built app: `AppManifest`, which the engine reads, and `HeadingIndex`, the headings of mounted Markdown, which `@mesh-flow/core` reads.
+
 ## Usage
 
 ### The runtime's side
