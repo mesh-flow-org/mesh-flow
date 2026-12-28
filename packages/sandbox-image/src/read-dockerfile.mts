@@ -6,17 +6,17 @@ export type DockerfileReading =
 	| { readonly success: true; readonly dockerfile: Dockerfile }
 	| { readonly success: false; readonly problems: readonly string[] }
 
-/**
- * Why each instruction outside the subset is left out. E2B builds a template from a Dockerfile with
- * only `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `USER`, `ENV`, `ARG`, `CMD` and `ENTRYPOINT`, and the
- * other backends keep to the same, so an app's sandbox is the same on all of them.
- */
 /** Why the instructions that start or stop a container are left out. */
 const startsItself = 'mesh-flow starts the sandbox itself'
 
 /** Why the instructions that only describe an image are left out. */
 const describesOnly = 'labels mean nothing to a sandbox'
 
+/**
+ * Why each instruction outside the subset is left out. E2B builds a template from a Dockerfile with
+ * only `FROM`, `RUN`, `COPY`, `ADD`, `WORKDIR`, `USER`, `ENV`, `ARG`, `CMD` and `ENTRYPOINT`, and the
+ * other backends keep to the same, so an app's sandbox is the same on all of them.
+ */
 const leftOut: Readonly<Record<string, string>> = {
 	ADD: 'use COPY: ADD unpacks archives and fetches URLs, which not every backend does',
 	CMD: startsItself,

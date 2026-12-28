@@ -31,6 +31,7 @@ export async function packImageSource(
 	const [dockerfileStatus, contextStatus] = await Promise.all([stat(dockerfileAbsolute), stat(contextAbsolute)])
 	if (!dockerfileStatus.isFile()) return { success: false, problems: [`${dockerfilePath} in the app's folder isn't a file.`] }
 	if (!contextStatus.isDirectory()) return { success: false, problems: [`${context} in the app's folder isn't a folder.`] }
+	// A small file, read whole; checked after, so an abort rejects with its own reason.
 	const dockerfileText = await readFile(dockerfileAbsolute, 'utf8')
 	abortSignal.throwIfAborted()
 	const reading = readDockerfile(dockerfileText)
@@ -58,7 +59,8 @@ export async function packImageSource(
 /**
  * The files that aren't in the built app's folder `out`: when the context holds it, as with
  * `COPY . /app` and the default `.mesh-flow/app`, the bundle would otherwise go in the image and
- * every change to a workflow would build the image again.
+ * every change to a workflow would build the image again. Creates `out` first, so its real path
+ * can be read.
  */
 async function outsideOut(files: readonly ContextFile[], out: string): Promise<ContextFile[]> {
 	await mkdir(out, { recursive: true })
