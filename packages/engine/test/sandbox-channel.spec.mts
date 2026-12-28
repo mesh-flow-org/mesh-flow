@@ -7,17 +7,17 @@ import { SandboxChannel } from '../src/mailbox/sandbox-channel.mts'
 import { hostBackend, isAlive } from './support/host-backend.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 
-const signal = new AbortController().signal
+const abortSignal = new AbortController().signal
 const at = '2026-11-07T12:00:00.000Z'
 
 /** A channel on a host sandbox, and the mailbox directory as the host sees it. */
 async function channelOnHost() {
 	const root = await temporaryDirectory()
-	const sandbox = await hostBackend(root).create({ image: 'host', cpus: 1, memoryMb: 256 }, signal)
+	const sandbox = await hostBackend(root).create({ image: 'host', cpus: 1, memoryMb: 256 }, abortSignal)
 	const channel = new SandboxChannel(sandbox, '/sandbox/mailbox')
-	await channel.prepare(signal)
+	await channel.prepare(abortSignal)
 	// An aborted poll can leave its loop running in the "sandbox", writing next to the files being removed.
-	onTestFinished(() => channel.stopPolls(signal))
+	onTestFinished(() => channel.stopPolls(abortSignal))
 	return { channel, mailbox: path.join(root, sandbox.id, 'files', 'mailbox') }
 }
 
@@ -30,7 +30,7 @@ describe.skipIf(process.platform !== 'linux')('SandboxChannel', () => {
 		runtime.send({ type: 'succeeded' })
 
 		// Act
-		const delivery = await channel.poll(1, signal)
+		const delivery = await channel.poll(1, abortSignal)
 
 		// Assert
 		expect(delivery).toEqual({ kind: 'messages', messages: [{ type: 'succeeded' }], cursor: 2 })
@@ -43,7 +43,7 @@ describe.skipIf(process.platform !== 'linux')('SandboxChannel', () => {
 		await appendFile(path.join(mailbox, 'outbox.jsonl'), '{"type":"fail')
 
 		// Act
-		const delivery = await channel.poll(0, signal)
+		const delivery = await channel.poll(0, abortSignal)
 
 		// Assert
 		expect(delivery).toEqual({ kind: 'messages', messages: [{ type: 'succeeded' }], cursor: 1 })
@@ -57,7 +57,7 @@ describe.skipIf(process.platform !== 'linux')('SandboxChannel', () => {
 		}, duration.of('500ms').to('ms'))
 
 		// Act
-		const delivery = await channel.poll(0, signal)
+		const delivery = await channel.poll(0, abortSignal)
 
 		// Assert
 		expect(delivery).toMatchObject({ kind: 'messages', cursor: 1 })
@@ -66,13 +66,13 @@ describe.skipIf(process.platform !== 'linux')('SandboxChannel', () => {
 	test('says the runtime is gone when its process has exited with nothing more to say', async () => {
 		// Arrange
 		const { channel } = await channelOnHost()
-		await channel.startRuntime(['true'], { signal, workingDirectory: '/sandbox/mailbox', environment: {} })
+		await channel.startRuntime(['true'], { abortSignal, workingDirectory: '/sandbox/mailbox', environment: {} })
 
 		// Act
 		const delivery = await poll()
 		async function poll() {
 			for (;;) {
-				const result = await channel.poll(0, signal)
+				const result = await channel.poll(0, abortSignal)
 				if (result.kind === 'gone') return result
 			}
 		}
@@ -87,7 +87,7 @@ describe.skipIf(process.platform !== 'linux')('SandboxChannel', () => {
 		await appendFile(path.join(mailbox, 'outbox.jsonl'), '{"type":"shrug"}\n')
 
 		// Act
-		const polling = channel.poll(0, signal)
+		const polling = channel.poll(0, abortSignal)
 
 		// Assert
 		await expect(polling).rejects.toThrow("Line 1 of the runtime's outbox isn't a valid message.")
@@ -109,12 +109,12 @@ describe.skipIf(process.platform !== 'linux')('SandboxChannel', () => {
 	test('ends a poll still running in the sandbox, so nothing an exec started is left for a pause', async () => {
 		// Arrange
 		const { channel, mailbox } = await channelOnHost()
-		void channel.poll(0, signal).catch(() => undefined)
+		void channel.poll(0, abortSignal).catch(() => undefined)
 		const polls = path.join(mailbox, 'polls')
 		const pid = await vi.waitFor(async () => Number(await readFile(path.join(polls, (await readdir(polls))[0] ?? ''), 'utf8')))
 
 		// Act
-		await channel.stopPolls(signal)
+		await channel.stopPolls(abortSignal)
 
 		// Assert
 		expect(isAlive(pid)).toBe(false)
@@ -124,10 +124,10 @@ describe.skipIf(process.platform !== 'linux')('SandboxChannel', () => {
 	test('puts an answer where the runtime picks it up', async () => {
 		// Arrange
 		const { channel, mailbox } = await channelOnHost()
-		const waiting = new RuntimeMailbox(mailbox).answer('story', signal)
+		const waiting = new RuntimeMailbox(mailbox).answer('story', abortSignal)
 
 		// Act
-		await channel.answer('story', { value: { key: 'ABC-1' } }, signal)
+		await channel.answer('story', { value: { key: 'ABC-1' } }, abortSignal)
 
 		// Assert
 		expect(await waiting).toEqual({ value: { key: 'ABC-1' } })

@@ -35,5 +35,5 @@ export async function setUpRuntime(
 	await uploadApp(sandbox, setup.tarball, layout.app, abortSignal)
 	await channel.writeStart(setup.start, abortSignal)
 	if (setup.grant !== undefined) await channel.writeGrant(setup.grant, abortSignal)
-	await channel.startRuntime(['node', setup.entry], { signal: abortSignal, workingDirectory: layout.app, environment: setup.environment })
+	await channel.startRuntime(['node', setup.entry], { abortSignal, workingDirectory: layout.app, environment: setup.environment })
 }

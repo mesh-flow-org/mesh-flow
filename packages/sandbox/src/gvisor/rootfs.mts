@@ -42,7 +42,7 @@ export class RootfsCache {
 		this.#lifetime = lifetime
 	}
 
-	get(image: string, signal: AbortSignal): Promise<Rootfs> {
+	get(image: string, abortSignal: AbortSignal): Promise<Rootfs> {
 		let pull = this.#pulls.get(image)
 		if (pull === undefined) {
 			this.#swept ??= removeUnfinishedPulls(this.#images)
@@ -51,7 +51,7 @@ export class RootfsCache {
 			this.#pulls.set(image, pull)
 			pull.catch(() => this.#pulls.delete(image))
 		}
-		return abortable(pull, signal)
+		return abortable(pull, abortSignal)
 	}
 }
 
@@ -69,7 +69,7 @@ export function rootfsDirectory(images: string, image: string): string {
  * each layer in order, checked against its digest, and the config's `Env` and `WorkingDir`. Not a
  * general OCI implementation. Needs GNU tar. The files belong to the user the engine runs as.
  */
-export async function prepareRootfs(images: string, image: string, signal: AbortSignal): Promise<Rootfs> {
+export async function prepareRootfs(images: string, image: string, abortSignal: AbortSignal): Promise<Rootfs> {
 	const target = rootfsDirectory(images, image)
 	const existing = await readImageInfo(target)
 	if (existing !== undefined) return rootfsOf(target, existing)
@@ -81,13 +81,13 @@ export async function prepareRootfs(images: string, image: string, signal: Abort
 	try {
 		await mkdir(partial, { recursive: true })
 		const { name, reference } = parseImage(image)
-		const repository = await openRepository(name, signal)
-		const manifest = await platformManifest(repository, reference, signal)
+		const repository = await openRepository(name, abortSignal)
+		const manifest = await platformManifest(repository, reference, abortSignal)
 		for (const layer of manifest.layers) {
-			await download(repository, layer.digest, archive, signal)
-			await applyLayer(archive, partial, signal)
+			await download(repository, layer.digest, archive, abortSignal)
+			await applyLayer(archive, partial, abortSignal)
 		}
-		const { config } = ImageConfig.parse(JSON.parse((await blob(repository, manifest.config.digest, signal)).toString('utf8')))
+		const { config } = ImageConfig.parse(JSON.parse((await blob(repository, manifest.config.digest, abortSignal)).toString('utf8')))
 		const info: ImageInfo = { image, environment: config?.Env ?? [], workingDirectory: nonEmpty(config?.WorkingDir) ?? '/' }
 		await writeFile(path.join(partial, imageMarker), JSON.stringify(info))
 		await rm(target, { recursive: true, force: true })

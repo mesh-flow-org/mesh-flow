@@ -4,7 +4,7 @@ import type { PausedSandbox } from './paused-sandbox.mts'
 export type Command = readonly [program: string, ...commandArguments: string[]]
 
 export interface ExecOptions {
-	readonly signal: AbortSignal
+	readonly abortSignal: AbortSignal
 	/** Added to the sandbox's own environment for this command. */
 	readonly environment?: Readonly<Record<string, string>> | undefined
 	/** The directory the command runs in. Default: the image's working directory. */
@@ -39,7 +39,7 @@ export interface Sandbox {
 	 */
 	startInBackground(command: Command, options: StartInBackgroundOptions): Promise<void>
 	/** Reads a text file, as UTF-8. */
-	readFile(path: string, signal: AbortSignal): Promise<string>
+	readFile(path: string, abortSignal: AbortSignal): Promise<string>
 	/**
 	 * Writes text, as UTF-8, or bytes, such as a package the engine fetched for the run, to a
 	 * temporary file and renames it, so a reader never sees half a file.
@@ -49,7 +49,7 @@ export interface Sandbox {
 	 * Saves memory, processes and disk, then stops the sandbox so it holds no CPU or RAM.
 	 * Open connections into or out of the sandbox don't survive this.
 	 */
-	pause(signal: AbortSignal): Promise<PausedSandbox>
+	pause(abortSignal: AbortSignal): Promise<PausedSandbox>
 	/** Stops the sandbox and removes everything of it, also earlier pauses. */
-	destroy(signal: AbortSignal): Promise<void>
+	destroy(abortSignal: AbortSignal): Promise<void>
 }

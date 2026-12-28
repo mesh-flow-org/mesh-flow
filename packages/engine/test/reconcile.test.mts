@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { reconcile } from '../src/engine/reconcile.mts'
 import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 
-const signal = new AbortController().signal
+const abortSignal = new AbortController().signal
 
 const unused = () => Promise.reject(new Error('Reconciling never creates or resumes.'))
 
@@ -43,11 +43,11 @@ describe('reconcile', () => {
 		const { backend, remove } = backendHolding([{ id: 'stray', state: 'running' }])
 
 		// Act
-		const { removed } = await reconcile([], backend, signal)
+		const { removed } = await reconcile([], backend, abortSignal)
 
 		// Assert
 		expect(removed).toEqual(['stray'])
-		expect(remove).toHaveBeenCalledWith('stray', signal)
+		expect(remove).toHaveBeenCalledWith('stray', abortSignal)
 	})
 
 	test('reports a sandbox it cannot remove and carries on with the rest', async () => {
@@ -59,7 +59,7 @@ describe('reconcile', () => {
 		remove.mockImplementationOnce(() => Promise.reject(new Error('device busy')))
 
 		// Act
-		const { removed, problems } = await reconcile([], backend, signal)
+		const { removed, problems } = await reconcile([], backend, abortSignal)
 
 		// Assert
 		expect(removed).toEqual(['stray'])
@@ -71,7 +71,7 @@ describe('reconcile', () => {
 		const { backend, remove } = backendHolding([{ id: 'kept', state: 'paused' }])
 
 		// Act
-		const { changes } = await reconcile([run('run-00000000000a', 'paused', 'kept')], backend, signal)
+		const { changes } = await reconcile([run('run-00000000000a', 'paused', 'kept')], backend, abortSignal)
 
 		// Assert
 		expect(remove).not.toHaveBeenCalled()
@@ -83,7 +83,7 @@ describe('reconcile', () => {
 		const { backend } = backendHolding([{ id: 'orphan', state: 'running' }])
 
 		// Act
-		const { removed, changes } = await reconcile([run('run-00000000000a', 'running', 'orphan')], backend, signal)
+		const { removed, changes } = await reconcile([run('run-00000000000a', 'running', 'orphan')], backend, abortSignal)
 
 		// Assert
 		expect(removed).toEqual(['orphan'])
@@ -96,7 +96,7 @@ describe('reconcile', () => {
 		const records = [run('run-00000000000a', 'paused', 'gone'), run('run-00000000000b', 'starting')]
 
 		// Act
-		const { changes } = await reconcile(records, backend, signal)
+		const { changes } = await reconcile(records, backend, abortSignal)
 
 		// Assert
 		expect(changes.get('run-00000000000a')?.error).toBe('Its paused sandbox is gone.')
@@ -109,7 +109,7 @@ describe('reconcile', () => {
 		const records = [run('run-00000000000a', 'succeeded'), run('run-00000000000b', 'paused', 'elsewhere', 'e2b')]
 
 		// Act
-		const { changes } = await reconcile(records, backend, signal)
+		const { changes } = await reconcile(records, backend, abortSignal)
 
 		// Assert
 		expect(changes.size).toBe(0)

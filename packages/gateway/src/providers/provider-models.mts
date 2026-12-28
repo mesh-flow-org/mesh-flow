@@ -112,10 +112,10 @@ export async function providerModels(
 	abortSignal: AbortSignal,
 ): Promise<ProviderModels> {
 	const noAnswer = timeout.toAbortSignal()
-	const listingSignal = AbortSignal.any([abortSignal, noAnswer])
+	const listingAbortSignal = AbortSignal.any([abortSignal, noAnswer])
 	try {
 		// A provider that ignores the signal, or never finishes its answer, can't hold up a stop.
-		return await untilAborted(askedModels(provider, key, fetchFromHost, listingSignal), listingSignal)
+		return await untilAborted(askedModels(provider, key, fetchFromHost, listingAbortSignal), listingAbortSignal)
 	} catch (error) {
 		abortSignal.throwIfAborted()
 		if (noAnswer.aborted) return unlisted(provider, `no answer within ${timeout.toString()}`)

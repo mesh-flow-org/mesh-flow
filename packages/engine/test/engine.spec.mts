@@ -14,7 +14,7 @@ import { deferred } from './support/deferred.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
-const signal = new AbortController().signal
+const abortSignal = new AbortController().signal
 const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 
 interface OpenEngineOptions {
@@ -32,10 +32,10 @@ async function openEngine({ home, wrap = (backend) => backend, wrapStore = (stor
 	const host = hostBackend(path.join(directory, 'sandboxes'))
 	const backend = { ...wrap(host), root: host.root }
 	const store = wrapStore(openRunStore(path.join(directory, 'runs')))
-	const deployment = await openDeployment(path.join(directory, 'app'), signal)
+	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal)
 	onTestFinished(() => deployment.close())
 	const log = vi.fn<(message: string) => void>()
-	const engine = await Engine.open({ backend, store, deployment, layout: hostSandboxLayout, log }, signal)
+	const engine = await Engine.open({ backend, store, deployment, layout: hostSandboxLayout, log }, abortSignal)
 	onTestFinished(() => engine.close(deadlines()))
 	return { engine, backend, store, deployment, log, home: directory }
 }
@@ -62,7 +62,7 @@ async function untilPending(engine: Engine, id: string, requestId: string): Prom
 
 const askAndEcho = runtimeScript(`
 mailbox.send({ type: 'request', request: { kind: 'input', id: 'story', question: 'Which story?', fields: { key: { type: 'string' } } } })
-const answer = await mailbox.answer('story', signal)
+const answer = await mailbox.answer('story', abortSignal)
 event('answered', 'input-answered', { value: answer.value })
 mailbox.send({ type: 'succeeded' })
 `)
@@ -78,7 +78,7 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 		})
 
 		// Act
-		const started = await engine.startRun({ ...userRun('hello'), abortSignal: signal })
+		const started = await engine.startRun({ ...userRun('hello'), abortSignal })
 		const finished = await untilStatus(engine, started.id, 'succeeded')
 
 		// Assert
@@ -87,7 +87,7 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 		expect(finished.sandbox).toBeUndefined()
 		// The sandbox goes after the outcome is saved.
 		await vi.waitFor(async () => {
-			expect(await backend.list(signal)).toEqual([])
+			expect(await backend.list(abortSignal)).toEqual([])
 		})
 	})
 
@@ -95,7 +95,7 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 		// Arrange
 		const { deployment, engine } = await openEngine()
 		await deployTestApp(deployment, { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) })
-		const options = { ...userRun('hello'), key: 'webhook team/hello/1', abortSignal: signal }
+		const options = { ...userRun('hello'), key: 'webhook team/hello/1', abortSignal }
 
 		// Act
 		const [first, second] = await Promise.all([engine.startRun(options), engine.startRun(options)])
@@ -114,16 +114,16 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 			deployment,
 			{
 				main: runtimeScript(
-					`const start = await mailbox.readStart(signal)\nmailbox.send({ type: 'failed', error: JSON.stringify(start) })`,
+					`const start = await mailbox.readStart(abortSignal)\nmailbox.send({ type: 'failed', error: JSON.stringify(start) })`,
 				),
 			},
 			{ triggers: [{ kind: 'user', id: 'greet', workflow: 'greet' }] },
 		)
-		const { id } = await engine.startRun({ ...userRun('greet'), input: { name: 'Ada' }, abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('greet'), input: { name: 'Ada' }, abortSignal })
 		const first = await untilStatus(engine, id, 'failed')
 
 		// Act
-		await engine.restart(id, signal)
+		await engine.restart(id, abortSignal)
 		await vi.waitFor(() => {
 			expect(engine.get(id).status).not.toBe('starting')
 		})
@@ -143,11 +143,11 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 		// Arrange
 		const { deployment, engine } = await openEngine()
 		await deployTestApp(deployment, { ask: askAndEcho })
-		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(engine, id, 'story')
 
 		// Act
-		await engine.answer(id, 'story', { key: 'ABC-1' }, signal)
+		await engine.answer(id, 'story', { key: 'ABC-1' }, abortSignal)
 		await untilStatus(engine, id, 'succeeded')
 
 		// Assert
@@ -159,11 +159,14 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 		// Arrange
 		const { deployment, engine } = await openEngine()
 		await deployTestApp(deployment, { ask: askAndEcho })
-		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(engine, id, 'story')
 
 		// Act
-		const answers = await Promise.allSettled([engine.answer(id, 'story', 'first', signal), engine.answer(id, 'story', 'second', signal)])
+		const answers = await Promise.allSettled([
+			engine.answer(id, 'story', 'first', abortSignal),
+			engine.answer(id, 'story', 'second', abortSignal),
+		])
 
 		// Assert
 		expect(answers.map((answer) => answer.status)).toEqual(['fulfilled', 'rejected'])
@@ -174,11 +177,11 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 		// Arrange
 		const { deployment, engine } = await openEngine()
 		await deployTestApp(deployment, { ask: askAndEcho })
-		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(engine, id, 'story')
 
 		// Act
-		const answering = engine.answer(id, 'something-else', 1, signal)
+		const answering = engine.answer(id, 'something-else', 1, abortSignal)
 
 		// Assert
 		await expect(answering).rejects.toMatchObject({ code: 'not-found' })
@@ -191,14 +194,14 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 			later: runtimeScript(`
 const at = new Date(Date.now() + 300).toISOString()
 mailbox.send({ type: 'request', request: { kind: 'wake', id: 'later', at } })
-await mailbox.answer('later', signal)
+await mailbox.answer('later', abortSignal)
 event('woke', 'woke', { early: Date.now() < Date.parse(at) })
 mailbox.send({ type: 'succeeded' })
 `),
 		})
 
 		// Act
-		const { id } = await engine.startRun({ ...userRun('later'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('later'), abortSignal })
 		await untilStatus(engine, id, 'succeeded')
 
 		// Assert
@@ -213,7 +216,7 @@ mailbox.send({ type: 'succeeded' })
 		await deployTestApp(deployment, { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) })
 
 		// Act
-		const { id } = await engine.startRun({ ...userRun('hello'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('hello'), abortSignal })
 		const finished = await untilStatus(engine, id, 'succeeded')
 
 		// Assert
@@ -228,18 +231,18 @@ mailbox.send({ type: 'succeeded' })
 		const { deployment, engine } = await openEngine()
 		await deployTestApp(
 			deployment,
-			{ main: runtimeScript(`await mailbox.readStart(signal)\nmailbox.send({ type: 'failed', error: 'No dice.' })`) },
+			{ main: runtimeScript(`await mailbox.readStart(abortSignal)\nmailbox.send({ type: 'failed', error: 'No dice.' })`) },
 			{ triggers: [{ kind: 'user', id: 'greet', workflow: 'greet' }] },
 		)
-		const { id } = await engine.startRun({ ...userRun('greet'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('greet'), abortSignal })
 		await untilStatus(engine, id, 'failed')
 
 		// Act
-		const archived = await engine.archive(id, signal)
-		const again = await engine.archive(id, signal)
-		const unarchived = await engine.unarchive(id, signal)
-		await engine.archive(id, signal)
-		const restarted = await engine.restart(id, signal)
+		const archived = await engine.archive(id, abortSignal)
+		const again = await engine.archive(id, abortSignal)
+		const unarchived = await engine.unarchive(id, abortSignal)
+		await engine.archive(id, abortSignal)
+		const restarted = await engine.restart(id, abortSignal)
 
 		// Assert
 		expect(archived.archivedAt).toBeDefined()
@@ -254,18 +257,18 @@ mailbox.send({ type: 'succeeded' })
 		const first = await openEngine()
 		await deployTestApp(
 			first.deployment,
-			{ main: runtimeScript(`await mailbox.readStart(signal)\nmailbox.send({ type: 'failed', error: 'No dice.' })`) },
+			{ main: runtimeScript(`await mailbox.readStart(abortSignal)\nmailbox.send({ type: 'failed', error: 'No dice.' })`) },
 			{ triggers: [{ kind: 'user', id: 'greet', workflow: 'greet' }] },
 		)
-		const { id } = await first.engine.startRun({ ...userRun('greet'), abortSignal: signal })
+		const { id } = await first.engine.startRun({ ...userRun('greet'), abortSignal })
 		await untilStatus(first.engine, id, 'failed')
-		const archived = await first.engine.archive(id, signal)
+		const archived = await first.engine.archive(id, abortSignal)
 		await first.engine.close(deadlines())
 
 		// Act
 		const second = await openEngine({ home: first.home })
 		const reopened = second.engine.get(id)
-		const unarchiving = second.engine.unarchive('run-000000000000', signal)
+		const unarchiving = second.engine.unarchive('run-000000000000', abortSignal)
 
 		// Assert
 		expect(reopened.archivedAt).toBe(archived.archivedAt)
@@ -277,14 +280,14 @@ mailbox.send({ type: 'succeeded' })
 		const { deployment, engine } = await openEngine()
 		await deployTestApp(
 			deployment,
-			{ main: runtimeScript(`await mailbox.readStart(signal)\nawait new Promise(() => undefined)`) },
+			{ main: runtimeScript(`await mailbox.readStart(abortSignal)\nawait new Promise(() => undefined)`) },
 			{ triggers: [{ kind: 'user', id: 'greet', workflow: 'greet' }] },
 		)
-		const { id } = await engine.startRun({ ...userRun('greet'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('greet'), abortSignal })
 		await untilStatus(engine, id, 'running')
 
 		// Act
-		const archiving = engine.archive(id, signal)
+		const archiving = engine.archive(id, abortSignal)
 
 		// Assert
 		await expect(archiving).rejects.toThrow(`Run ${id} is running.`)
@@ -305,17 +308,17 @@ if (!restarted) {
 	await new Promise((resolve) => setTimeout(resolve, duration.of('300ms').to('ms')))
 	mailbox.send({ type: 'failed', error: 'A parallel branch threw.' })
 } else {
-	await mailbox.answer('later', signal)
+	await mailbox.answer('later', abortSignal)
 	event('woke', 'woke', { early: Date.now() < Date.parse(at) })
 	mailbox.send({ type: 'succeeded' })
 }
 `),
 		})
-		const { id } = await engine.startRun({ ...userRun('later'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('later'), abortSignal })
 		await untilStatus(engine, id, 'failed')
 
 		// Act
-		await engine.restart(id, signal)
+		await engine.restart(id, abortSignal)
 		await untilStatus(engine, id, 'succeeded')
 
 		// Assert
@@ -333,14 +336,14 @@ if (!restarted) {
 		})
 
 		// Act
-		const { id } = await engine.startRun({ ...userRun('broken'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('broken'), abortSignal })
 		const failed = await untilStatus(engine, id, 'failed')
 
 		// Assert
 		expect(failed.error).toBe('The plan was rejected.')
 		// The sandbox goes after the outcome is saved.
 		await vi.waitFor(async () => {
-			expect(await backend.list(signal)).toEqual([])
+			expect(await backend.list(abortSignal)).toEqual([])
 		})
 	})
 
@@ -350,7 +353,7 @@ if (!restarted) {
 		await deployTestApp(deployment, { crash: runtimeScript(`console.error('out of cheese')\nprocess.exit(2)`) })
 
 		// Act
-		const { id } = await engine.startRun({ ...userRun('crash'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('crash'), abortSignal })
 		const failed = await untilStatus(engine, id, 'failed')
 
 		// Assert
@@ -380,8 +383,8 @@ if (!restarted) {
 		const { version } = await deployTestApp(deployed.deployment, { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) })
 
 		// Act
-		const undeployed = empty.engine.startRun({ ...userRun('hello'), abortSignal: signal })
-		const unlisted = deployed.engine.startRun({ ...userRun('missing'), abortSignal: signal })
+		const undeployed = empty.engine.startRun({ ...userRun('hello'), abortSignal })
+		const unlisted = deployed.engine.startRun({ ...userRun('missing'), abortSignal })
 
 		// Assert
 		await expect(undeployed).rejects.toMatchObject({ code: 'not-found', message: 'There is no app: deploy it first.' })
@@ -396,17 +399,17 @@ if (!restarted) {
 		// Arrange
 		const { deployment, engine, backend } = await openEngine()
 		await deployTestApp(deployment, { ask: askAndEcho })
-		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(engine, id, 'story')
 		const sandbox = engine.get(id).sandbox?.id ?? ''
 		const [runtime = 0] = await pidsOf(backend.root, sandbox)
 
 		// Act
-		const stopped = await engine.stop(id, signal)
+		const stopped = await engine.stop(id, abortSignal)
 
 		// Assert
 		expect(stopped).toMatchObject({ status: 'stopped', pending: [] })
-		expect(await backend.list(signal)).toEqual([])
+		expect(await backend.list(abortSignal)).toEqual([])
 		await vi.waitFor(() => {
 			expect(isAlive(runtime)).toBe(false)
 		})
@@ -416,7 +419,7 @@ if (!restarted) {
 		// Arrange
 		const { deployment, engine, backend } = await openEngine()
 		await deployTestApp(deployment, { ask: askAndEcho })
-		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(engine, id, 'story')
 
 		// Act
@@ -426,7 +429,7 @@ if (!restarted) {
 		await expect(stopping).rejects.toThrow('Ctrl+C')
 		await untilStatus(engine, id, 'stopped')
 		await vi.waitFor(async () => {
-			expect(await backend.list(signal)).toEqual([])
+			expect(await backend.list(abortSignal)).toEqual([])
 		})
 	})
 
@@ -437,17 +440,17 @@ if (!restarted) {
 		const { deployment, engine } = await openEngine({
 			wrapStore: (store) => ({
 				...store,
-				saveApp: async (id, tarball, abortSignal) => {
+				saveApp: async (id, tarball, saveAbortSignal) => {
 					copyStarted.resolve(undefined)
 					await copying.promise
-					return store.saveApp(id, tarball, abortSignal)
+					return store.saveApp(id, tarball, saveAbortSignal)
 				},
 			}),
 		})
 		const first = await deployTestApp(deployment, { ask: askAndEcho })
 
 		// Act
-		const starting = engine.startRun({ ...userRun('ask'), abortSignal: signal })
+		const starting = engine.startRun({ ...userRun('ask'), abortSignal })
 		await copyStarted.promise
 		await deployTestApp(deployment, { ask: askAndEcho, other: runtimeScript('') })
 		const keptWhileCopying = existsSync(first.tarball)
@@ -477,15 +480,15 @@ if (!restarted) {
 			}),
 		})
 		await deployTestApp(deployment, { ask: askAndEcho })
-		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(engine, id, 'story')
-		await engine.stop(id, signal)
+		await engine.stop(id, abortSignal)
 
 		holding = true
 
 		// Act
-		const restarting = engine.restart(id, signal)
-		const stopping = engine.stop(id, signal)
+		const restarting = engine.restart(id, abortSignal)
+		const stopping = engine.stop(id, abortSignal)
 		held.resolve(undefined)
 		await restarting
 		const stopped = await stopping
@@ -494,20 +497,20 @@ if (!restarted) {
 		expect(stopped.status).toBe('stopped')
 		await delay(duration.of('500ms').to('ms'))
 		expect(engine.get(id).status).toBe('stopped')
-		expect(await backend.list(signal)).toEqual([])
+		expect(await backend.list(abortSignal)).toEqual([])
 	})
 
 	test('refuses a second resume while the first is under way', async () => {
 		// Arrange
 		const first = await openEngine()
 		await deployTestApp(first.deployment, { ask: askAndEcho })
-		const { id } = await first.engine.startRun({ ...userRun('ask'), abortSignal: signal })
+		const { id } = await first.engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(first.engine, id, 'story')
 		await first.engine.close(deadlines())
 		const second = await openEngine({ home: first.home })
 
 		// Act
-		const resumes = await Promise.allSettled([second.engine.resume(id, signal), second.engine.resume(id, signal)])
+		const resumes = await Promise.allSettled([second.engine.resume(id, abortSignal), second.engine.resume(id, abortSignal)])
 
 		// Assert
 		expect(resumes.map((resume) => resume.status)).toEqual(['fulfilled', 'rejected'])
@@ -518,14 +521,14 @@ if (!restarted) {
 		// Arrange
 		const first = await openEngine()
 		await deployTestApp(first.deployment, { ask: askAndEcho })
-		const { id } = await first.engine.startRun({ ...userRun('ask'), abortSignal: signal })
+		const { id } = await first.engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(first.engine, id, 'story')
 		await first.engine.close(deadlines())
 		const second = await openEngine({ home: first.home })
 
 		// Act
-		const resumed = await second.engine.resume(id, signal)
-		await second.engine.answer(id, 'story', 'after the restart', signal)
+		const resumed = await second.engine.resume(id, abortSignal)
+		await second.engine.answer(id, 'story', 'after the restart', abortSignal)
 		await untilStatus(second.engine, id, 'succeeded')
 
 		// Assert
@@ -537,15 +540,15 @@ if (!restarted) {
 		// Arrange
 		const { deployment, engine } = await openEngine()
 		await deployTestApp(deployment, { ask: askAndEcho })
-		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal: signal })
+		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(engine, id, 'story')
-		await engine.stop(id, signal)
+		await engine.stop(id, abortSignal)
 		await deployTestApp(deployment, { ask: runtimeScript(`mailbox.send({ type: 'failed', error: 'the new version' })`) })
 
 		// Act
-		await engine.restart(id, signal)
+		await engine.restart(id, abortSignal)
 		await untilPending(engine, id, 'story')
-		await engine.answer(id, 'story', 'second try', signal)
+		await engine.answer(id, 'story', 'second try', abortSignal)
 		await untilStatus(engine, id, 'succeeded')
 
 		// Assert

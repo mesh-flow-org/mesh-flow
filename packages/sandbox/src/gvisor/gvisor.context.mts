@@ -8,5 +8,5 @@ export interface GvisorContext {
 	readonly layout: Layout
 	readonly lifetime: BackendLifetime
 	/** Kills and deletes the container, and removes everything of it on disk. */
-	remove(id: string, signal: AbortSignal): Promise<void>
+	remove(id: string, abortSignal: AbortSignal): Promise<void>
 }

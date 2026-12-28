@@ -66,7 +66,7 @@ function log(message: string): void {
 	console.error(message)
 }
 
-function requestSignal(): AbortSignal {
+function requestAbortSignal(): AbortSignal {
 	return requestTimeout.toAbortSignal()
 }
 
@@ -137,8 +137,8 @@ export async function main(argv: readonly string[]): Promise<void> {
 			const directory = path.resolve(options.directory)
 			const deployed = await withPackedApp(
 				path.resolve(directory, folder),
-				(tarball) => client().deploy(tarball, requestSignal()),
-				requestSignal(),
+				(tarball) => client().deploy(tarball, requestAbortSignal()),
+				requestAbortSignal(),
 			)
 			console.log(deployed.version)
 			reportMissing(deployed.missing)
@@ -219,7 +219,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 		.requiredOption('-p, --parameters <json>', "the workflow's parameters, or a webhook's payload: JSON, or @file")
 		.action(async (kind: TriggerKind, id: string, options: { parameters: string }) => {
 			const input = await readJsonOrFile(options.parameters)
-			const record = await client().startRun({ trigger: { kind, id }, input, abortSignal: requestSignal() })
+			const record = await client().startRun({ trigger: { kind, id }, input, abortSignal: requestAbortSignal() })
 			console.log(formatRunLine(record))
 		})
 
@@ -227,7 +227,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 		.command('triggers')
 		.description("Lists the workflows and triggers of the app's current version.")
 		.action(async () => {
-			const deployed = await deployedApp(client(), requestSignal())
+			const deployed = await deployedApp(client(), requestAbortSignal())
 			console.log(formatDescription(deployed.manifest.description))
 		})
 
@@ -235,7 +235,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 		.command('app')
 		.description("Shows the app's current version and when it was built.")
 		.action(async () => {
-			const { version, manifest } = await deployedApp(client(), requestSignal())
+			const { version, manifest } = await deployedApp(client(), requestAbortSignal())
 			console.log(`${version}  built ${manifest.builtAt}`)
 		})
 
@@ -249,7 +249,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 		.action(async (webhook: string, options: { generate?: boolean }) => {
 			const secret = options.generate ? randomBytes(generatedSecretBytes).toString('hex') : (await text(process.stdin)).trim()
 			if (secret.length === 0) throw new Error('No secret on stdin. Pipe one in, or use --generate.')
-			const abortSignal = requestSignal()
+			const abortSignal = requestAbortSignal()
 			const secrets = openWebhookSecrets((await gatewayHome(abortSignal)).credentials)
 			await secrets.set(WebhookName.parse(webhook), secret, abortSignal)
 			if (options.generate) console.log(secret)
@@ -273,7 +273,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 		.option('--archived', 'list the archived runs instead')
 		.action(async ({ archived }: { archived?: boolean }) => {
 			const showArchived = archived === true
-			for (const record of await client().list(requestSignal())) {
+			for (const record of await client().list(requestAbortSignal())) {
 				const isArchived = record.archivedAt !== undefined
 				if (isArchived === showArchived) console.log(formatRunLine(record))
 			}
@@ -284,7 +284,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 		.description('Shows a run, with what it waits for.')
 		.argument('<run>')
 		.action(async (run: string) => {
-			const abortSignal = requestSignal()
+			const abortSignal = requestAbortSignal()
 			const record = await client().get(run, abortSignal)
 			const waitsForSignIn = record.pending.some((request) => request.kind === 'login')
 			console.log(formatRun(record, waitsForSignIn ? await client().signIns(abortSignal) : []))
@@ -295,7 +295,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 		.description("Prints a run's events as JSON lines.")
 		.argument('<run>')
 		.action(async (run: string) => {
-			for (const event of await client().events(run, requestSignal())) {
+			for (const event of await client().events(run, requestAbortSignal())) {
 				console.log(JSON.stringify(event))
 			}
 		})
@@ -307,7 +307,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 		.argument('<request>')
 		.argument('<value>', 'the answer, as JSON', parseJson)
 		.action(async (run: string, request: string, value: unknown) => {
-			console.log(formatRunLine(await client().answer(run, request, value, requestSignal())))
+			console.log(formatRunLine(await client().answer(run, request, value, requestAbortSignal())))
 		})
 
 	for (const action of ['stop', 'resume', 'restart', 'archive', 'unarchive'] as const) {
@@ -316,7 +316,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 			.description(actionDescriptions[action])
 			.argument('<run>')
 			.action(async (run: string) => {
-				console.log(formatRunLine(await client()[action](run, requestSignal())))
+				console.log(formatRunLine(await client()[action](run, requestAbortSignal())))
 			})
 	}
 

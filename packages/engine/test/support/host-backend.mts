@@ -60,7 +60,7 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 
 	const remove = async (id: string): Promise<void> => {
 		if (existsSync(stateFile(id))) {
-			for (const pid of (await readState(id)).pids) signalGroup(pid, 'SIGKILL')
+			for (const pid of (await readState(id)).pids) sendToProcessGroup(pid, 'SIGKILL')
 		}
 		// A killed process can still write a file while it goes, which fails one rm with ENOTEMPTY.
 		await rm(path.join(root, id), { recursive: true, force: true, maxRetries: 5 })
@@ -72,7 +72,7 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 		const files = path.join(root, id, 'files')
 		const map = (value: string) => value.replaceAll(hostSandboxRoot, `${files}/`)
 		const mapOptions = (options: ExecOptions): ExecOptions => ({
-			signal: options.signal,
+			abortSignal: options.abortSignal,
 			workingDirectory: options.workingDirectory === undefined ? undefined : map(options.workingDirectory),
 			environment: Object.fromEntries(Object.entries(options.environment ?? {}).map(([key, value]) => [key, map(value)])),
 		})
@@ -80,7 +80,7 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 			id,
 			exec: (command, options) => execOnHost([map(command[0]), ...command.slice(1).map(map)], mapOptions(options)),
 			async startInBackground(command: Command, options: StartInBackgroundOptions) {
-				options.signal.throwIfAborted()
+				options.abortSignal.throwIfAborted()
 				const mapped = mapOptions(options)
 				const log = openSync(map(options.logFile ?? '/dev/null'), 'a')
 				const [program, ...commandArguments] = command.map(map)
@@ -100,17 +100,17 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 				const state = await readState(id)
 				await writeState(id, { ...state, pids: [...state.pids, child.pid] })
 			},
-			readFile: (file, signal) => readFile(map(file), { encoding: 'utf8', signal }),
-			async writeFile(file, content, signal) {
+			readFile: (file, abortSignal) => readFile(map(file), { encoding: 'utf8', signal: abortSignal }),
+			async writeFile(file, content, abortSignal) {
 				// Like the real backends: the parent folder has to be there.
 				const target = map(file)
-				await writeFile(`${target}.tmp`, content, { signal })
+				await writeFile(`${target}.tmp`, content, { signal: abortSignal })
 				await rename(`${target}.tmp`, target)
 			},
-			async pause(signal) {
-				signal.throwIfAborted()
+			async pause(abortSignal) {
+				abortSignal.throwIfAborted()
 				const state = await readState(id)
-				for (const pid of state.pids) signalGroup(pid, 'SIGSTOP')
+				for (const pid of state.pids) sendToProcessGroup(pid, 'SIGSTOP')
 				await writeState(id, { ...state, state: 'paused' })
 				running.delete(id)
 				return { backend: 'gvisor', id, specification: state.specification } satisfies PausedSandbox
@@ -124,18 +124,18 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 	return {
 		name: 'gvisor',
 		root,
-		async create(specification, signal) {
-			signal.throwIfAborted()
+		async create(specification, abortSignal) {
+			abortSignal.throwIfAborted()
 			if (closed) throw new Error('This sandbox backend is closed.')
 			const id = `mesh-flow-${randomBytes(6).toString('hex')}`
 			await mkdir(path.join(root, id, 'files'), { recursive: true })
 			await writeState(id, { state: 'running', pids: [], specification })
 			return open(id)
 		},
-		async resume(paused, signal) {
-			signal.throwIfAborted()
+		async resume(paused, abortSignal) {
+			abortSignal.throwIfAborted()
 			const state = await readState(paused.id)
-			for (const pid of state.pids) signalGroup(pid, 'SIGCONT')
+			for (const pid of state.pids) sendToProcessGroup(pid, 'SIGCONT')
 			await writeState(paused.id, { ...state, state: 'running' })
 			return open(paused.id)
 		},
@@ -167,9 +167,10 @@ export async function pidsOf(root: string, id: string): Promise<readonly number[
 	return HostSandboxState.parse(JSON.parse(await readFile(path.join(root, id, 'state.json'), 'utf8'))).pids
 }
 
-function signalGroup(pid: number, signal: NodeJS.Signals): void {
+/** Sends `processSignal` to the process group led by `pid`, if it is still there. */
+function sendToProcessGroup(pid: number, processSignal: NodeJS.Signals): void {
 	try {
-		process.kill(-pid, signal)
+		process.kill(-pid, processSignal)
 	} catch {
 		// Gone already.
 	}
@@ -181,7 +182,7 @@ function execOnHost(command: Command, options: ExecOptions): Promise<ExecResult>
 		execFile(
 			program,
 			commandArguments,
-			{ cwd: options.workingDirectory, env: { ...process.env, ...options.environment }, signal: options.signal },
+			{ cwd: options.workingDirectory, env: { ...process.env, ...options.environment }, signal: options.abortSignal },
 			(error, stdout, stderr) => {
 				if (error && typeof error.code !== 'number') reject(error)
 				else resolve({ exitCode: typeof error?.code === 'number' ? error.code : 0, stdout, stderr })

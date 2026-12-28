@@ -33,8 +33,8 @@ type Begun = { readonly workflow: AnyWorkflow; readonly parameters: unknown } | 
 export async function startFromEngine(app: MeshFlowApp, environment: NodeJS.ProcessEnv = process.env): Promise<void> {
 	const channel = RuntimeMailbox.fromEnvironment(environment)
 	const controller = new AbortController()
-	const stop = (signal: NodeJS.Signals) => {
-		controller.abort(new Error(`The run was stopped (${signal}).`))
+	const stop = (processSignal: NodeJS.Signals) => {
+		controller.abort(new Error(`The run was stopped (${processSignal}).`))
 	}
 	process.once('SIGTERM', stop)
 	process.once('SIGINT', stop)

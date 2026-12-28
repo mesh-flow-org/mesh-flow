@@ -35,10 +35,10 @@ describe('replaceFile', () => {
 	test('replaces the file with the new text', async () => {
 		// Arrange
 		const file = path.join(await temporaryDirectory(), 'settings.json')
-		await replaceFile(file, 'old', { abortSignal: abortSignal })
+		await replaceFile(file, 'old', { abortSignal })
 
 		// Act
-		await replaceFile(file, 'new', { mode: 0o600, abortSignal: abortSignal })
+		await replaceFile(file, 'new', { mode: 0o600, abortSignal })
 
 		// Assert
 		expect(await readFile(file, 'utf8')).toBe('new')

@@ -20,7 +20,7 @@ export type Delivery =
 
 /** How the runtime starts: where, with what environment, and the signal bounding the start. */
 export interface StartRuntimeOptions {
-	readonly signal: AbortSignal
+	readonly abortSignal: AbortSignal
 	readonly workingDirectory: string
 	readonly environment: Readonly<Record<string, string>>
 }
@@ -65,7 +65,7 @@ export class SandboxChannel {
 	async startRuntime(command: Command, options: StartRuntimeOptions): Promise<void> {
 		const recordPid = 'pidFile=$1; shift; echo $$ > "$pidFile"; exec "$@"'
 		await this.#sandbox.startInBackground(['sh', '-c', recordPid, 'sh', this.#layout.pidFile, ...command], {
-			signal: options.signal,
+			abortSignal: options.abortSignal,
 			workingDirectory: options.workingDirectory,
 			environment: { ...options.environment, [mailboxEnvironmentVariable]: this.#layout.directory },
 			logFile: this.#layout.logFile,
@@ -76,11 +76,11 @@ export class SandboxChannel {
 	 * Waits up to {@link longestPoll} for messages after the first `cursor` lines. A line still
 	 * being written is left for the next poll.
 	 */
-	async poll(cursor: number, signal: AbortSignal): Promise<Delivery> {
+	async poll(cursor: number, abortSignal: AbortSignal): Promise<Delivery> {
 		const tries = String(longestPoll.to('ms') / pollInterval.to('ms'))
 		const { outbox, pidFile, polls } = this.#layout
 		const command: Command = ['sh', '-c', pollScript, 'sh', outbox, pidFile, String(cursor), tries, polls]
-		const result = await this.#sandbox.exec(command, { signal })
+		const result = await this.#sandbox.exec(command, { abortSignal })
 		if (result.exitCode === runtimeGoneExitCode) return { kind: 'gone' }
 		if (result.exitCode !== 0) throw new Error(`Reading the runtime's outbox failed (${String(result.exitCode)}): ${result.stderr.trim()}`)
 		const lines = result.stdout.split('\n').slice(0, -1)
@@ -92,8 +92,8 @@ export class SandboxChannel {
 	 * Ends every poll still running in the sandbox, so nothing an exec started is left in it.
 	 * Call it after aborting the poll and before pausing the sandbox.
 	 */
-	async stopPolls(signal: AbortSignal): Promise<void> {
-		await this.#run(['sh', '-c', stopPollsScript, 'sh', this.#layout.polls], signal)
+	async stopPolls(abortSignal: AbortSignal): Promise<void> {
+		await this.#run(['sh', '-c', stopPollsScript, 'sh', this.#layout.polls], abortSignal)
 	}
 
 	/** Stages a body a call fetched, such as a package, where its answer tells the runtime to look. */
@@ -112,18 +112,18 @@ export class SandboxChannel {
 	}
 
 	/** Writes the answer to a request where the runtime looks for it. */
-	async answer(requestId: string, reply: Answer, signal: AbortSignal): Promise<void> {
-		await this.#sandbox.writeFile(answerFile(this.#layout, requestId), JSON.stringify(reply), signal)
+	async answer(requestId: string, reply: Answer, abortSignal: AbortSignal): Promise<void> {
+		await this.#sandbox.writeFile(answerFile(this.#layout, requestId), JSON.stringify(reply), abortSignal)
 	}
 
 	/** The end of the runtime's log, for an error message. */
-	async logTail(signal: AbortSignal): Promise<string> {
-		const result = await this.#sandbox.exec(['tail', '-n', String(tailLines), this.#layout.logFile], { signal })
+	async logTail(abortSignal: AbortSignal): Promise<string> {
+		const result = await this.#sandbox.exec(['tail', '-n', String(tailLines), this.#layout.logFile], { abortSignal })
 		return result.stdout.trim()
 	}
 
-	async #run(command: Command, signal: AbortSignal): Promise<void> {
-		const result = await this.#sandbox.exec(command, { signal })
+	async #run(command: Command, abortSignal: AbortSignal): Promise<void> {
+		const result = await this.#sandbox.exec(command, { abortSignal })
 		if (result.exitCode !== 0) throw new Error(`${command.join(' ')} failed in the sandbox: ${result.stderr.trim()}`)
 	}
 }

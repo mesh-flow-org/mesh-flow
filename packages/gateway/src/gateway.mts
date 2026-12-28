@@ -566,18 +566,18 @@ export function openGateway(options: GatewayOptions): Gateway {
 							},
 						},
 						value: {
-							answer: async (callSignal) => {
+							answer: async (callAbortSignal) => {
 								try {
 									// A tool that ignores its signal can't hold up a stop.
-									const { result, staged } = await untilAborted(perform(runId, state, rotated, message, callSignal), callSignal)
+									const { result, staged } = await untilAborted(perform(runId, state, rotated, message, callAbortSignal), callAbortSignal)
 									const answer: CallAnswer = { next, outcome: { ok: true, result: result ?? null } }
 									return staged === undefined ? { answer } : { answer, staged }
 								} catch (error) {
 									return {
 										answer: {
 											next,
-											outcome: callSignal.aborted
-												? { ok: false, error: `The call was stopped: ${messageOf(callSignal.reason)}` }
+											outcome: callAbortSignal.aborted
+												? { ok: false, error: `The call was stopped: ${messageOf(callAbortSignal.reason)}` }
 												: failedOutcome(error),
 										},
 									}

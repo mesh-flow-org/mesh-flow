@@ -91,11 +91,11 @@ function stoppedWith(abortSignal: AbortSignal): Error {
 }
 
 /** Stops git and the helpers it started. */
-function killTree(pid: number | undefined, signal: NodeJS.Signals = 'SIGTERM'): void {
+function killTree(pid: number | undefined, processSignal: NodeJS.Signals = 'SIGTERM'): void {
 	if (pid === undefined) return
 	try {
 		if (process.platform === 'win32') void execa('taskkill', ['/pid', String(pid), '/T', '/F'], { reject: false })
-		else process.kill(-pid, signal)
+		else process.kill(-pid, processSignal)
 	} catch {
 		// Already gone.
 	}

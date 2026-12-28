@@ -568,9 +568,9 @@ describe.skipIf(onWindows)('package proxy', () => {
 
 	test('stops promptly while a fetch never settles', async () => {
 		// Arrange
-		let fetchSignal: AbortSignal | undefined
+		let fetchAbortSignal: AbortSignal | undefined
 		const fetch = vi.fn<Fetch>((_request, abortSignal) => {
-			fetchSignal = abortSignal
+			fetchAbortSignal = abortSignal
 			return new Promise<Answered>(() => undefined)
 		})
 		const { environment, stop } = await proxyWith(fetch)
@@ -587,7 +587,7 @@ describe.skipIf(onWindows)('package proxy', () => {
 		await curling.catch(() => undefined)
 
 		// Assert
-		expect(fetchSignal?.aborted).toBe(true)
+		expect(fetchAbortSignal?.aborted).toBe(true)
 		expect(Date.now() - started).toBeLessThan(promptly.to('ms'))
 	})
 })
