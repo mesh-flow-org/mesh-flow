@@ -224,7 +224,8 @@ await developer.loop`
 Every mount and imported Markdown file has a `.search`: a tool for an agent, and a function for code.
 
 ```ts
-import { mount } from '@mesh-flow/core'
+import { mount, succeed } from '@mesh-flow/core'
+import { developer } from './agents.mts'
 import guide from './prompts/guide.md'
 
 const schemas = mount('./schemas')
@@ -239,13 +240,20 @@ const tables = await schemas.search({
 const views = await schemas.search({ files: '**/*.view.json' })
 
 // Each hit in Markdown says which headings it falls under, such as `# Guide > ## Commits`.
-const { hits } = await guide.search({ query: 'commit message' })
+const commits = await guide.search({ query: 'commit message' })
+
+await developer.loop`
+	Add a column for the discount. These files create tables: ${tables.files.join(', ')}.
+	They're used by ${views.files.join(', ')}, and this is how we commit: ${commits}.
+	Look up anything else with ${schemas.search} and ${guide.search}.
+	When you're done, ${succeed()}.
+`
 ```
 
 - `query` is plain text, matched line by line without looking at case. `regex: true` reads it as a regular expression, `caseSensitive: true` looks at case. Regular expressions run on [RE2](https://github.com/le0pard/re2js), so no pattern an agent writes can hang the run; it has no lookaround or backreferences.
-- `files` is a glob relative to the mounted folder. Without a slash it matches in subfolders too. A mounted file and imported Markdown don't take it.
-- A result has `total`, `hits` (path, line number, text, the lines before and after, and the `heading` in Markdown) and `files`. An agent gets it as text, the way `grep` prints it. Nothing found is a result, not an error.
-- A long result is cut to the first 50 lines or 200 files, or less when those are long. Everything is then in a workspace file, `fullResult`.
+- `files` is a glob relative to the mounted folder: `*`, `**` between slashes, `?`, `{a,b}` and `[abc]`. Without a slash it matches in subfolders too (`./*.sql` doesn't), and hidden files count. A mounted file and imported Markdown don't take it.
+- A result has `total`, `hits` (path, line number, text, the lines before and after, and the `heading` in Markdown) and `files`. An agent gets it as text, the way `grep` prints it. Nothing found is a result, not an error. Markdown over a million characters is searched without headings, and a file over 100 MB isn't searched but named in `skipped`.
+- A long result is cut to the first 50 lines or 200 files, or less when those are long. Every match is then in a workspace file, `fullResult`. A line over 300 characters is cut to the part around the match, there too.
 - An agent sees the tool under the mount's name: `searchSchemas` for `./schemas`, `searchGuide` for `guide.md`. Two different mounts of one name can't be in one loop.
 - A loop with the tool starts over when the mounted content changes, also when its prompt doesn't name the path.
 
@@ -496,7 +504,7 @@ Parameters that don't fit fail the run before the body starts. Under the engine 
 
 ## Reruns
 
-When a run starts again on the same agents' store, as after a crash, a loop is the same loop when its call site, the dependency nodes around it, its count there and what the agent gets (model, reasoning, system prompt and template, as rendered, and the content of the mounts it can search) are the same. The call site is the place in the source. That holds in a built app too, because `mesh-flow build` ships a source map with it: rebuilding doesn't change the call site, but an edit above the call in the same file does. Workspace files and folders render as absolute paths, so a rerun has to use the same workspace directory; under the engine it always does. Then:
+When a run starts again on the same agents' store, as after a crash, a loop is the same loop when its call site, the dependency nodes around it, its count there and what the agent gets (model, reasoning, system prompt and template, as rendered, and what its tools name in `reads`, such as the content of a mount it can search) are the same. The call site is the place in the source. That holds in a built app too, because `mesh-flow build` ships a source map with it: rebuilding doesn't change the call site, but an edit above the call in the same file does. Workspace files and folders render as absolute paths, so a rerun has to use the same workspace directory; under the engine it always does. Then:
 - a loop that finished returns the result it finished with, without asking the model or a human again. Results are kept as JSON: one that JSON would change, such as a `Date` or a `bigint` from a schema's transform, isn't kept, and that loop runs again;
 - a loop that didn't finish goes on from its conversation, with what the agent did so far, and its `turns` limit counts from 0 again;
 - work the earlier attempt left running, such as a model request cut off by the crash, is stopped first, so it never runs outside its loop.

@@ -208,8 +208,8 @@ function mountOf(specifier: string): string {
 }
 
 /**
- * An app repository whose entry imports `workflows/run.mts` and prints its `printed`, or what that returns, when asked to,
- * with `@mesh-flow/core` installed and, unless left out, git set up.
+ * An app repository whose entry imports `workflows/run.mts` and prints its `printed`, or what that
+ * returns, when asked to, with `@mesh-flow/core` installed and, unless left out, git set up.
  */
 async function mountingApp(files: Record<string, string>, options: { readonly git?: boolean } = {}): Promise<string> {
 	const entry = `import { printed } from './workflows/run.mts'

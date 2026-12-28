@@ -62,8 +62,11 @@ export interface AnyTool {
 	readonly [toolSpecification]: ToolSpecification
 }
 
-/** Names that every model provider accepts for a tool. */
-const toolNamePattern = /^[A-Za-z][\w-]{0,63}$/
+/** What every model provider accepts in a tool's name. */
+const toolNamePattern = /^[A-Za-z][\w-]*$/
+
+/** The longest tool name every model provider accepts. */
+export const maxToolNameLength = 64
 
 /**
  * Defines a tool. The action gets input that matches `input`, and the tool's signal.
@@ -130,8 +133,8 @@ export function toolOf<Input, Output>(specification: ToolSpecification): Tool<In
 
 /** Throws when `name` isn't a tool name every model provider accepts. */
 export function assertToolName(name: string): void {
-	if (!toolNamePattern.test(name))
-		throw new Error(`Tool name ${name} doesn't work for every model provider: use letters, digits, _ and -, up to 64.`)
+	if (!toolNamePattern.test(name) || name.length > maxToolNameLength)
+		throw new Error(`Tool name ${name} doesn't work for every model provider: use letters, digits, _ and -, up to ${maxToolNameLength}.`)
 }
 
 /** Whether a value is a tool made by {@link tool}. */

@@ -56,9 +56,9 @@ const fingerprintLength = 16
  * call site ran there.
  *
  * In the store, the key also holds a fingerprint of what the agent gets: model, reasoning, system
- * prompt and template, as rendered, and what its tools read (`reads`). A loop that finished in an earlier attempt with the same input
- * returns its kept result; a loop whose input changed, such as the next item of a list that grew,
- * starts over.
+ * prompt and template, as rendered, and what its tools read (`reads`). A loop that finished in an
+ * earlier attempt with the same input returns its kept result; a loop whose input changed, such as
+ * the next item of a list that grew, starts over.
  */
 export async function runLoop(
 	agent: LoopAgent,
@@ -91,7 +91,13 @@ export async function runLoop(
 /** What the agent gets in a loop, in short: a different input never shares a conversation or a kept result. */
 function fingerprint(agent: LoopAgent, system: LoopTemplate | undefined, template: LoopTemplate): string {
 	const reads = uniqueTools([...template.tools, ...(system?.tools ?? [])]).flatMap((each) => each.reads ?? [])
-	const input = JSON.stringify([agent.model, agent.reasoning ?? null, system?.text ?? null, template.text, reads])
+	const input = JSON.stringify([
+		agent.model,
+		agent.reasoning ?? null,
+		system?.text ?? null,
+		template.text,
+		...(reads.length === 0 ? [] : [reads]),
+	])
 	return createHash('sha256').update(input).digest('hex').slice(0, fingerprintLength)
 }
 

@@ -1,3 +1,4 @@
+import { counted } from '../render/counted.mts'
 import { toPrompt } from '../render/to-prompt.mts'
 import type { SearchHit } from './search-files.mts'
 
@@ -13,18 +14,20 @@ export interface SearchResult {
 	readonly hits: readonly SearchHit[]
 	/** The files with a match, or the files found, absolute. Only those in this part of the result. */
 	readonly files: readonly string[]
-	/** The file in the run's workspace with everything, as text, when this is only the first part. */
+	/** Files too large to search, over 100 MB. They may hold more. */
+	readonly skipped: readonly string[]
+	/** The file in the run's workspace with everything, as text, when this is only the first part. Very long lines are cut in it too. */
 	readonly fullResult?: string
 	[toPrompt](): string
 }
 
 /** Everything a search found, before it's cut to what an agent gets. */
 export type Found =
-	| { readonly kind: 'lines'; readonly hits: readonly SearchHit[] }
+	| { readonly kind: 'lines'; readonly hits: readonly SearchHit[]; readonly skipped: readonly string[] }
 	| { readonly kind: 'files'; readonly files: readonly string[] }
 
 /** The most matching lines in a result. */
-const maxHits = 50
+export const maxHits = 50
 
 /** The most files in a result of file names. */
 const maxFiles = 200
@@ -40,19 +43,25 @@ export async function searchResult(found: Found, writeFull: (text: string) => Pr
 	const shown = firstPart(found)
 	const total = countOf(found)
 	const fullResult = countOf(shown) < total ? await writeFull(`${textOf(found)}\n`) : undefined
-	const text = () => {
-		const things = found.kind === 'lines' ? 'matching lines' : 'files'
-		if (total === 0) return `No ${things} found.`
-		if (countOf(shown) === total) return `${String(total)} ${things}:\n\n${textOf(shown)}`
+	const skipped = found.kind === 'lines' ? found.skipped : []
+	const render = () => {
+		const tooLarge = skipped.length === 0 ? '' : `\n\nNot searched, because they're too large: ${skipped.join(', ')}`
+		return `${renderFound()}${tooLarge}`
+	}
+	const renderFound = () => {
+		const noun = found.kind === 'lines' ? 'matching line' : 'file'
+		if (total === 0) return `No ${noun}s found.`
+		if (countOf(shown) === total) return `${counted(total, noun)}:\n\n${textOf(shown)}`
 		const rest = fullResult === undefined ? 'Narrow the search to see the rest.' : `All of them are in ${fullResult}.`
-		return `${String(total)} ${things}, of which the first ${String(countOf(shown))}. ${rest}\n\n${textOf(shown)}`
+		return `${counted(total, noun)}, of which the first ${countOf(shown)}. ${rest}\n\n${textOf(shown)}`
 	}
 	return Object.freeze({
 		total,
 		hits: shown.kind === 'lines' ? shown.hits : [],
 		files: shown.kind === 'files' ? shown.files : [...new Set(shown.hits.map((hit) => hit.path))],
+		skipped,
 		...(fullResult === undefined ? {} : { fullResult }),
-		[toPrompt]: text,
+		[toPrompt]: render,
 	})
 }
 
@@ -63,7 +72,7 @@ function countOf(found: Found): number {
 /** The first hits or files that fit, and always at least one. */
 function firstPart(found: Found): Found {
 	if (found.kind === 'files') return { kind: 'files', files: fitting(found.files, maxFiles, (file) => file.length) }
-	return { kind: 'lines', hits: fitting(found.hits, maxHits, (hit) => textOfHits([hit]).length) }
+	return { kind: 'lines', skipped: found.skipped, hits: fitting(found.hits, maxHits, (hit) => textOfHits([hit]).length) }
 }
 
 function fitting<Item>(items: readonly Item[], maxItems: number, lengthOf: (item: Item) => number): readonly Item[] {
@@ -93,15 +102,18 @@ function textOfHits(hits: readonly SearchHit[]): string {
 		const newFile = previous?.path !== hit.path
 		const newHeading = newFile || previous?.heading !== hit.heading
 		const first = hit.line - hit.before.length
-		if (newHeading || !lines.has(first - 1)) endBlock()
+		if (newHeading || !(lines.has(first) || lines.has(first - 1))) endBlock()
 		if (newFile) blocks.push(hit.path)
 		if (newHeading && hit.heading !== undefined) blocks.push(hit.heading)
 		for (const [index, text] of hit.before.entries()) {
 			const line = first + index
-			if (!lines.has(line)) lines.set(line, `${String(line)}- ${text}`)
+			if (!lines.has(line)) lines.set(line, `${line}- ${text}`)
 		}
-		lines.set(hit.line, `${String(hit.line)}: ${hit.text}`)
-		for (const [index, text] of hit.after.entries()) lines.set(hit.line + 1 + index, `${String(hit.line + 1 + index)}- ${text}`)
+		lines.set(hit.line, `${hit.line}: ${hit.text}`)
+		for (const [index, text] of hit.after.entries()) {
+			const line = hit.line + 1 + index
+			lines.set(line, `${line}- ${text}`)
+		}
 		previous = hit
 	}
 	endBlock()
