@@ -3,10 +3,11 @@ import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import type { AppManifest } from '@mesh-flow/protocol'
 import { SandboxSpecification } from '@mesh-flow/sandbox'
-import { temporaryDirectory } from '@mesh-flow/test-support'
-import { describe, expect, onTestFinished, test, vi } from 'vitest'
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
+import { describe, expect, onTestFinished, vi } from 'vitest'
 import { openDeployment, sandboxFile } from '../src/app/deployment.mts'
-import type { ImageBuilding, SandboxImages } from '../src/app/sandbox-images.mts'
+import type { SandboxImages } from '../src/app/sandbox-images.mts'
+import type { ImageBuilding } from '../src/control/control-client.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { Engine } from '../src/engine/engine.mts'
 import { openRunStore } from '../src/runs/run-store.mts'
@@ -14,7 +15,6 @@ import { deferred } from './support/deferred.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { builtApp, deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
-const abortSignal = new AbortController().signal
 const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 const hello = { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) }
 const other = { ...hello, other: runtimeScript('') }
@@ -51,10 +51,10 @@ function heldImages() {
 }
 
 /** An engine on the host backend whose deployment builds with `images`, closed when the test ends. */
-async function openEngine(images: SandboxImages) {
+async function openEngine(images: SandboxImages, abortSignal: AbortSignal) {
 	const directory = await temporaryDirectory()
 	const backend = hostBackend(path.join(directory, 'sandboxes'))
-	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, () => undefined, images)
+	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 	onTestFinished(() => deployment.close())
 	const engine = await Engine.open(
 		{ backend, store: openRunStore(path.join(directory, 'runs')), deployment, layout: hostSandboxLayout },
@@ -65,10 +65,10 @@ async function openEngine(images: SandboxImages) {
 }
 
 describe.skipIf(process.platform !== 'linux')('a deploy that builds the sandbox image', () => {
-	test('refuses runs while it builds, and makes the version current once the image is ready', async () => {
+	test('refuses runs while it builds, and makes the version current once the image is ready', async ({ abortSignal }) => {
 		// Arrange
 		const { images, hold } = heldImages()
-		const { engine, deployment, root } = await openEngine(images)
+		const { engine, deployment, root } = await openEngine(images, abortSignal)
 		const first = await deployTestApp(deployment, hello)
 		const build = hold()
 		const folder = await builtApp(other)
@@ -96,10 +96,10 @@ describe.skipIf(process.platform !== 'linux')('a deploy that builds the sandbox 
 		await expect(engine.startRun({ ...userRun('hello'), abortSignal })).resolves.toMatchObject({ app: { sandbox: second.sandbox } })
 	})
 
-	test('keeps the current version when the image fails to build', async () => {
+	test('keeps the current version when the image fails to build', async ({ abortSignal }) => {
 		// Arrange
 		const { images, hold } = heldImages()
-		const { deployment } = await openEngine(images)
+		const { deployment } = await openEngine(images, abortSignal)
 		const first = await deployTestApp(deployment, hello)
 		const build = hold()
 		const folder = await builtApp(other)

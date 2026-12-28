@@ -3,6 +3,7 @@ import { parseImageName } from './image-name.mts'
 /** What {@link baseImageDigest} found: the digest the image's tag points at now, or why it couldn't tell. */
 export type BaseImageDigest = { readonly success: true; readonly digest: string } | { readonly success: false; readonly problem: string }
 
+/** The manifest kinds a registry may answer with, image indexes first, so a multi-platform tag gives the index's digest. */
 const manifestMediaTypes = [
 	'application/vnd.oci.image.index.v1+json',
 	'application/vnd.docker.distribution.manifest.list.v2+json',
@@ -10,6 +11,7 @@ const manifestMediaTypes = [
 	'application/vnd.docker.distribution.manifest.v2+json',
 ].join(', ')
 
+/** A digest as registries write it. */
 const digestPattern = /^sha256:[0-9a-f]{64}$/
 
 /**
@@ -17,7 +19,7 @@ const digestPattern = /^sha256:[0-9a-f]{64}$/
  * built again once the tag moves, such as `node:26-slim` after a Node.js release. One `HEAD` request,
  * with an anonymous pull token where the registry asks for one. A reference pinned by digest is
  * its own answer. A registry that wants a sign-in, or that can't be reached, is a problem: the
- * build then goes by the Dockerfile and its files alone.
+ * engine then uses the image it built before from the same Dockerfile and files, if there is one.
  */
 export async function baseImageDigest(image: string, abortSignal: AbortSignal): Promise<BaseImageDigest> {
 	const { registry, repository, reference } = parseImageName(image)
@@ -64,6 +66,8 @@ async function anonymousToken(challenge: string, abortSignal: AbortSignal): Prom
 	if (!response.ok) return undefined
 	const body: unknown = await response.json()
 	if (typeof body !== 'object' || body === null) return undefined
-	const token = 'token' in body ? body.token : 'access_token' in body ? body.access_token : undefined
-	return typeof token === 'string' ? token : undefined
+	// Docker Hub answers `token`; the OAuth 2 spec, which some registries follow, `access_token`.
+	if ('token' in body && typeof body.token === 'string') return body.token
+	if ('access_token' in body && typeof body.access_token === 'string') return body.access_token
+	return undefined
 }

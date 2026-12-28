@@ -30,8 +30,8 @@ export async function manifestOf(folder: string): Promise<AppManifest> {
 
 /** A build that writes an empty archive, which the host backend takes as it is, and counts its calls. */
 export function countingBuild() {
-	const build = vi.fn<ImageBuild>(async ({ out }) => {
-		await writeFile(out, '')
+	const build = vi.fn<ImageBuild>(async ({ archive }) => {
+		await writeFile(archive, '')
 	})
 	return { build, findBuild: () => Promise.resolve(build) }
 }
