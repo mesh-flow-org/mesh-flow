@@ -1,10 +1,11 @@
-import { component } from '@rooted/components'
+import { component, optional } from '@rooted/components'
 import { z } from 'zod'
 import { read } from '../_shared/api.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { SignInState, type SignInPrompt } from '../_shared/settings.mts'
-import { signInPromptLine } from '../_shared/sign-in-prompt.mts'
+import { isWebAddress, signInPromptLine } from '../_shared/sign-in-prompt.mts'
+import { closeUnusedSignInWindow, hasSignInWindow, onSignInWindowPrepared, openSignInWindow } from '../_shared/sign-in-window.mts'
 import { showLightbox } from './lightbox.mts'
 
 /** A sign-in that handed out a code: where to go and what to enter. */
@@ -22,13 +23,18 @@ function isPrompted(signIn: SignInState): signIn is PromptedSignIn {
 
 /**
  * On every page: once a connector's sign-in hands out a code, such as AWS's device authorization,
- * a light box says where to sign in and with which code, and closes by itself once that sign-in is
- * over. One closed by hand stays closed for that code; the connectors page still lists it.
+ * a light box says where to sign in and with which code, with a button that opens the sign-in page
+ * in a small window, and closes by itself, with that window, once that sign-in is over. A window
+ * the Sign in click opened shows the page at once. One closed by hand stays closed for that code
+ * until Sign in is clicked again, and leaves its window to the person; the connectors page still
+ * lists it.
  */
 export const SignInLightbox = component({
 	name: 'sign-in-lightbox',
 	onMount({ element, signal: abortSignal }) {
-		const closedByHand = new Set<string>()
+		/** The codes whose box was closed by hand, by connector. */
+		const closedByHand = new Map<string, Set<string>>()
+		const isClosedByHand = (signIn: PromptedSignIn) => closedByHand.get(signIn.connector)?.has(signIn.prompt.code) === true
 		let shown: { readonly key: string; readonly untilOver: AbortController } | undefined
 
 		const show = async (signIn: PromptedSignIn) => {
@@ -36,21 +42,59 @@ export const SignInLightbox = component({
 			const untilOver = new AbortController()
 			const thisOne = { key, untilOver }
 			shown = thisOne
+			const blocked = element('p', {
+				role: 'alert',
+				hidden: true,
+				textContent: 'The browser blocked the sign-in window: open the link instead.',
+			})
+			// The box, and the window with it, close once the sign-in is over; a box closed by hand leaves the window.
+			const untilOverAbortSignal = AbortSignal.any([abortSignal, untilOver.signal])
+			const hasWebAddress = isWebAddress(signIn.prompt.url)
+			const openButton = element('button', {
+				type: 'button',
+				textContent: 'Open the sign-in page',
+				on: {
+					click() {
+						const isOpen = openSignInWindow(signIn.connector, signIn.prompt, untilOverAbortSignal)
+						blocked.hidden = isOpen
+					},
+				},
+			})
+			// A window a click on Sign in opened shows this sign-in's page at once, or closes when there is none to show.
+			if (hasWebAddress) {
+				if (hasSignInWindow(signIn.connector)) openSignInWindow(signIn.connector, signIn.prompt, untilOverAbortSignal)
+			} else {
+				closeUnusedSignInWindow(signIn.connector)
+			}
 			await showLightbox(
 				{
 					heading: `Sign in to ${signIn.connector}`,
 					children: [
+						optional(
+							hasWebAddress,
+							element('p', {
+								children: openButton,
+							}),
+						),
 						element('p', {
 							children: signInPromptLine(element, signIn.prompt),
 						}),
-						element('p', {
-							textContent: 'This closes by itself once you signed in.',
-						}),
+						blocked,
+						optional(
+							hasWebAddress,
+							element('p', {
+								textContent: 'The sign-in window and this box close once you signed in.',
+							}),
+						),
 					],
 				},
-				AbortSignal.any([abortSignal, untilOver.signal]),
+				untilOverAbortSignal,
 			)
-			if (!untilOver.signal.aborted) closedByHand.add(key)
+			if (!untilOver.signal.aborted) {
+				const codes = closedByHand.get(signIn.connector) ?? new Set<string>()
+				codes.add(signIn.prompt.code)
+				closedByHand.set(signIn.connector, codes)
+			}
 			// A box that is over already made way for the next one, which may be shown by now.
 			if (shown === thisOne) shown = undefined
 		}
@@ -60,17 +104,22 @@ export const SignInLightbox = component({
 			if (!signIns.ok || abortSignal.aborted) return
 			const prompted = signIns.value.filter(isPrompted)
 			const shownKey = shown?.key
-			if (shown !== undefined && !prompted.some((signIn) => promptKey(signIn) === shownKey)) {
-				// Over, such as for a new code from the same sign-in, which this same check shows next.
-				shown.untilOver.abort()
-				shown = undefined
-			}
-			if (shown !== undefined) return
-			const next = prompted.find((signIn) => !closedByHand.has(promptKey(signIn)))
+			if (shown !== undefined && prompted.some((signIn) => promptKey(signIn) === shownKey)) return
+			// Over, if one was shown, such as for a new code from the same sign-in, which this same check shows next.
+			const over = shown
+			shown = undefined
+			const next = prompted.find((signIn) => !isClosedByHand(signIn))
+			// The next box comes first, so it takes over a sign-in window that the box that's over would close.
 			if (next !== undefined) void show(next)
+			over?.untilOver.abort()
 		}
 
 		const refresh = refresher(check, abortSignal)
+		// Sign in clicked again asks to see the box again, even for a code whose box was closed by hand.
+		onSignInWindowPrepared((connector) => {
+			closedByHand.delete(connector)
+			refresh()
+		}, abortSignal)
 		onChange((change) => {
 			if (change.kind !== 'run') refresh()
 		}, abortSignal)
