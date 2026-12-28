@@ -11,7 +11,7 @@ import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore, runDirectory, type RunStore } from '../src/runs/run-store.mts'
 import { hostBackend, hostSandboxLayout, isAlive, pidsOf } from './support/host-backend.mts'
 import { deferred } from './support/deferred.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal

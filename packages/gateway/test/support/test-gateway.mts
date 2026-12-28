@@ -3,7 +3,7 @@ import type { CallMessage, GatewayCall } from '@mesh-flow/protocol'
 import { openCredentialStore } from '../../src/credentials/credential-store.mts'
 import { keyFile } from '../../src/credentials/store-key.mts'
 import { openGateway, type Gateway, type GatewayOptions } from '../../src/gateway.mts'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 export const abortSignal = new AbortController().signal
 

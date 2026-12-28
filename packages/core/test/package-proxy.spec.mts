@@ -15,7 +15,7 @@ import { startPackageAccess, type PackageEnvironment } from '../src/packages/pac
 import { gatewayChannel } from './support/gateway-channel.mts'
 import { npmRegistry, nugetOrg } from './support/registries.mts'
 import { storedZip } from './support/stored-zip.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const run = promisify(execFile)
 

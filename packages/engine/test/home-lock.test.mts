@@ -4,7 +4,7 @@ import { duration } from '@mesh-flow/duration'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { controlSocketPath } from '../src/control/control-socket.mts'
 import { homeLockPath, lockHome } from '../src/serve/home-lock.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 const log = () => undefined

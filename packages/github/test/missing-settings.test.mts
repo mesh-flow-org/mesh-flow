@@ -1,8 +1,7 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { openCredentialStore } from '@mesh-flow/gateway'
-import { describe, expect, onTestFinished, test } from 'vitest'
+import { temporaryDirectory } from '@mesh-flow/test-support'
+import { describe, expect, test } from 'vitest'
 import { connector } from '../src/host/connector.mts'
 
 const abortSignal = new AbortController().signal
@@ -12,8 +11,7 @@ const testKey = Buffer.alloc(32, 1)
 describe('the connector', () => {
 	test('says the token is missing until it is set', async () => {
 		// Arrange
-		const directory = await mkdtemp(path.join(tmpdir(), 'github-settings-'))
-		onTestFinished(() => rm(directory, { recursive: true, force: true }))
+		const directory = await temporaryDirectory()
 		const credentials = openCredentialStore(path.join(directory, 'credentials.json'), {
 			where: 'test',
 			read: async () => testKey,

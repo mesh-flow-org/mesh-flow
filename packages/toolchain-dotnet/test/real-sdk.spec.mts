@@ -8,7 +8,7 @@ import { build } from '../src/build/build.mts'
 import { dotnetEnvironment } from '../src/run-dotnet.mts'
 import { security } from '../src/security/security.mts'
 import { testsPass } from '../src/test-run/tests-pass.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { toolContext } from './support/tool-context.mts'
 
 /** Whether a .NET SDK is on the `PATH`, as on GitHub's runners: these tests need the real one. */

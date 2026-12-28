@@ -1,0 +1,27 @@
+{
+	"name": "@mesh-flow/test-support",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Helpers the repository's own tests share, such as temporary directories; never published",
+	"type": "module",
+	"exports": {
+		".": "./src/_module/test-support.mts",
+		"./global-setup": "./src/_module/global-setup.mts"
+	},
+	"scripts": {
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck": "tsc -p tsconfig.json"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.6",
+		"typescript": "~6.0.3",
+		"vitest": "^5.1.0"
+	},
+	"peerDependencies": {
+		"vitest": "^5.1.0"
+	},
+	"engines": {
+		"node": ">=26"
+	}
+}

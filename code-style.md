@@ -42,7 +42,8 @@ A rule here holds for all the code, old code included: when a rule changes, the 
 
 - vitest, in Arrange / Act / Assert form, with the three comments.
 - Cleanup through `onTestFinished`, so a failing assertion leaves nothing running.
-- Setup that tests share without arguments, above all an expensive one such as a browser, is a vitest fixture (`test.extend`), named in the test's signature: `async ({ browser }) => …`. It sets up and cleans up (`onCleanup`) in one place, instead of a `let` with `beforeAll` and `afterAll`. Setup that takes arguments per test stays a plain function that cleans up through `onTestFinished`, such as `temporaryDirectory()` and `openUi(browser, options)`.
+- Temporary directories come from `temporaryDirectory()` in `@mesh-flow/test-support`, not from `mkdtemp`. They live in one root per test run, in a folder per test file, and the root goes when the run ends, so tests don't remove them.
+- Setup that tests share without arguments, above all an expensive one such as a browser, is a vitest fixture (`test.extend`), named in the test's signature: `async ({ browser }) => …`. It sets up and cleans up (`onCleanup`) in one place, instead of a `let` with `beforeAll` and `afterAll`. Setup that takes arguments per test stays a plain function that cleans up through `onTestFinished`, such as `openUi(browser, options)`.
 - A fixture lives in the test file that uses it, or in the package's `test/support/` once a second file does.
 - A fixture with `scope: 'file'` starts in the first test that uses it, inside that test's timeout. When starting it is slow, start it in `test.beforeAll(({ browser }) => …)`, as `packages/ui/test/browser.spec.mts` does.
 - Fixtures in the signature are part of Arrange. The `// Arrange` comment stays for what the test still sets up itself.

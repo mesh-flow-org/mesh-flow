@@ -7,7 +7,7 @@ import { scriptPasses } from '../src/script-passes.mts'
 import { runScript } from '../src/script.mts'
 import { requireSdk, sdkInstalled } from '../src/sdk-installed.mts'
 import { fakeNpm, noNpm } from './support/fake-npm.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** How soon a call that stopped has to settle. */
 const promptly = duration.of('2s')

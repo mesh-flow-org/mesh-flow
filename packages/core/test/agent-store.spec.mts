@@ -9,7 +9,7 @@ import { succeed } from '../src/exits/succeed.mts'
 import { runBody } from './support/run-body.mts'
 import { askedMarker } from './support/crashing-loop-marker.mts'
 import { callsTool, modelId, says, scriptedModel, slowly, textOf } from './support/scripted-model.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** For waits in tests that nothing stops. */
 const neverAborted = new AbortController().signal

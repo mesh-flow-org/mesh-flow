@@ -6,7 +6,7 @@ import { describe, expect, onTestFinished, test } from 'vitest'
 import { uploadApp } from '../src/app/upload-app.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { hostBackend } from './support/host-backend.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { builtApp, runtimeScript } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal

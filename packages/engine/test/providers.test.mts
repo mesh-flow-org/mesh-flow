@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { openEngineGatewayHome } from '../src/serve/engine-gateway.mts'
 import { listProviderModels, listProviders, removeProviderKey, setProviderKey } from '../src/settings/providers.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 

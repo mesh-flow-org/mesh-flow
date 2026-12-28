@@ -9,7 +9,7 @@ import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore } from '../src/runs/run-store.mts'
 import { approvableSignIn, prompt } from './support/approvable-sign-in.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal

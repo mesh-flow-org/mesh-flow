@@ -7,7 +7,7 @@ import type { LoadedConnector } from '../src/connectors/load-connectors.mts'
 import { controlClient, type ControlClient } from '../src/control/control-client.mts'
 import { serveEngine } from '../src/serve/serve-engine.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { builtApp, deployThroughApi, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal

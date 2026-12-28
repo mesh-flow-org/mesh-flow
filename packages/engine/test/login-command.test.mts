@@ -7,7 +7,7 @@ import { addLoginCommand, type EngineSignIns } from '../src/cli/login-command.mt
 import type { LoadedConnector, SignInContext } from '../src/connectors/load-connectors.mts'
 import { ControlError } from '../src/control/control-client.mts'
 import type { SignInState } from '../src/engine/sign-in-state.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 

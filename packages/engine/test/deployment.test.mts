@@ -9,7 +9,7 @@ import { currentFile, openDeployment, tarballFile, versionLength, type Deploymen
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { deferred } from './support/deferred.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** The folders `rm` refuses to remove, as one in use does on Windows. */
 const removal = vi.hoisted(() => ({ refused: new Set<string>() }))

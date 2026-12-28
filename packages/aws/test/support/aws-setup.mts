@@ -6,7 +6,7 @@ import { awsCredentialNames } from '../../src/host/aws-settings.mts'
 import { refreshTokenGrant } from '../../src/host/oidc.mts'
 import { signIn } from '../../src/host/sign-in.mts'
 import { fakeAws, type FakeAws, type FakeAwsState } from './fake-aws.mts'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 export const abortSignal = new AbortController().signal
 

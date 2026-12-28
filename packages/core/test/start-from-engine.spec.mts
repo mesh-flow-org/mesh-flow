@@ -18,7 +18,7 @@ import {
 } from '@mesh-flow/protocol'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { npmRegistry } from './support/registries.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /**
  * Answers a request as the engine does: written whole beside the answer file, then moved onto it,

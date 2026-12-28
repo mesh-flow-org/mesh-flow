@@ -12,7 +12,7 @@ import { keyFile, openCredentialStore, openGateway, type Gateway, type HostTool 
 import type { Answer, CallMessage, RuntimeMessage } from '@mesh-flow/protocol'
 import { onTestFinished } from 'vitest'
 import { tokenCredential, urlCredential } from '../../src/host/site.mts'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** The GitLab token the test's credential store holds. */
 export const testToken = 'glpat-test'

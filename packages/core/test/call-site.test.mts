@@ -4,7 +4,7 @@ import { appSourceMapMarker } from '@mesh-flow/protocol'
 import { describe, expect, test } from 'vitest'
 import { callSiteText } from '../src/run/call-site.mts'
 import { toPosix } from '../src/run/to-posix.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** Maps line 2 of a bundle, from column 9 on, to line 10, column 3 of `workflows/fix.mts`. */
 const mappings = ';QASE'

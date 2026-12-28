@@ -11,7 +11,7 @@ import { serveEngine } from '../src/serve/serve-engine.mts'
 import { openWebhookSecrets } from '../src/triggers/webhook-secrets.mts'
 import { deferred } from './support/deferred.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { deployThroughApi } from './support/test-app.mts'
 import { triggerEntry } from './support/trigger-entry.mts'
 

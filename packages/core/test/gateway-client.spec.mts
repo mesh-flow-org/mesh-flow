@@ -5,7 +5,7 @@ import { minTokenLength, stagedFileName, type Answer, type CallAnswer, type Runt
 import { describe, expect, test, vi } from 'vitest'
 import { gatewayClient, type GatewayChannel } from '../src/gateway/gateway-client.mts'
 import { npmRegistry } from './support/registries.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 

@@ -15,7 +15,7 @@ import {
 import type { Deployment, DeploymentVersion } from '../../src/app/deployment.mts'
 import { withPackedApp } from '../../src/cli/with-packed-app.mts'
 import type { ControlClient, DeployedApp } from '../../src/control/control-client.mts'
-import { temporaryDirectory } from './temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const sources = path.join(import.meta.dirname, '../../../protocol/src')
 

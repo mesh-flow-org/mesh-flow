@@ -4,7 +4,7 @@ import { filesAt, lintSettingsAt, localGit, templatesAt } from '@mesh-flow/code-
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { githubLayout } from '../src/pull-request/layout.mts'
 import { git } from './support/local-remote.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** The byte order mark an editor may start a file with. */
 const byteOrderMark = String.fromCodePoint(0xfe_ff)

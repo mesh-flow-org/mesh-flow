@@ -4,7 +4,7 @@ import type { PackageRequest } from '@mesh-flow/protocol'
 import { describe, expect, test } from 'vitest'
 import { openPackageCache } from '../src/packages/package-cache.mts'
 import { npmRegistry } from './support/registries.mts'
-import { temporaryDirectory } from './support/temporary-directory.mts'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal
 
