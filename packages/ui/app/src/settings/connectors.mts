@@ -7,6 +7,7 @@ import { errorText } from '../_shared/error-text.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { ConnectorPackage, ShownConnector, type ShownSession } from '../_shared/settings.mts'
+import { prepareSignInWindow } from '../_shared/sign-in-window.mts'
 import { MissingHere } from './missing-here.mts'
 import styles from './settings.css'
 import { SettingsMenu } from './settings-menu.mts'
@@ -51,13 +52,18 @@ export const ConnectorsPage = component({
 
 		const signIn = async (connector: string) => {
 			status.textContent = `Waiting for you to sign in to ${connector}: the code shows below.`
+			// The click may open the sign-in window, which shows the sign-in page once the code is there.
+			const untilAnswered = new AbortController()
+			prepareSignInWindow(connector, AbortSignal.any([abortSignal, untilAnswered.signal]))
 			const answer = await send(
 				'POST',
 				`/engine/sign-ins/${encodeURIComponent(connector)}`,
 				{},
 				z.object({ signedIn: z.string() }),
 				abortSignal,
-			)
+			).finally(() => {
+				untilAnswered.abort()
+			})
 			if (abortSignal.aborted) return
 			status.textContent = answer.ok ? `Signed in to ${connector}.` : answer.error
 		}
