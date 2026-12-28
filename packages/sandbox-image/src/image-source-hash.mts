@@ -13,7 +13,8 @@ export async function imageSourceHash(dockerfileText: string, files: readonly Co
 	for (const file of files) {
 		const content = await readFile(file.absolute, { signal: abortSignal })
 		const contentHash = createHash('sha256').update(content).digest('hex')
-		hash.update(`${file.relative}\n${file.mode.toString(8)}\n${contentHash}\n`)
+		// As JSON, so no file name, whatever it holds, can make two different sources read the same.
+		hash.update(`${JSON.stringify([file.relative, file.mode.toString(8), contentHash])}\n`)
 	}
 	return hash.digest('hex')
 }
