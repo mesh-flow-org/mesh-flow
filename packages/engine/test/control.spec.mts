@@ -10,7 +10,7 @@ import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { builtApp, deployThroughApi, runtimeScript, userRun } from './support/test-app.mts'
 
-const signal = new AbortController().signal
+const abortSignal = new AbortController().signal
 
 async function serve(connectors: readonly LoadedConnector[] = []) {
 	const home = await temporaryDirectory()
@@ -20,7 +20,7 @@ async function serve(connectors: readonly LoadedConnector[] = []) {
 		home,
 		backend: hostBackend(path.join(home, 'sandboxes')),
 		layout: hostSandboxLayout,
-		abortSignal: signal,
+		abortSignal,
 	})
 	onTestFinished(() => served.close({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() }))
 	const client = controlClient(served.socketPath)
@@ -29,7 +29,7 @@ async function serve(connectors: readonly LoadedConnector[] = []) {
 
 const ask = runtimeScript(`
 mailbox.send({ type: 'request', request: { kind: 'input', id: 'story', question: 'Which story?', fields: {} } })
-const { value } = await mailbox.answer('story', signal)
+const { value } = await mailbox.answer('story', abortSignal)
 event('answered', 'input-answered', { value })
 mailbox.send({ type: 'succeeded' })
 `)
@@ -41,31 +41,31 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 		await deployThroughApi(client, { ask })
 
 		// Act
-		const started = await client.startRun({ ...userRun('ask'), abortSignal: signal })
+		const started = await client.startRun({ ...userRun('ask'), abortSignal })
 		await vi.waitFor(async () => {
-			expect((await client.get(started.id, signal)).pending).toHaveLength(1)
+			expect((await client.get(started.id, abortSignal)).pending).toHaveLength(1)
 		}, duration.of('20s').to('ms'))
-		await client.answer(started.id, 'story', 'ABC-1', signal)
+		await client.answer(started.id, 'story', 'ABC-1', abortSignal)
 		await vi.waitFor(async () => {
-			expect((await client.get(started.id, signal)).status).toBe('succeeded')
+			expect((await client.get(started.id, abortSignal)).status).toBe('succeeded')
 		}, duration.of('20s').to('ms'))
 
 		// Assert
-		expect(await client.list(signal)).toEqual([expect.objectContaining({ id: started.id, workflow: 'ask' })])
-		expect(await client.events(started.id, signal)).toEqual([expect.objectContaining({ type: 'input-answered', value: 'ABC-1' })])
+		expect(await client.list(abortSignal)).toEqual([expect.objectContaining({ id: started.id, workflow: 'ask' })])
+		expect(await client.events(started.id, abortSignal)).toEqual([expect.objectContaining({ type: 'input-answered', value: 'ABC-1' })])
 	})
 
 	test("gives a run's input, none for a run started without, and 404 for an unknown run", async () => {
 		// Arrange
 		const { client } = await serve()
 		await deployThroughApi(client, { ask })
-		const withInput = await client.startRun({ ...userRun('ask', { story: 'ABC-1' }), abortSignal: signal })
-		const withoutInput = await client.startRun({ ...userRun('ask'), abortSignal: signal })
+		const withInput = await client.startRun({ ...userRun('ask', { story: 'ABC-1' }), abortSignal })
+		const withoutInput = await client.startRun({ ...userRun('ask'), abortSignal })
 
 		// Act
-		const given = await client.input(withInput.id, signal)
-		const none = await client.input(withoutInput.id, signal)
-		const unknown = client.input('run-000000000000', signal)
+		const given = await client.input(withInput.id, abortSignal)
+		const none = await client.input(withoutInput.id, abortSignal)
+		const unknown = client.input('run-000000000000', abortSignal)
 
 		// Assert
 		expect(given).toEqual({ story: 'ABC-1' })
@@ -81,11 +81,11 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 		// Act
 		const [deployed, again] = await withPackedApp(
 			folder,
-			async (tarball) => [await client.deploy(tarball, signal), await client.deploy(tarball, signal)],
-			signal,
+			async (tarball) => [await client.deploy(tarball, abortSignal), await client.deploy(tarball, abortSignal)],
+			abortSignal,
 		)
-		const shownApp = await client.app(signal)
-		const stillMissing = await client.missingSettings(signal)
+		const shownApp = await client.app(abortSignal)
+		const stillMissing = await client.missingSettings(abortSignal)
 
 		// Assert
 		expect(again.version).toBe(deployed.version)
@@ -101,7 +101,7 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 		const { client } = await serve()
 
 		// Act
-		const shown = await client.app(signal)
+		const shown = await client.app(abortSignal)
 
 		// Assert
 		expect(shown).toBeUndefined()
@@ -111,14 +111,14 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 		// Arrange
 		const { client, served } = await serve()
 		await deployThroughApi(client, { ask })
-		const changes = await client.followEngine(signal)
+		const changes = await client.followEngine(abortSignal)
 		let text = ''
 		changes.on('data', (chunk: Buffer) => {
 			text += chunk.toString('utf8')
 		})
 
 		// Act
-		const started = await client.startRun({ ...userRun('ask'), abortSignal: signal })
+		const started = await client.startRun({ ...userRun('ask'), abortSignal })
 		await vi.waitFor(() => {
 			expect(text).toContain(`event: run\ndata: {"id":"${started.id}"}`)
 		}, duration.of('20s').to('ms'))
@@ -133,8 +133,8 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 		// Arrange
 		const { client, served } = await serve()
 		await deployThroughApi(client, { ask })
-		const started = await client.startRun({ ...userRun('ask'), abortSignal: signal })
-		const stream = await client.followRun(started.id, { abortSignal: signal })
+		const started = await client.startRun({ ...userRun('ask'), abortSignal })
+		const stream = await client.followRun(started.id, { abortSignal })
 		let text = ''
 		stream.on('data', (chunk: Buffer) => {
 			text += chunk.toString('utf8')
@@ -165,7 +165,7 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 		])
 
 		// Act
-		const connectors = await client.connectors(signal)
+		const connectors = await client.connectors(abortSignal)
 
 		// Assert
 		expect(connectors).toEqual([
@@ -175,12 +175,12 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 	})
 
 	test.each([
-		['an unknown run', (client: ControlClient) => client.get('run-000000000000', signal), 404],
-		['an app that is not deployed', (client: ControlClient) => client.startRun({ ...userRun('develop'), abortSignal: signal }), 404],
-		['the settings of an app that is not deployed', (client: ControlClient) => client.missingSettings(signal), 404],
-		['deploying a tarball that is not there', (client: ControlClient) => client.deploy('/nowhere/app.tgz', signal), 400],
-		['resuming a run that is not paused', (client: ControlClient) => client.resume('run-000000000000', signal), 404],
-		['an answer without a value', (client: ControlClient) => client.answer('run-000000000000', 'story', undefined, signal), 400],
+		['an unknown run', (client: ControlClient) => client.get('run-000000000000', abortSignal), 404],
+		['an app that is not deployed', (client: ControlClient) => client.startRun({ ...userRun('develop'), abortSignal }), 404],
+		['the settings of an app that is not deployed', (client: ControlClient) => client.missingSettings(abortSignal), 404],
+		['deploying a tarball that is not there', (client: ControlClient) => client.deploy('/nowhere/app.tgz', abortSignal), 400],
+		['resuming a run that is not paused', (client: ControlClient) => client.resume('run-000000000000', abortSignal), 404],
+		['an answer without a value', (client: ControlClient) => client.answer('run-000000000000', 'story', undefined, abortSignal), 400],
 	])('refuses %s with the right status', async (_name, call, status) => {
 		// Arrange
 		const { client } = await serve()
@@ -216,9 +216,9 @@ describe.skipIf(process.platform !== 'linux')('the mesh-flow command with an eng
 		// Assert
 		expect(process.exitCode).toBe(1)
 		expect(errors).toHaveBeenCalledWith(expect.stringContaining('has no user trigger unlisted'))
-		const deployed = await client.app(signal)
+		const deployed = await client.app(abortSignal)
 		expect(printed).toHaveBeenCalledWith(expect.stringContaining(`${deployed?.version ?? 'no version'}  built `))
-		expect(await client.list(signal)).toEqual([expect.objectContaining({ workflow: 'ask', trigger: { kind: 'user', id: 'ask' } })])
+		expect(await client.list(abortSignal)).toEqual([expect.objectContaining({ workflow: 'ask', trigger: { kind: 'user', id: 'ask' } })])
 	})
 })
 

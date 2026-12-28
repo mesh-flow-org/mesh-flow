@@ -61,7 +61,7 @@ const removeMaxRetries = 3
 
 /**
  * The app in `root`: a folder for the current version, and a `current` file that names it. Loads
- * what's there, as long as `openSignal` allows; a current version that can't be read is reported to
+ * what's there, as long as `openAbortSignal` allows; a current version that can't be read is reported to
  * `log` and left out, so the engine still starts and a deploy fixes it. Writes go one after another.
  *
  * A deploy writes the new version's folder whole before `current` names it, then removes the other
@@ -72,11 +72,11 @@ const removeMaxRetries = 3
  */
 export async function openDeployment(
 	root: string,
-	openSignal: AbortSignal,
+	openAbortSignal: AbortSignal,
 	log: (message: string) => void = () => undefined,
 ): Promise<Deployment> {
 	await mkdir(root, { recursive: true })
-	openSignal.throwIfAborted()
+	openAbortSignal.throwIfAborted()
 	let current = await loadCurrent(root).catch((error: unknown) => {
 		log(`Left out the app: ${messageOf(error)} Deploy it again.`)
 		return undefined
@@ -118,8 +118,8 @@ export async function openDeployment(
 		}
 	}
 	// Removed when a crash or a failed removal left them, before anything can hold one.
-	if (current !== undefined) await removeOldVersions(openSignal)
-	openSignal.throwIfAborted()
+	if (current !== undefined) await removeOldVersions(openAbortSignal)
+	openAbortSignal.throwIfAborted()
 	return Object.freeze({
 		deploy: (tarball, abortSignal) =>
 			queued(async () => {

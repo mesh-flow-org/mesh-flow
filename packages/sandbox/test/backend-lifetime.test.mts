@@ -7,26 +7,26 @@ describe('BackendLifetime', () => {
 	test('aborts the signals it handed out when it closes', async () => {
 		// Arrange
 		const lifetime = new BackendLifetime()
-		const signal = lifetime.bind(new AbortController().signal)
+		const abortSignal = lifetime.bind(new AbortController().signal)
 
 		// Act
 		await lifetime.close(duration.of('1s').toAbortSignal())
 
 		// Assert
-		expect(signal.aborted).toBe(true)
+		expect(abortSignal.aborted).toBe(true)
 	})
 
 	test('follows the caller signal too', () => {
 		// Arrange
 		const lifetime = new BackendLifetime()
 		const caller = new AbortController()
-		const signal = lifetime.bind(caller.signal)
+		const abortSignal = lifetime.bind(caller.signal)
 
 		// Act
 		caller.abort()
 
 		// Assert
-		expect(signal.aborted).toBe(true)
+		expect(abortSignal.aborted).toBe(true)
 	})
 
 	test('removes every tracked sandbox on close, but not untracked ones', async () => {

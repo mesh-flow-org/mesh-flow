@@ -116,10 +116,10 @@ async function untilStatus(engine: Engine, id: string, status: RunStatus): Promi
 /** A runtime that takes its grant and calls the gateway with `call(id, call, token, endpoint?)` (the run's endpoint by default), which resolves to the answer's value. */
 function callingScript(body: string): string {
 	return runtimeScript(`
-const grant = await mailbox.takeGrant(signal)
+const grant = await mailbox.takeGrant(abortSignal)
 const call = async (id, gatewayCall, token, endpoint = grant.endpoint) => {
 	mailbox.send({ type: 'call', id, endpoint, token, call: gatewayCall })
-	return (await mailbox.take(id, signal)).value
+	return (await mailbox.take(id, abortSignal)).value
 }
 ${body}
 `)
@@ -270,7 +270,7 @@ await call('call-1', { type: 'package', request: { registry: ${JSON.stringify(np
 				calls: callingScript(`
 const first = await call('call-1', { type: 'tool', tool: 'cloudSession', input: {} }, grant.tokens[0])
 mailbox.send({ type: 'request', request: { kind: 'login', id: 'login-1', connector: first.outcome.signInTo } })
-await mailbox.answer('login-1', signal)
+await mailbox.answer('login-1', abortSignal)
 const second = await call('call-2', { type: 'tool', tool: 'cloudSession', input: {} }, first.next)
 event('done', 'called', { first: first.outcome, second: second.outcome })
 mailbox.send({ type: 'succeeded' })
@@ -311,7 +311,7 @@ mailbox.send({ type: 'succeeded' })
 const request = { registry: ${JSON.stringify(registry)}, path: '/npm/packages/left-pad' }
 const first = await call('call-1', { type: 'package', request }, grant.packages.tokens[0], grant.packages.endpoint)
 mailbox.send({ type: 'request', request: { kind: 'login', id: 'login-1', connector: first.outcome.signInTo } })
-await mailbox.answer('login-1', signal)
+await mailbox.answer('login-1', abortSignal)
 const second = await call('call-2', { type: 'package', request }, first.next, grant.packages.endpoint)
 const { readFile } = await import('node:fs/promises')
 const staged = await readFile(mailbox.staged(second.outcome.result.body), 'utf8')
@@ -371,7 +371,7 @@ mailbox.send({ type: 'succeeded' })
 mailbox.send({ type: 'call', id: 'call-1', endpoint: grant.endpoint, token: grant.tokens[0], call: { type: 'tool', tool: 'never', input: {} } })
 await new Promise((resolve) => setTimeout(resolve, ${String(cancelAfter.to('ms'))}))
 mailbox.send({ type: 'cancel', id: 'call-1' })
-const answer = (await mailbox.take('call-1', signal)).value
+const answer = (await mailbox.take('call-1', abortSignal)).value
 const next = await call('call-2', { type: 'tool', tool: 'echo', input: { text: 'after' } }, answer.next)
 event('done', 'called', { first: answer.outcome, second: next.outcome })
 mailbox.send({ type: 'succeeded' })
@@ -402,7 +402,7 @@ mailbox.send({ type: 'succeeded' })
 				calls: callingScript(`
 mailbox.send({ type: 'call', id: 'call-1', endpoint: grant.endpoint, token: grant.tokens[0], call: { type: 'tool', tool: 'never', input: {} } })
 mailbox.send({ type: 'cancel', id: 'call-1' })
-const answer = (await mailbox.take('call-1', signal)).value
+const answer = (await mailbox.take('call-1', abortSignal)).value
 event('done', 'called', { first: answer.outcome })
 mailbox.send({ type: 'succeeded' })
 `),
@@ -633,7 +633,7 @@ const request = {
 }
 await Promise.all([call('call-1', { type: 'model', request }, grant.tokens[0]), call('call-2', { type: 'model', request }, grant.tokens[1])])
 mailbox.send({ type: 'request', request: { kind: 'input', id: 'more', question: 'Go on?', fields: {} } })
-await mailbox.answer('more', signal)
+await mailbox.answer('more', abortSignal)
 mailbox.send({ type: 'succeeded' })
 `),
 		)
