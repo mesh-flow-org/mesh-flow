@@ -16,31 +16,35 @@ export async function runTool(
 	abortSignal.throwIfAborted()
 	const [program, ...commandArguments] = command
 	const child = spawn(program, commandArguments, { stdio: ['ignore', 'pipe', 'pipe'], signal: abortSignal })
-	const last: string[] = []
-	const take = (line: string) => {
+	const lastLines: string[] = []
+	const keepLine = (line: string) => {
 		log(line)
-		last.push(line)
-		if (last.length > shownLines) last.shift()
+		lastLines.push(line)
+		if (lastLines.length > shownLines) lastLines.shift()
 	}
-	createInterface({ input: child.stdout }).on('line', take)
-	createInterface({ input: child.stderr }).on('line', take)
+	createInterface({ input: child.stdout }).on('line', keepLine)
+	createInterface({ input: child.stderr }).on('line', keepLine)
 	const exitCode = await new Promise<number | null>((resolve, reject) => {
 		child.once('error', reject)
 		child.once('close', resolve)
 	})
-	if (exitCode !== 0) throw new Error(`${command.join(' ')} exited with ${String(exitCode)}:\n${last.join('\n')}`)
+	if (exitCode !== 0) throw new Error(`${command.join(' ')} exited with ${String(exitCode)}:\n${lastLines.join('\n')}`)
 }
 
-/** Whether a program runs and exits with 0, such as `docker version` with a daemon to answer it. */
-export async function toolAnswers(
+/**
+ * What a program prints when it runs and exits with 0, such as `docker version` with a daemon to
+ * answer it, or nothing when it doesn't.
+ */
+export async function toolAnswer(
 	command: readonly [program: string, ...commandArguments: string[]],
 	abortSignal: AbortSignal,
-): Promise<boolean> {
+): Promise<string | undefined> {
+	const lines: string[] = []
 	try {
-		await runTool(command, () => undefined, abortSignal)
-		return true
+		await runTool(command, (line) => lines.push(line), abortSignal)
+		return lines.join('\n')
 	} catch {
 		abortSignal.throwIfAborted()
-		return false
+		return undefined
 	}
 }

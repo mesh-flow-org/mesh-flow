@@ -20,6 +20,7 @@ import {
 } from '@mesh-flow/protocol'
 import { abortable, type PausedSandbox, type Sandbox, type SandboxBackend } from '@mesh-flow/sandbox'
 import { noAppMessage, type Deployment, type DeploymentVersion } from '../app/deployment.mts'
+import { imageBuildingMessage } from '../app/sandbox-images.mts'
 import { messageOf } from '../errors.mts'
 import { SandboxChannel } from '../mailbox/sandbox-channel.mts'
 import type { ShownConnector } from '../control/shown-connector.mts'
@@ -991,14 +992,12 @@ export class Engine {
 		return AbortSignal.any([abortSignal, this.#lifetime.signal])
 	}
 
-	/** Refuses new work once a shutdown has begun. */
 	/** Runs don't start or continue while a deploy builds the sandbox image they may need. */
 	#assertNotBuilding(): void {
-		if (this.#deployment.building() !== undefined) {
-			throw new EngineError('unavailable', 'The sandbox image is being built for a deploy: runs start and continue again once it is ready.')
-		}
+		if (this.#deployment.building() !== undefined) throw new EngineError('unavailable', imageBuildingMessage)
 	}
 
+	/** Refuses new work once a shutdown has begun. */
 	#assertOpen(): void {
 		if (this.#lifetime.signal.aborted) throw new EngineError('conflict', 'The engine is shutting down.')
 	}

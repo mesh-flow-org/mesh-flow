@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
+import { duration } from '@mesh-flow/duration'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { DeploymentVersion } from '../app/deployment.mts'
+import { imageBuildingMessage } from '../app/sandbox-images.mts'
 import { startRunTimeout, type Engine } from '../engine/engine.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { messageOf } from '../errors.mts'
@@ -18,6 +20,9 @@ export interface WebhookApiOptions {
 	/** Where the details of a refused delivery go; the sender only gets a short answer. */
 	readonly log: (message: string) => void
 }
+
+/** How soon a sender is asked to deliver again while the sandbox image builds. */
+const buildingRetryAfter = duration.of('2m')
 
 /** The largest delivery taken: 25 MB, the most GitHub sends. */
 const maxBodyBytes = 25 * 1024 * 1024
@@ -119,6 +124,11 @@ export function webhookApi(options: WebhookApiOptions): Hono {
 
 	api.onError((error, context) => {
 		if (error instanceof EngineError && error.code === 'conflict') return context.json({ error: 'The engine is shutting down.' }, 503)
+		if (error instanceof EngineError && error.code === 'unavailable' && error.message === imageBuildingMessage) {
+			log(`A delivery to ${context.req.path} wasn't started: ${error.message}`)
+			context.header('Retry-After', String(buildingRetryAfter.to('s')))
+			return context.json({ error: 'The engine is building the sandbox image: deliver it again in a few minutes.' }, 503)
+		}
 		if (error instanceof EngineError && error.code === 'unavailable') {
 			log(`A delivery to ${context.req.path} wasn't started: ${error.message}`)
 			return context.json({ error: "The engine can't run this app's models now." }, 503)

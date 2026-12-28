@@ -35,7 +35,7 @@ const otherLeftoverVersion = 'ba9876543210'
 
 /** The deployment in `root`, closed when the test ends. */
 async function openedDeployment(root: string, log?: (message: string) => void): Promise<Deployment> {
-	const deployment = await openDeployment(root, abortSignal, log)
+	const deployment = await openDeployment(root, abortSignal, log === undefined ? {} : { log })
 	onTestFinished(() => deployment.close())
 	return deployment
 }

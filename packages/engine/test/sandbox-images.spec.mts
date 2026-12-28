@@ -1,4 +1,5 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { appImageDockerfile, appManifestFile, AppManifest } from '@mesh-flow/protocol'
@@ -38,8 +39,8 @@ async function manifestOf(folder: string): Promise<AppManifest> {
 
 /** A build that writes an empty archive, which the host backend takes as it is, and counts its calls. */
 function countingBuild() {
-	const build = vi.fn<ImageBuild>(async ({ out }) => {
-		await writeFile(out, '')
+	const build = vi.fn<ImageBuild>(async ({ archive }) => {
+		await writeFile(archive, '')
 	})
 	return { build, findBuild: () => Promise.resolve(build) }
 }
@@ -50,7 +51,7 @@ describe('sandboxImages', () => {
 		const { build, findBuild } = countingBuild()
 		const images = sandboxImages({
 			backend: hostBackend(await temporaryDirectory()),
-			scratch: await temporaryDirectory(),
+			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild,
 		})
@@ -74,12 +75,12 @@ describe('sandboxImages', () => {
 		let current = digest
 		const baseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: current })
 		const backend = hostBackend(await temporaryDirectory())
-		const images = sandboxImages({ backend, scratch: await temporaryDirectory(), log: () => undefined, findBuild, baseDigest })
+		const images = sandboxImages({ backend, folder: await temporaryDirectory(), log: () => undefined, findBuild, baseDigest })
 		const folder = await dockerfileApp()
 		const manifest = await manifestOf(folder)
 
 		// Act
-		const [first, again, moved, rebuilt] = await withPackedApp(
+		const [first, again, moved, rebuilt, afterRebuild] = await withPackedApp(
 			folder,
 			async (tarball) => {
 				const firstSandbox = await images.prepare(tarball, manifest, {}, abortSignal)
@@ -87,7 +88,8 @@ describe('sandboxImages', () => {
 				current = movedDigest
 				const movedSandbox = await images.prepare(tarball, manifest, {}, abortSignal)
 				const rebuiltSandbox = await images.prepare(tarball, manifest, { rebuild: true }, abortSignal)
-				return [firstSandbox, againSandbox, movedSandbox, rebuiltSandbox]
+				const afterRebuildSandbox = await images.prepare(tarball, manifest, {}, abortSignal)
+				return [firstSandbox, againSandbox, movedSandbox, rebuiltSandbox, afterRebuildSandbox]
 			},
 			abortSignal,
 		)
@@ -97,10 +99,11 @@ describe('sandboxImages', () => {
 		expect(first).toMatchObject({ cpus: 1, memoryMb: 512 })
 		expect(again).toEqual(first)
 		expect(moved.image).not.toBe(first.image)
-		expect(rebuilt).toEqual(moved)
+		expect(rebuilt.image).not.toBe(moved.image)
+		expect(afterRebuild).toEqual(rebuilt)
 		expect(build).toHaveBeenCalledTimes(3)
 		expect(await backend.hasImage(first.image, abortSignal)).toBe(true)
-		expect(await readFile(build.mock.calls[0]?.[0].dockerfile ?? '', 'utf8').catch(() => 'removed')).toBe('removed')
+		expect(existsSync(build.mock.calls[0]?.[0].dockerfile ?? '')).toBe(false)
 	})
 
 	test('says it is building while it builds, and tells its listeners when it starts and ends', async ({ abortSignal }) => {
@@ -108,12 +111,12 @@ describe('sandboxImages', () => {
 		let duringBuild: unknown
 		const images = sandboxImages({
 			backend: hostBackend(await temporaryDirectory()),
-			scratch: await temporaryDirectory(),
+			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild: () =>
-				Promise.resolve(async ({ out }) => {
+				Promise.resolve(async ({ archive }) => {
 					duringBuild = images.building()
-					await writeFile(out, '')
+					await writeFile(archive, '')
 				}),
 			baseDigest: () => Promise.resolve({ success: true, digest }),
 			now: () => new Date('2026-12-28T12:00:00.000Z'),
@@ -131,13 +134,47 @@ describe('sandboxImages', () => {
 		expect(changes).toHaveBeenCalledTimes(2)
 	})
 
-	test('goes by the Dockerfile and its files alone when the base image cannot be looked up', async ({ abortSignal }) => {
+	test('uses the image built before from the same files when the base image cannot be looked up', async ({ abortSignal }) => {
+		// Arrange
+		const { build, findBuild } = countingBuild()
+		const lines: string[] = []
+		let lookUp: BaseImageDigest = { success: true, digest }
+		const images = sandboxImages({
+			backend: hostBackend(await temporaryDirectory()),
+			folder: await temporaryDirectory(),
+			log: (line) => lines.push(line),
+			findBuild,
+			baseDigest: () => Promise.resolve(lookUp),
+		})
+		const folder = await dockerfileApp()
+		const manifest = await manifestOf(folder)
+
+		// Act
+		const [built, offline] = await withPackedApp(
+			folder,
+			async (tarball) => {
+				const builtSandbox = await images.prepare(tarball, manifest, {}, abortSignal)
+				lookUp = { success: false, problem: 'ghcr.io wants a sign-in to look up node:26-slim.' }
+				return [builtSandbox, await images.prepare(tarball, manifest, {}, abortSignal)]
+			},
+			abortSignal,
+		)
+
+		// Assert
+		expect(offline).toEqual(built)
+		expect(build).toHaveBeenCalledTimes(1)
+		expect(lines).toContain(
+			'ghcr.io wants a sign-in to look up node:26-slim. The sandbox image built before from the same Dockerfile and files is used.',
+		)
+	})
+
+	test('builds on the base image as its tag stands when it cannot be looked up and nothing was built yet', async ({ abortSignal }) => {
 		// Arrange
 		const { build, findBuild } = countingBuild()
 		const lines: string[] = []
 		const images = sandboxImages({
 			backend: hostBackend(await temporaryDirectory()),
-			scratch: await temporaryDirectory(),
+			folder: await temporaryDirectory(),
 			log: (line) => lines.push(line),
 			findBuild,
 			baseDigest: () => Promise.resolve({ success: false, problem: 'ghcr.io wants a sign-in to look up node:26-slim.' }),
@@ -155,15 +192,78 @@ describe('sandboxImages', () => {
 		expect(isBuiltImage(sandbox.image)).toBe(true)
 		expect(build).toHaveBeenCalledTimes(1)
 		expect(lines).toContain(
-			'ghcr.io wants a sign-in to look up node:26-slim. The sandbox image is built again only when its Dockerfile or files change.',
+			'ghcr.io wants a sign-in to look up node:26-slim. The sandbox image is built on the base image as its tag stands.',
 		)
 	})
 
-	test('needs Docker or Podman to build', async ({ abortSignal }) => {
+	test('refuses a Dockerfile app on E2B before it builds anything', async ({ abortSignal }) => {
+		// Arrange
+		const { build, findBuild } = countingBuild()
+		const images = sandboxImages({
+			backend: { ...hostBackend(await temporaryDirectory()), name: 'e2b' },
+			folder: await temporaryDirectory(),
+			log: () => undefined,
+			findBuild,
+			baseDigest: () => Promise.resolve({ success: true, digest }),
+		})
+		const folder = await dockerfileApp()
+
+		// Act
+		const preparing = withPackedApp(
+			folder,
+			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
+			abortSignal,
+		)
+
+		// Assert
+		await expect(preparing).rejects.toThrow("a sandbox image built here can't run on it yet.")
+		expect(build).not.toHaveBeenCalled()
+	})
+
+	test('removes an image whose check never finished, so a later deploy builds it again', async ({ abortSignal }) => {
+		// Arrange
+		const backend = hostBackend(await temporaryDirectory())
+		let failCreate = true
+		const flaky: SandboxBackend = {
+			...backend,
+			create: (specification, createAbortSignal) =>
+				failCreate ? Promise.reject(new Error('No room for a sandbox.')) : backend.create(specification, createAbortSignal),
+		}
+		const { build, findBuild } = countingBuild()
+		const images = sandboxImages({
+			backend: flaky,
+			folder: await temporaryDirectory(),
+			log: () => undefined,
+			findBuild,
+			baseDigest: () => Promise.resolve({ success: true, digest }),
+		})
+		const folder = await dockerfileApp()
+		const manifest = await manifestOf(folder)
+		const removedImage = vi.spyOn(flaky, 'removeImage')
+
+		// Act
+		const [failed, later] = await withPackedApp(
+			folder,
+			async (tarball) => {
+				const failedPrepare = await images.prepare(tarball, manifest, {}, abortSignal).catch((error: unknown) => error)
+				failCreate = false
+				return [failedPrepare, await images.prepare(tarball, manifest, {}, abortSignal)]
+			},
+			abortSignal,
+		)
+
+		// Assert
+		expect(failed).toEqual(new Error('No room for a sandbox.'))
+		expect(build).toHaveBeenCalledTimes(2)
+		expect(removedImage).toHaveBeenCalledOnce()
+		expect(isBuiltImage(later.image)).toBe(true)
+	})
+
+	test('needs Docker 25 or newer, or Podman, to build', async ({ abortSignal }) => {
 		// Arrange
 		const images = sandboxImages({
 			backend: hostBackend(await temporaryDirectory()),
-			scratch: await temporaryDirectory(),
+			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild: () => Promise.resolve(undefined),
 			baseDigest: () => Promise.resolve({ success: true, digest }),
@@ -178,7 +278,9 @@ describe('sandboxImages', () => {
 		)
 
 		// Assert
-		await expect(preparing).rejects.toThrow('Building the sandbox image needs Docker or Podman on the machine the engine runs on.')
+		await expect(preparing).rejects.toThrow(
+			'Building the sandbox image needs Docker 25 or newer, or Podman, on the machine the engine runs on.',
+		)
 	})
 
 	test('refuses an image whose Node.js is too old, and removes it again', async ({ abortSignal }) => {
@@ -194,13 +296,13 @@ describe('sandboxImages', () => {
 		const { findBuild } = countingBuild()
 		const images = sandboxImages({
 			backend: oldNode,
-			scratch: await temporaryDirectory(),
+			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild,
 			baseDigest: () => Promise.resolve({ success: true, digest }),
 		})
 		const folder = await dockerfileApp()
-		const imported = vi.spyOn(oldNode, 'removeImage')
+		const removedImage = vi.spyOn(oldNode, 'removeImage')
 
 		// Act
 		const preparing = withPackedApp(
@@ -211,15 +313,15 @@ describe('sandboxImages', () => {
 
 		// Assert
 		await expect(preparing).rejects.toThrow('The sandbox image has Node.js v22.12.0; the app needs 26 or newer.')
-		expect(imported).toHaveBeenCalledTimes(1)
+		expect(removedImage).toHaveBeenCalledWith(expect.stringMatching(/^localhost\/mesh-flow-sandbox:/), expect.anything())
 	})
 
-	test('settles promptly when aborted, also while a build never settles', async () => {
+	test('settles promptly when aborted, also while a build never settles', async ({ abortSignal }) => {
 		// Arrange
 		const controller = new AbortController()
 		const images = sandboxImages({
 			backend: hostBackend(await temporaryDirectory()),
-			scratch: await temporaryDirectory(),
+			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild: () => Promise.resolve(() => neverSettles()),
 			baseDigest: () => Promise.resolve({ success: true, digest }),
@@ -230,11 +332,12 @@ describe('sandboxImages', () => {
 		const preparing = withPackedApp(
 			folder,
 			async (tarball) => {
+				// withPackedApp removes its tarball once this settles, which the abort makes early: the build reads a copy.
 				const kept = path.join(tarballFolder, 'app.tgz')
 				await writeFile(kept, await readFile(tarball))
 				return images.prepare(kept, manifest, {}, controller.signal)
 			},
-			new AbortController().signal,
+			abortSignal,
 		)
 		await vi.waitFor(() => {
 			expect(images.building()).toBeDefined()
