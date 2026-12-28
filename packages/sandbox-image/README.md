@@ -30,3 +30,31 @@ if (!files.success) throw new Error(files.problems.join('\n'))
 
 const hash = await imageSourceHash(text, files.files, abortSignal)
 ```
+
+## Building the image
+
+The engine builds the image when the app is deployed. These are what it builds with:
+
+- `baseImageDigest(image, abortSignal)` looks up the digest the base image's tag points at now, so a newer base image builds the image again;
+- `findImageBuilder(abortSignal)` says whether Docker or Podman is there to build with;
+- `buildImageWith(options)` builds the Dockerfile with that tool and saves the image as an OCI archive, which a sandbox backend imports;
+- `writeOciArchive(options)` writes a root file system as an OCI archive, for an image built without either.
+
+```ts
+import { baseImageDigest, buildImageWith, findImageBuilder } from '@mesh-flow/sandbox-image'
+
+const base = await baseImageDigest('node:26-slim', abortSignal)
+if (!base.success) console.warn(base.problem)
+
+const tool = await findImageBuilder(abortSignal)
+if (tool === undefined) throw new Error('Building the sandbox image needs Docker or Podman.')
+
+await buildImageWith({
+	tool,
+	dockerfile: 'sandbox/Dockerfile',
+	context: 'sandbox',
+	out: 'image.tar',
+	log: console.log,
+	abortSignal,
+})
+```

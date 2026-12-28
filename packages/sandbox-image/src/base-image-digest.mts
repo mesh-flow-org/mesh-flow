@@ -1,0 +1,69 @@
+import { parseImageName } from './image-name.mts'
+
+/** What {@link baseImageDigest} found: the digest the image's tag points at now, or why it couldn't tell. */
+export type BaseImageDigest = { readonly success: true; readonly digest: string } | { readonly success: false; readonly problem: string }
+
+const manifestMediaTypes = [
+	'application/vnd.oci.image.index.v1+json',
+	'application/vnd.docker.distribution.manifest.list.v2+json',
+	'application/vnd.oci.image.manifest.v1+json',
+	'application/vnd.docker.distribution.manifest.v2+json',
+].join(', ')
+
+const digestPattern = /^sha256:[0-9a-f]{64}$/
+
+/**
+ * The digest a base image's tag points at now, from its registry, so an image built from it is
+ * built again once the tag moves, such as `node:26-slim` after a Node.js release. One `HEAD` request,
+ * with an anonymous pull token where the registry asks for one. A reference pinned by digest is
+ * its own answer. A registry that wants a sign-in, or that can't be reached, is a problem: the
+ * build then goes by the Dockerfile and its files alone.
+ */
+export async function baseImageDigest(image: string, abortSignal: AbortSignal): Promise<BaseImageDigest> {
+	const { registry, repository, reference } = parseImageName(image)
+	if (digestPattern.test(reference)) return { success: true, digest: reference }
+	const url = `https://${registry}/v2/${repository}/manifests/${encodeURIComponent(reference)}`
+	try {
+		let response = await fetch(url, { method: 'HEAD', headers: { accept: manifestMediaTypes }, signal: abortSignal })
+		const challenge = response.headers.get('www-authenticate')
+		if (response.status === 401 && challenge !== null) {
+			const token = await anonymousToken(challenge, abortSignal)
+			if (token === undefined) return { success: false, problem: `${registry} wants a sign-in to look up ${image}.` }
+			response = await fetch(url, {
+				method: 'HEAD',
+				headers: { accept: manifestMediaTypes, authorization: `Bearer ${token}` },
+				signal: abortSignal,
+			})
+		}
+		const digest = response.headers.get('docker-content-digest')
+		if (!response.ok || digest === null || !digestPattern.test(digest)) {
+			return { success: false, problem: `${registry} answered ${String(response.status)} for ${image}, without its digest.` }
+		}
+		return { success: true, digest }
+	} catch (error) {
+		abortSignal.throwIfAborted()
+		return {
+			success: false,
+			problem: `${registry} can't be reached to look up ${image}: ${error instanceof Error ? error.message : String(error)}`,
+		}
+	}
+}
+
+/** A pull token from the realm a `WWW-Authenticate: Bearer …` challenge names, without credentials. */
+async function anonymousToken(challenge: string, abortSignal: AbortSignal): Promise<string | undefined> {
+	if (!/^bearer /i.test(challenge)) return undefined
+	const parameters = new Map([...challenge.matchAll(/(\w+)="([^"]*)"/g)].map((match) => [match[1] ?? '', match[2] ?? '']))
+	const realm = parameters.get('realm')
+	if (realm === undefined) return undefined
+	const tokenUrl = new URL(realm)
+	for (const name of ['service', 'scope']) {
+		const value = parameters.get(name)
+		if (value !== undefined) tokenUrl.searchParams.set(name, value)
+	}
+	const response = await fetch(tokenUrl, { signal: abortSignal })
+	if (!response.ok) return undefined
+	const body: unknown = await response.json()
+	if (typeof body !== 'object' || body === null) return undefined
+	const token = 'token' in body ? body.token : 'access_token' in body ? body.access_token : undefined
+	return typeof token === 'string' ? token : undefined
+}
