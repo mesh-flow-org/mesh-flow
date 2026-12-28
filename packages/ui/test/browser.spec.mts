@@ -616,6 +616,36 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(shown).not.toContain(awsPrompt.code)
 	})
 
+	test('opens the sign-in page in a window, which closes on coming back and once the sign-in is over', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const openPage = dialog.getByRole('button', { name: 'Open the sign-in page' })
+		// A page the test serves stands in for the service's, which a test can't reach.
+		const prompt = { ...awsPrompt, url: new URL('/device', url).href }
+
+		// Act
+		await page.goto(url)
+		await page.getByRole('button', { name: 'New run' }).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		const [first] = await Promise.all([page.waitForEvent('popup'), openPage.click()])
+		await first.waitForURL(prompt.url)
+		const firstClosed = first.waitForEvent('close')
+		// Coming back to the page: the window took focus, and the page gets it back.
+		await page.evaluate("window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus'))")
+		await firstClosed
+		const [second] = await Promise.all([page.waitForEvent('popup'), openPage.click()])
+		await second.waitForURL(prompt.url)
+		const secondClosed = second.waitForEvent('close')
+		engine.setSignIns([])
+		await secondClosed
+		await dialog.waitFor({ state: 'detached' })
+
+		// Assert
+		expect(first.isClosed()).toBe(true)
+		expect(second.isClosed()).toBe(true)
+	})
+
 	test('gives focus back once a light box closes, and stays open after a drag that lets go beside it', async ({ browser }) => {
 		// Arrange
 		const { page, url } = await openUi(browser)

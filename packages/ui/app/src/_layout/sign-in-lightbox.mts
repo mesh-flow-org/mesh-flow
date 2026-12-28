@@ -1,10 +1,11 @@
-import { component } from '@rooted/components'
+import { choice, component } from '@rooted/components'
 import { z } from 'zod'
 import { read } from '../_shared/api.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { SignInState, type SignInPrompt } from '../_shared/settings.mts'
-import { signInPromptLine } from '../_shared/sign-in-prompt.mts'
+import { isWebAddress, signInPromptLine } from '../_shared/sign-in-prompt.mts'
+import { openSignInWindow } from '../_shared/sign-in-window.mts'
 import { showLightbox } from './lightbox.mts'
 
 /** A sign-in that handed out a code: where to go and what to enter. */
@@ -22,8 +23,10 @@ function isPrompted(signIn: SignInState): signIn is PromptedSignIn {
 
 /**
  * On every page: once a connector's sign-in hands out a code, such as AWS's device authorization,
- * a light box says where to sign in and with which code, and closes by itself once that sign-in is
- * over. One closed by hand stays closed for that code; the connectors page still lists it.
+ * a light box says where to sign in and with which code, with a button that opens the sign-in page
+ * in a small window, and closes by itself, with that window, once that sign-in is over. One closed
+ * by hand stays closed for that code, and leaves its window to the person; the connectors page
+ * still lists it.
  */
 export const SignInLightbox = component({
 	name: 'sign-in-lightbox',
@@ -36,15 +39,40 @@ export const SignInLightbox = component({
 			const untilOver = new AbortController()
 			const thisOne = { key, untilOver }
 			shown = thisOne
+			const blocked = element('p', {
+				role: 'alert',
+				hidden: true,
+				textContent: 'The browser blocked the sign-in window: open the link instead.',
+			})
+			// The window closes with the box when the sign-in is over, not when the box is closed by hand.
+			const openButton = element('button', {
+				type: 'button',
+				textContent: 'Open the sign-in page',
+				on: {
+					click() {
+						blocked.hidden = openSignInWindow(signIn.prompt.url, AbortSignal.any([abortSignal, untilOver.signal]))
+					},
+				},
+			})
 			await showLightbox(
 				{
 					heading: `Sign in to ${signIn.connector}`,
 					children: [
+						...choice(
+							isWebAddress(signIn.prompt.url),
+							[
+								element('p', {
+									children: openButton,
+								}),
+							],
+							[],
+						),
 						element('p', {
 							children: signInPromptLine(element, signIn.prompt),
 						}),
+						blocked,
 						element('p', {
-							textContent: 'This closes by itself once you signed in.',
+							textContent: 'The sign-in window closes once you come back here, and this box once you signed in.',
 						}),
 					],
 				},
