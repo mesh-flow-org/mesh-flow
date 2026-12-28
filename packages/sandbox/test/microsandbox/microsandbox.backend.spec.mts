@@ -1,5 +1,7 @@
 import { duration } from '@mesh-flow/duration'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { neverSettles, test as withFixtures } from '@mesh-flow/test-support'
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
+import { builtImageReference } from '../../src/built-image.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
 
 interface FakeVm {
@@ -21,10 +23,18 @@ const sdk = vi.hoisted(() => {
 				state.resolveCreate = resolve
 			}),
 	}
+	class ImageNotFoundError extends Error {}
 	return {
 		state,
 		remove: vi.fn((_name: string) => Promise.resolve()),
 		Sandbox: { builder: () => builder },
+		ImageNotFoundError,
+		Image: {
+			list: (): Promise<{ reference: string }[]> => Promise.resolve([]),
+			// An import the SDK never finishes.
+			load: vi.fn((_archive: string, _options: { tag: string }) => new Promise<void>(() => undefined)),
+			remove: vi.fn((_reference: string) => Promise.reject(new ImageNotFoundError('gone'))),
+		},
 	}
 })
 
@@ -32,6 +42,8 @@ vi.mock('microsandbox', () => ({
 	Sandbox: { builder: sdk.Sandbox.builder, remove: sdk.remove },
 	Snapshot: { list: () => Promise.resolve([]) },
 	NetworkPolicy: { none: () => ({}) },
+	Image: sdk.Image,
+	ImageNotFoundError: sdk.ImageNotFoundError,
 }))
 
 const { microsandboxBackend } = await import('../../src/microsandbox/microsandbox.backend.mts')
@@ -41,6 +53,9 @@ const specification: SandboxSpecification = { image: 'node:26-slim', cpus: 1, me
 describe('microsandbox backend, on a fake SDK', () => {
 	beforeEach(() => {
 		sdk.remove.mockClear()
+		sdk.Image.load.mockClear()
+		sdk.Image.remove.mockClear()
+		vi.restoreAllMocks()
 	})
 
 	test('close waits for a create the SDK finishes late, and removes the VM it made', async () => {
@@ -94,5 +109,101 @@ describe('microsandbox backend, on a fake SDK', () => {
 		// Assert
 		await expect(closing).resolves.toBeUndefined()
 		await expect(creating).rejects.toThrow('closed')
+	})
+
+	test('close settles when the SDK never finishes an import, once its signal aborts', async () => {
+		// Arrange
+		const backend = microsandboxBackend()
+		const importing = backend.importImage('/images/built.tar', builtImageReference('a'.repeat(64)), new AbortController().signal)
+		importing.catch(() => undefined)
+		await vi.waitFor(() => {
+			expect(sdk.Image.load).toHaveBeenCalled()
+		})
+
+		// Act
+		const closing = backend.close(duration.of('100ms').toAbortSignal())
+
+		// Assert
+		await expect(closing).resolves.toBeUndefined()
+		await expect(importing).rejects.toThrow('closed')
+	})
+
+	withFixtures('removing an image that a removal at the same time took away is fine', async ({ abortSignal }) => {
+		// Arrange
+		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
+
+		// Act
+		const removing = backend.removeImage(builtImageReference('a'.repeat(64)), abortSignal)
+
+		// Assert
+		await expect(removing).resolves.toBeUndefined()
+		expect(sdk.Image.remove).toHaveBeenCalledOnce()
+	})
+
+	withFixtures('loads an image once when several callers import it at the same time', async ({ abortSignal }) => {
+		// Arrange
+		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
+		const reference = builtImageReference('b'.repeat(64))
+		sdk.Image.load.mockImplementationOnce(() => Promise.resolve())
+		vi.spyOn(sdk.Image, 'list').mockImplementation(() => Promise.resolve(sdk.Image.load.mock.calls.length > 0 ? [{ reference }] : []))
+
+		// Act
+		await Promise.all(Array.from({ length: 3 }, () => backend.importImage('/images/built.tar', reference, abortSignal)))
+
+		// Assert
+		expect(sdk.Image.load).toHaveBeenCalledOnce()
+	})
+
+	withFixtures('removes an image only after an import of it that is still going', async ({ abortSignal }) => {
+		// Arrange
+		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
+		const reference = builtImageReference('c'.repeat(64))
+		const importing = backend.importImage('/images/built.tar', reference, abortSignal)
+		importing.catch(() => undefined)
+		await vi.waitFor(() => {
+			expect(sdk.Image.load).toHaveBeenCalled()
+		})
+		const controller = new AbortController()
+
+		// Act
+		const removing = backend.removeImage(reference, controller.signal)
+		removing.catch(() => undefined)
+		// A macrotask, so a removal that doesn't wait would have started by now.
+		await new Promise((resolve) => setTimeout(resolve, duration.of('20ms').to('ms')))
+		const removedDuringImport = sdk.Image.remove.mock.calls.length > 0
+		controller.abort(new Error('Not waiting any more.'))
+
+		// Assert
+		expect(removedDuringImport).toBe(false)
+		await expect(removing).rejects.toThrow('Not waiting any more.')
+	})
+
+	withFixtures('imports an image only after a removal of it that is still going', async ({ abortSignal }) => {
+		// Arrange
+		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
+		const reference = builtImageReference('d'.repeat(64))
+		sdk.Image.remove.mockImplementationOnce(() => neverSettles())
+		const removing = backend.removeImage(reference, abortSignal)
+		removing.catch(() => undefined)
+		await vi.waitFor(() => {
+			expect(sdk.Image.remove).toHaveBeenCalled()
+		})
+		const controller = new AbortController()
+
+		// Act
+		const importing = backend.importImage('/images/built.tar', reference, controller.signal)
+		importing.catch(() => undefined)
+		// A macrotask, so an import that doesn't wait would have started by now.
+		await new Promise((resolve) => setTimeout(resolve, duration.of('20ms').to('ms')))
+		const loadedDuringRemoval = sdk.Image.load.mock.calls.length > 0
+		controller.abort(new Error('Not waiting any more.'))
+
+		// Assert
+		expect(loadedDuringRemoval).toBe(false)
+		await expect(importing).rejects.toThrow('Not waiting any more.')
 	})
 })

@@ -30,11 +30,8 @@ export interface E2bBackendOptions {
 	readonly timeout?: Duration
 }
 
-/**
- * E2B builds a template from a Dockerfile through its own API, from the Dockerfile itself rather
- * than an image, so a built image can't be imported.
- */
-const builtImagesOnE2b =
+/** Why an import fails on E2B: it builds a template from a Dockerfile, through its own API, and takes no image. */
+const importUnsupportedOnE2b =
 	"E2B builds its templates from the Dockerfile itself, which mesh-flow doesn't do yet: a built image can't be imported into E2B."
 
 /**
@@ -96,7 +93,7 @@ export function e2bBackend(options: E2bBackendOptions): SandboxBackend {
 			lifetime.untrack(id)
 		},
 
-		importImage: () => Promise.reject(new Error(builtImagesOnE2b)),
+		importImage: () => Promise.reject(new Error(importUnsupportedOnE2b)),
 
 		hasImage: () => Promise.resolve(false),
 
