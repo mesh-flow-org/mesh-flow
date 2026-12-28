@@ -9,7 +9,10 @@ export interface ContextFile {
 	/** Its path in the build context, with `/` between folders. */
 	readonly relative: string
 	readonly absolute: string
-	/** Its permission bits, such as `0o755`. */
+	/**
+	 * `0o755` when it's executable, else `0o644`, as git keeps it. Windows has no executable bit, so
+	 * there every file is `0o644`: make a script executable with a `RUN chmod` after the `COPY`.
+	 */
 	readonly mode: number
 }
 
@@ -27,6 +30,15 @@ const createIgnore = createRequire(import.meta.url)('@balena/dockerignore') as (
 
 /** The file in the build context that leaves files out of it, as `docker build` reads it. */
 export const dockerignoreFile = '.dockerignore'
+
+/** The executable bits of a file's mode, for its owner, its group and the rest. */
+const anyExecute = 0o111
+
+/** The mode of a file in the context that isn't executable. */
+const regularMode = 0o644
+
+/** The mode of an executable file in the context. */
+const executableMode = 0o755
 
 /** Characters that make a `COPY` source a pattern rather than a path. */
 const patternCharacters = /[*?[]/
@@ -93,7 +105,7 @@ async function walk(directory: string, relative: string, ignore: Ignore): Promis
 	if (status === undefined) return { files: [] }
 	if (relative !== '' && ignore.ignores(relative)) return { files: [] }
 	if (status.isSymbolicLink()) return { problem: `takes ${relative}, a symbolic link: copy what it points at.` }
-	if (status.isFile()) return { files: [{ relative, absolute, mode: status.mode & 0o777 }] }
+	if (status.isFile()) return { files: [{ relative, absolute, mode: (status.mode & anyExecute) === 0 ? regularMode : executableMode }] }
 	if (!status.isDirectory()) return { files: [] }
 	const files: ContextFile[] = []
 	for (const entry of await readdir(absolute)) {

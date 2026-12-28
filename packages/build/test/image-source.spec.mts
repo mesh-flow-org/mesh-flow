@@ -96,10 +96,11 @@ describe('buildApp with a Dockerfile sandbox', () => {
 		await expect(building).rejects.toThrow("There is no sandbox/Dockerfile in the app's folder.")
 	})
 
-	test('keeps the permissions of what it packs', async ({ abortSignal }) => {
+	// Windows has no executable bit.
+	test.skipIf(process.platform === 'win32')('keeps the executable bit of what it packs', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await dockerfileApp({ 'sandbox/Dockerfile': dockerfileText, 'sandbox/install.sh': '' })
-		await chmod(path.join(directory, 'sandbox', 'install.sh'), 0o755)
+		await chmod(path.join(directory, 'sandbox', 'install.sh'), 0o700)
 		const out = path.join(await temporaryDirectory(), 'app')
 
 		// Act
