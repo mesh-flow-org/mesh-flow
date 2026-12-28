@@ -13,7 +13,7 @@ import type {
 	SandboxBackend,
 	StartInBackgroundOptions,
 } from '@mesh-flow/sandbox'
-import { SandboxSpecification } from '@mesh-flow/sandbox'
+import { isBuiltImage, SandboxSpecification } from '@mesh-flow/sandbox'
 import { z } from 'zod'
 import { hasErrorCode } from '../../src/errors.mts'
 
@@ -43,6 +43,8 @@ export const hostSandboxLayout = { mailbox: '/sandbox/mailbox', app: '/sandbox/a
 export function hostBackend(root: string): SandboxBackend & { readonly root: string } {
 	const running = new Set<string>()
 	let closed = false
+	/** The images imported, by reference. They're only names here: every sandbox runs on the host. */
+	const images = new Set<string>()
 
 	const stateFile = (id: string) => path.join(root, id, 'state.json')
 	const readState = async (id: string): Promise<HostSandboxState> =>
@@ -127,6 +129,9 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 		async create(specification, abortSignal) {
 			abortSignal.throwIfAborted()
 			if (closed) throw new Error('This sandbox backend is closed.')
+			if (isBuiltImage(specification.image) && !images.has(specification.image)) {
+				throw new Error(`The image ${specification.image} was never imported here.`)
+			}
 			const id = `mesh-flow-${randomBytes(6).toString('hex')}`
 			await mkdir(path.join(root, id, 'files'), { recursive: true })
 			await writeState(id, { state: 'running', pids: [], specification })
@@ -145,6 +150,14 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 			return held.flatMap(({ id, state }) => (state === undefined ? [] : [{ id, state }]))
 		},
 		remove: (id) => remove(id),
+		async importImage(_archive, reference, abortSignal) {
+			abortSignal.throwIfAborted()
+			images.add(reference)
+		},
+		hasImage: (reference) => Promise.resolve(images.has(reference)),
+		async removeImage(reference) {
+			images.delete(reference)
+		},
 		async close() {
 			closed = true
 			await Promise.all([...running].map((id) => remove(id)))

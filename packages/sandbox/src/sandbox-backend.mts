@@ -28,6 +28,20 @@ export interface SandboxBackend {
 	list(abortSignal: AbortSignal): Promise<HeldSandbox[]>
 	/** Removes a sandbox by id, running or paused. Removing one that is already gone is fine. */
 	remove(id: string, abortSignal: AbortSignal): Promise<void>
+	/**
+	 * Makes the image in an OCI archive, a tar of an OCI image layout as `podman save --format
+	 * oci-archive` or `docker save` write it, known here as `reference`, which
+	 * `builtImageReference` names. A sandbox can then be created from it with no registry. Importing
+	 * the same reference again replaces it.
+	 */
+	importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void>
+	/** Whether an image built and imported here as `reference` is still here. */
+	hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean>
+	/**
+	 * Removes an imported image. Sandboxes and pauses made from it may stop working, so only remove
+	 * one nothing uses any more. Removing one that is already gone is fine.
+	 */
+	removeImage(reference: string, abortSignal: AbortSignal): Promise<void>
 	/** Destroys every running sandbox and waits for cleanup in flight, as long as `abortSignal` allows. */
 	close(abortSignal: AbortSignal): Promise<void>
 }

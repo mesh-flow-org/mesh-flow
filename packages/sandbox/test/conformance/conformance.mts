@@ -1,10 +1,16 @@
 import { readFileSync } from 'node:fs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { duration } from '@mesh-flow/duration'
+import { writeOciArchive } from '@mesh-flow/sandbox-image'
 import { afterAll, describe, expect, onTestFinished, test } from 'vitest'
 import ts from 'typescript'
 import { z } from 'zod'
 import type { BackendName } from '../../src/backend-name.mts'
+import { builtImageReference } from '../../src/built-image.mts'
+import { prepareRootfs } from '../../src/gvisor/rootfs.mts'
 import type { SandboxBackend } from '../../src/sandbox-backend.mts'
 import type { Sandbox } from '../../src/sandbox.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
@@ -193,5 +199,38 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			// Assert
 			expect((await backend.list(timeout())).map((held) => held.id)).not.toContain(sandbox.id)
 		})
+
+		// E2B builds templates itself, and the archive is made with GNU tar.
+		test.skipIf(name === 'e2b' || process.platform !== 'linux')(
+			'creates a sandbox from an imported image, and not once it is removed',
+			async () => {
+				// Arrange
+				const scratch = await mkdtemp(path.join(tmpdir(), 'mesh-flow-built-image-'))
+				onTestFinished(() => rm(scratch, { recursive: true, force: true }))
+				const rootfs = await step('unpack the base image', () => prepareRootfs(scratch, image, timeout(duration.of('5m'))))
+				await writeFile(path.join(rootfs.path, 'built-by-mesh-flow'), 'yes\n')
+				const archive = path.join(scratch, 'image.tar')
+				await step('pack the archive', () =>
+					writeOciArchive({ ...rootfs, rootfs: rootfs.path, out: archive, abortSignal: timeout(duration.of('5m')) }),
+				)
+				const reference = builtImageReference('d'.repeat(64))
+
+				// Act
+				await step('import the image', () => backend.importImage(archive, reference, timeout(duration.of('5m'))))
+				const imported = await backend.hasImage(reference, timeout())
+				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))
+				cleanUp(sandbox.id)
+				const result = await sandbox.exec(['cat', '/built-by-mesh-flow'], { abortSignal: timeout() })
+				await sandbox.destroy(timeout())
+				await backend.removeImage(reference, timeout())
+
+				// Assert
+				expect(imported).toBe(true)
+				expect(result.stdout).toBe('yes\n')
+				expect(await backend.hasImage(reference, timeout())).toBe(false)
+				await expect(backend.create({ ...specification, image: reference }, timeout())).rejects.toThrow()
+			},
+			duration.of('10m').to('ms'),
+		)
 	})
 }

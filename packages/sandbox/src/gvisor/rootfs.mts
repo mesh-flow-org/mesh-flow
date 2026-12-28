@@ -5,8 +5,10 @@ import path from 'node:path'
 import { z } from 'zod'
 import { abortable } from '../abortable.mts'
 import type { BackendLifetime } from '../backend-lifetime.mts'
+import { isBuiltImage } from '../built-image.mts'
 import { blob, download, openRepository, parseImage, platformManifest } from './docker-hub.mts'
 import { applyLayer } from './layer.mts'
+import { unpackOciArchive } from './oci-archive.mts'
 
 /** Written last into an unpacked image, so a directory without it is never used. */
 export const imageMarker = '.mesh-flow-image'
@@ -45,13 +47,62 @@ export class RootfsCache {
 	get(image: string, abortSignal: AbortSignal): Promise<Rootfs> {
 		let pull = this.#pulls.get(image)
 		if (pull === undefined) {
-			this.#swept ??= removeUnfinishedPulls(this.#images)
-			const swept = this.#swept
-			pull = this.#lifetime.keep(swept.then(() => prepareRootfs(this.#images, image, this.#lifetime.closing)))
+			const swept = this.#sweep()
+			const prepare = isBuiltImage(image) ? importedRootfs : prepareRootfs
+			pull = this.#lifetime.keep(swept.then(() => prepare(this.#images, image, this.#lifetime.closing)))
 			this.#pulls.set(image, pull)
 			pull.catch(() => this.#pulls.delete(image))
 		}
 		return abortable(pull, abortSignal)
+	}
+
+	/** Unpacks the image in an OCI archive as `image`, in place of one by that name. */
+	async import(archive: string, image: string, abortSignal: AbortSignal): Promise<void> {
+		await this.#sweep()
+		this.#pulls.delete(image)
+		await abortable(this.#lifetime.keep(importRootfs(this.#images, archive, image, this.#lifetime.closing)), abortSignal)
+	}
+
+	/** Whether `image` is unpacked here. */
+	async has(image: string): Promise<boolean> {
+		return (await readImageInfo(rootfsDirectory(this.#images, image))) !== undefined
+	}
+
+	/** Removes an unpacked image. Its marker goes first, so a removal cut short leaves nothing that looks finished. */
+	async remove(image: string): Promise<void> {
+		this.#pulls.delete(image)
+		const target = rootfsDirectory(this.#images, image)
+		await rm(path.join(target, imageMarker), { force: true })
+		await rm(target, { recursive: true, force: true })
+	}
+
+	#sweep(): Promise<void> {
+		this.#swept ??= removeUnfinishedPulls(this.#images)
+		return this.#swept
+	}
+}
+
+/** An image the engine built: there because it was imported, never pulled. */
+async function importedRootfs(images: string, image: string): Promise<Rootfs> {
+	const target = rootfsDirectory(images, image)
+	const existing = await readImageInfo(target)
+	if (existing === undefined) throw new Error(`The image ${image} was never imported here, or it was removed: deploy the app again.`)
+	return rootfsOf(target, existing)
+}
+
+/** Unpacks an OCI archive next to the target and renames it at the end, as a pull does. */
+async function importRootfs(images: string, archive: string, image: string, abortSignal: AbortSignal): Promise<void> {
+	const target = rootfsDirectory(images, image)
+	const partial = `${target}.partial-${randomBytes(4).toString('hex')}`
+	try {
+		await mkdir(partial, { recursive: true })
+		const start = await unpackOciArchive(archive, partial, abortSignal)
+		const info: ImageInfo = { image, environment: [...start.environment], workingDirectory: start.workingDirectory }
+		await writeFile(path.join(partial, imageMarker), JSON.stringify(info))
+		await rm(target, { recursive: true, force: true })
+		await rename(partial, target)
+	} finally {
+		await rm(partial, { recursive: true, force: true })
 	}
 }
 

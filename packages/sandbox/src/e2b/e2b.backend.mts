@@ -31,6 +31,13 @@ export interface E2bBackendOptions {
 }
 
 /**
+ * E2B builds a template from a Dockerfile through its own API, from the Dockerfile itself rather
+ * than an image, so a built image can't be imported.
+ */
+const builtImagesOnE2b =
+	"E2B builds its templates from the Dockerfile itself, which mesh-flow doesn't do yet: a built image can't be imported into E2B."
+
+/**
  * The hosted backend: sandboxes on E2B, paused with memory and processes.
  *
  * Mind that E2B stops the guest's monotonic clock while paused: a `setTimeout` inside the
@@ -88,6 +95,12 @@ export function e2bBackend(options: E2bBackendOptions): SandboxBackend {
 			await E2bSdkSandbox.kill(id, { ...connection, signal: lifetime.bind(abortSignal) })
 			lifetime.untrack(id)
 		},
+
+		importImage: () => Promise.reject(new Error(builtImagesOnE2b)),
+
+		hasImage: () => Promise.resolve(false),
+
+		removeImage: () => Promise.resolve(),
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}

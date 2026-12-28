@@ -1,7 +1,8 @@
-import { Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
+import { Image, Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
+import { isBuiltImage } from '../built-image.mts'
 import { PausedSandbox } from '../paused-sandbox.mts'
 import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
@@ -33,6 +34,11 @@ export function microsandboxBackend(): SandboxBackend {
 		return new MicrosandboxSandbox(sandbox, specification, lifetime)
 	}
 
+	async function hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean> {
+		const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))
+		return images.some((image) => sameReference(image.reference, reference))
+	}
+
 	return {
 		name: 'microsandbox',
 
@@ -46,6 +52,8 @@ export function microsandboxBackend(): SandboxBackend {
 				.memory(specification.memoryMb)
 				.envs({ ...specification.environment })
 				.network(noNetwork)
+			// An image the engine built is there because it was imported: there is nowhere to pull it from.
+			if (isBuiltImage(specification.image)) builder.pullPolicy('never')
 			return await start(builder.create(), specification, bound)
 		},
 
@@ -82,6 +90,24 @@ export function microsandboxBackend(): SandboxBackend {
 			lifetime.untrack(id)
 		},
 
+		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
+			const bound = lifetime.bind(abortSignal)
+			await abortable(lifetime.keep(Image.load(archive, { tag: reference })), bound)
+		},
+
+		hasImage,
+
+		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
+			const bound = lifetime.bind(abortSignal)
+			if (!(await hasImage(reference, bound))) return
+			await abortable(lifetime.keep(Image.remove(reference)), bound)
+		},
+
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}
+}
+
+/** Whether the SDK's name for an image is `reference`, which it may write out in full, as `docker.io/library/…` for one on Docker Hub. */
+function sameReference(listed: string, reference: string): boolean {
+	return listed === reference || listed.endsWith(`/${reference}`)
 }

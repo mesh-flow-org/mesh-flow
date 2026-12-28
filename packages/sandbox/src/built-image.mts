@@ -1,0 +1,20 @@
+/** What every image the engine built for a sandbox is named, before its tag. */
+const builtImageRepository = 'localhost/mesh-flow-sandbox'
+
+const builtImageTag = /^[0-9a-f]{16,64}$/
+
+/**
+ * The reference a sandbox image built by the engine is imported under, from the hash of what it was
+ * built from, such as `localhost/mesh-flow-sandbox:3f2a…`. Backends never pull such an image: it's
+ * there because it was imported, or it isn't there at all.
+ */
+export function builtImageReference(hash: string): string {
+	if (!builtImageTag.test(hash)) throw new Error(`A built image is named by a hash in hex, not ${hash}.`)
+	return `${builtImageRepository}:${hash}`
+}
+
+/** Whether `reference` names an image the engine built, rather than one on a registry. */
+export function isBuiltImage(reference: string): boolean {
+	const [repository, tag = ''] = reference.split(':')
+	return repository === builtImageRepository && builtImageTag.test(tag)
+}
