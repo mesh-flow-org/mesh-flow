@@ -96,7 +96,9 @@ export const ui = connectorUi({
 
 - Source in `src/_module/ui.mts`, one more tsdown entry, built for the browser (`platform:
   'browser'`, its own config entry) into `dist/ui.mjs`.
-- `@rooted/*` and `zod` are external, and peer dependencies pinned to the UI's exact versions.
+- What it shares with the UI is external: `@rooted/*` and `zod`, peer dependencies pinned to the
+  UI's exact versions, resolved through the UI's import map. Any other dependency a view needs is
+  bundled into `ui.mjs`, since the import map only knows the UI's own modules.
 - `package.json` gets a `./ui` export.
 - The view writes data with `textContent` only, never HTML: events are written in the sandbox and
   can carry injected text. The Jira card is one `<a target="_blank" rel="noopener noreferrer">`
