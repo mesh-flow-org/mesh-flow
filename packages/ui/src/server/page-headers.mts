@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from 'hono'
+import { importMapSource } from './import-map.mts'
 
 /**
  * What the page may load: only its own scripts, styles and data, in no frame. A run's events are
@@ -6,10 +7,10 @@ import type { MiddlewareHandler } from 'hono'
  * keeps a slip from running a script that could use the UI's cookie. The one inline script it runs is
  * its import map, by its hash. Inline styles stay allowed: they can't run code.
  */
-function contentSecurityPolicy(importMapSource: string | undefined): string {
+function contentSecurityPolicy(allowedImportMap: string | undefined): string {
 	return [
 		"default-src 'self'",
-		["script-src 'self'", importMapSource].filter((source) => source !== undefined).join(' '),
+		["script-src 'self'", allowedImportMap].filter((source) => source !== undefined).join(' '),
 		"style-src 'self' 'unsafe-inline'",
 		"img-src 'self' data:",
 		"connect-src 'self'",
@@ -20,12 +21,17 @@ function contentSecurityPolicy(importMapSource: string | undefined): string {
 	].join('; ')
 }
 
-/** Sends the {@link contentSecurityPolicy} with every answer, and tells the browser not to guess content types. */
-export function pageHeaders(importMapSource: string | undefined): MiddlewareHandler {
-	const policy = contentSecurityPolicy(importMapSource)
+/**
+ * Sends the {@link contentSecurityPolicy} with every answer, and tells the browser not to guess
+ * content types. The page's answer allows the import map of the page in `assets`, read each time,
+ * since a build under a running UI brings another.
+ */
+export function pageHeaders(assets: string): MiddlewareHandler {
 	return async (context, next) => {
 		await next()
-		context.header('content-security-policy', policy)
+		const isPage = context.res.headers.get('content-type')?.startsWith('text/html') === true
+		const allowedImportMap = isPage ? await importMapSource(assets, context.req.raw.signal) : undefined
+		context.header('content-security-policy', contentSecurityPolicy(allowedImportMap))
 		context.header('x-content-type-options', 'nosniff')
 	}
 }

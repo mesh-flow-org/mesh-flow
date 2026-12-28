@@ -1,5 +1,5 @@
 import { component } from '@rooted/components'
-import type { ShownView } from './shown-view.mts'
+import type { ShownView } from './call-views.mts'
 
 /** A connector's view, and what to do when it can't show the call. */
 export interface ConnectorViewOptions {

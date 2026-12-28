@@ -5,13 +5,14 @@ import { duration } from '@mesh-flow/duration'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { onTestFinished } from 'vitest'
 import { serveUiFrom } from '../../src/_module/server.mts'
+import { sharedVersionsFileName } from '../../src/server/shared-versions-file.mts'
 import { accessCookieName } from '../../src/server/ui-access.mts'
 
 /** The page a test serves instead of the built one. */
 export const testPage = '<!doctype html><title>test page</title>'
 
 /** The versions of the shared packages the test page was built with. */
-const testVersions = { '@rooted/components': '1.0.0-beta.17', zod: '4.6.7' }
+export const testVersions = { '@rooted/components': '1.0.0-beta.17', zod: '4.6.7' }
 
 /** A UI served on a fresh home with no engine, and a stand-in page; closed when the test ends. */
 export async function servedUi(
@@ -26,7 +27,7 @@ export async function servedUi(
 	const { home = await temporaryDirectory(), page = testPage, ...listening } = options
 	const assets = await temporaryDirectory()
 	await writeFile(path.join(assets, 'index.html'), page)
-	await writeFile(path.join(assets, 'shared-modules.json'), JSON.stringify(testVersions))
+	await writeFile(path.join(assets, sharedVersionsFileName), JSON.stringify(testVersions))
 	const stopping = new AbortController()
 	const served = await serveUiFrom(assets, { home, keychain: false, port: 0, ...listening, abortSignal: stopping.signal })
 	onTestFinished(async () => {
@@ -38,7 +39,7 @@ export async function servedUi(
 	const cookieName = accessCookieName(url.host)
 	const swapped = await send(url, `/?token=${token}`)
 	const cookie = (swapped.headers['set-cookie']?.[0] ?? '').split(';')[0] ?? ''
-	return { home, served, stopping, url, token, cookieName, cookie }
+	return { home, assets, served, stopping, url, token, cookieName, cookie }
 }
 
 /** What a request got back. */

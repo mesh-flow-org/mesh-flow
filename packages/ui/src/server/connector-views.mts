@@ -7,6 +7,7 @@ import type { ConnectorSettings } from '@mesh-flow/engine'
 import { resolve } from 'import-meta-resolve'
 import { satisfies } from 'semver'
 import { z } from 'zod'
+import { sharedVersionsFileName } from './shared-versions-file.mts'
 
 /** The subpath of a connector package that exports its views. */
 const uiEntry = 'ui'
@@ -16,6 +17,9 @@ const ownScope = '@mesh-flow/'
 
 /** Where the page loads a connector's views from: `<path>/<package>/ui.mjs`. */
 export const connectorViewsPath = '/connector-ui'
+
+/** The file name a connector's views are served under. */
+export const viewsFileName = 'ui.mjs'
 
 /** Dependency names to version ranges. */
 const Ranges = z.record(z.string(), z.string()).default({})
@@ -50,17 +54,18 @@ export interface ConnectorViewsOptions {
 /**
  * The views of the connectors the user added, from each package's `./ui` entry point. They use the
  * page's copy of rooted and zod, so a connector built for another version is left out, and its calls
- * show the generic bar. Looked up on every call, so a connector added or updated since shows up on a
- * reload of the page.
+ * show the generic bar. Looked up on every call, so a connector added since shows up on a reload of the
+ * page. One that was updated needs a restart of the UI: `import-meta-resolve` keeps each package.json
+ * it read.
  */
 export function connectorViews({ connectors, from, assets }: ConnectorViewsOptions): ConnectorViews {
 	const parent = pathToFileURL(path.join(from, 'package.json')).href
 
 	const find = async (name: string, abortSignal: AbortSignal): Promise<{ file: string; problem: string | undefined } | undefined> => {
 		if (!name.startsWith(ownScope)) return undefined
-		const file = resolved(`${name}/${uiEntry}`, parent)
+		const file = fileOf(`${name}/${uiEntry}`, parent)
 		if (file === undefined || !existsSync(file)) return undefined
-		const versions = Versions.parse(await readJson(path.join(assets, 'shared-modules.json'), abortSignal))
+		const versions = Versions.parse(await readJson(path.join(assets, sharedVersionsFileName), abortSignal))
 		const { dependencies, peerDependencies } = Manifest.parse(await readJson(manifestOf(file), abortSignal))
 		const ranges = { ...dependencies, ...peerDependencies }
 		const mismatches = Object.entries(versions).flatMap(([shared, version]) => {
@@ -78,7 +83,7 @@ export function connectorViews({ connectors, from, assets }: ConnectorViewsOptio
 					const found = await find(name, abortSignal)
 					if (found === undefined) return []
 					if (found.problem !== undefined) return [{ package: name, problem: found.problem }]
-					return [{ package: name, url: `${connectorViewsPath}/${name}/ui.mjs` }]
+					return [{ package: name, url: `${connectorViewsPath}/${name}/${viewsFileName}` }]
 				}),
 			)
 			return views.flat()
@@ -94,7 +99,7 @@ export function connectorViews({ connectors, from, assets }: ConnectorViewsOptio
 }
 
 /** The file `specifier` names as installed for `parent`, or `undefined` when there is none. */
-function resolved(specifier: string, parent: string): string | undefined {
+function fileOf(specifier: string, parent: string): string | undefined {
 	try {
 		return fileURLToPath(resolve(specifier, parent))
 	} catch {

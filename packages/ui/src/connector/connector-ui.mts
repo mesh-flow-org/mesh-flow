@@ -24,8 +24,8 @@ export interface ToolView<Display extends z.ZodType = z.ZodType> {
 export type ConnectorUi = Readonly<Record<string, ToolView>>
 
 /**
- * A schema and a component as the page checks them. Another copy of zod or rooted made them as far as
- * the type system knows, so this looks at their shape.
+ * What {@link connectorUi} checks of a view. The schema and the component may come from another copy
+ * of zod or rooted, so this looks at their shape instead of using `instanceof`.
  */
 const ToolViewShape = z.object({
 	display: z.custom<z.ZodType>((value) => typeof value === 'object' && value !== null && 'safeParse' in value, 'has to be a zod schema'),
