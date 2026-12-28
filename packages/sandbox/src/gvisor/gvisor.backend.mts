@@ -52,18 +52,18 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 	const images = new RootfsCache(layout.images, lifetime)
 
 	/** Either runsc call may fail because the container is already gone, which is fine. */
-	async function stopContainer(id: string, signal: AbortSignal): Promise<void> {
-		await runsc(config, ['kill', id, 'KILL'], { signal })
-		await runsc(config, ['delete', '--force', id], { signal })
+	async function stopContainer(id: string, abortSignal: AbortSignal): Promise<void> {
+		await runsc(config, ['kill', id, 'KILL'], { abortSignal })
+		await runsc(config, ['delete', '--force', id], { abortSignal })
 	}
 
-	async function removeFromDisk(id: string, signal: AbortSignal): Promise<void> {
-		await stopContainer(id, signal)
+	async function removeFromDisk(id: string, abortSignal: AbortSignal): Promise<void> {
+		await stopContainer(id, abortSignal)
 		await rm(layout.sandbox(id).directory, { recursive: true, force: true })
 	}
 
 	/** Cleanup after a failed start, which `close` waits for. */
-	async function cleanUp(work: (signal: AbortSignal) => Promise<void>): Promise<void> {
+	async function cleanUp(work: (abortSignal: AbortSignal) => Promise<void>): Promise<void> {
 		await lifetime.keep(work(cleanupTimeout.toAbortSignal())).catch(() => undefined)
 	}
 
@@ -80,9 +80,9 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 	return {
 		name: 'gvisor',
 
-		async create(input: SandboxSpecification, signal: AbortSignal): Promise<Sandbox> {
+		async create(input: SandboxSpecification, abortSignal: AbortSignal): Promise<Sandbox> {
 			const specification = SandboxSpecification.parse(input)
-			const bound = lifetime.bind(signal)
+			const bound = lifetime.bind(abortSignal)
 			const id = newSandboxId()
 			const paths = layout.sandbox(id)
 			const rootfs = await images.get(specification.image, bound)
@@ -95,46 +95,46 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 					cpus: specification.cpus,
 					memoryMb: specification.memoryMb,
 				})
-				await runscOrThrow(config, ['run', '--detach', `--bundle=${paths.bundle}`, id], { signal: bound, logFile: paths.log })
+				await runscOrThrow(config, ['run', '--detach', `--bundle=${paths.bundle}`, id], { abortSignal: bound, logFile: paths.log })
 			} catch (error) {
-				await cleanUp((cleanupSignal) => removeFromDisk(id, cleanupSignal))
+				await cleanUp((cleanupAbortSignal) => removeFromDisk(id, cleanupAbortSignal))
 				throw error
 			}
 			return new GvisorSandbox(id, specification, context)
 		},
 
-		async resume(input: PausedSandbox, signal: AbortSignal): Promise<Sandbox> {
+		async resume(input: PausedSandbox, abortSignal: AbortSignal): Promise<Sandbox> {
 			const paused = PausedSandbox.parse(input)
 			assertPausedBy(paused, 'gvisor')
 			assertSandboxId(paused.id)
 			if (paused.snapshot === undefined || !isCheckpointName(paused.snapshot)) {
 				throw new Error(`The paused sandbox ${paused.id} names no valid checkpoint.`)
 			}
-			const bound = lifetime.bind(signal)
+			const bound = lifetime.bind(abortSignal)
 			const paths = layout.sandbox(paused.id)
 			const imagePath = path.join(paths.checkpoints, paused.snapshot)
 			if (!existsSync(imagePath)) throw new Error(`The checkpoint of ${paused.id} is gone: ${imagePath}`)
 			return lifetime.startOnce(paused.id, async () => {
 				try {
 					// A pause that couldn't delete its container leaves the record behind.
-					await runsc(config, ['delete', '--force', paused.id], { signal: bound })
+					await runsc(config, ['delete', '--force', paused.id], { abortSignal: bound })
 					// The bundle must be the one the sandbox was created from.
 					await runscOrThrow(config, ['restore', '--detach', `--image-path=${imagePath}`, `--bundle=${paths.bundle}`, paused.id], {
-						signal: bound,
+						abortSignal: bound,
 						logFile: paths.log,
 					})
 				} catch (error) {
 					// The directory stays: its checkpoint is what a retry needs.
-					await cleanUp((cleanupSignal) => stopContainer(paused.id, cleanupSignal))
+					await cleanUp((cleanupAbortSignal) => stopContainer(paused.id, cleanupAbortSignal))
 					throw error
 				}
 				return new GvisorSandbox(paused.id, paused.specification, context)
 			})
 		},
 
-		async list(signal: AbortSignal): Promise<HeldSandbox[]> {
-			const bound = lifetime.bind(signal)
-			const output = await runscOrThrow(config, ['list', '--format=json'], { signal: bound })
+		async list(abortSignal: AbortSignal): Promise<HeldSandbox[]> {
+			const bound = lifetime.bind(abortSignal)
+			const output = await runscOrThrow(config, ['list', '--format=json'], { abortSignal: bound })
 			const containers = RunscList.parse(JSON.parse(output || 'null')) ?? []
 			const held = new Map<string, HeldSandbox>()
 			for (const container of containers.filter((candidate) => isSandboxId(candidate.id))) {
@@ -147,12 +147,12 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 			return [...held.values()]
 		},
 
-		async remove(id: string, signal: AbortSignal): Promise<void> {
+		async remove(id: string, abortSignal: AbortSignal): Promise<void> {
 			assertSandboxId(id)
-			await removeFromDisk(id, lifetime.bind(signal))
+			await removeFromDisk(id, lifetime.bind(abortSignal))
 			lifetime.untrack(id)
 		},
 
-		close: (signal: AbortSignal) => lifetime.close(signal),
+		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}
 }

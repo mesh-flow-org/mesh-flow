@@ -24,7 +24,7 @@ export class MicrosandboxSandbox implements Sandbox {
 		this.#sandbox = sandbox
 		this.#specification = specification
 		this.#lifetime = lifetime
-		lifetime.track(this.id, (signal) => abortable(lifetime.keep(removeSandboxAndSnapshots(sandbox.name)), signal))
+		lifetime.track(this.id, (abortSignal) => abortable(lifetime.keep(removeSandboxAndSnapshots(sandbox.name)), abortSignal))
 	}
 
 	get id(): string {
@@ -32,27 +32,27 @@ export class MicrosandboxSandbox implements Sandbox {
 	}
 
 	async exec(command: Command, options: ExecOptions): Promise<ExecResult> {
-		const signal = this.#lifetime.bind(options.signal)
+		const abortSignal = this.#lifetime.bind(options.abortSignal)
 		const [program, ...commandArguments] = command
 		const handle = await abortable(
 			this.#sandbox.execStreamWith(program, (builder) => {
 				const withArguments = builder.args(commandArguments).envs({ ...options.environment })
 				return options.workingDirectory === undefined ? withArguments : withArguments.cwd(options.workingDirectory)
 			}),
-			signal,
+			abortSignal,
 			(late) => late.kill(),
 		)
 		const kill = () => {
 			handle.kill().catch(() => undefined)
 		}
-		signal.addEventListener('abort', kill, { once: true })
+		abortSignal.addEventListener('abort', kill, { once: true })
 		// The signal may have aborted while the command was starting, before there was a listener.
-		if (signal.aborted) kill()
+		if (abortSignal.aborted) kill()
 		try {
-			const output = await abortable(handle.collect(), signal)
+			const output = await abortable(handle.collect(), abortSignal)
 			return { exitCode: output.code, stdout: output.stdout(), stderr: output.stderr() }
 		} finally {
-			signal.removeEventListener('abort', kill)
+			abortSignal.removeEventListener('abort', kill)
 		}
 	}
 
@@ -60,8 +60,8 @@ export class MicrosandboxSandbox implements Sandbox {
 		return startInOwnSession(this, command, options)
 	}
 
-	readFile(path: string, signal: AbortSignal): Promise<string> {
-		return abortable(this.#sandbox.fs().readToString(path), this.#lifetime.bind(signal))
+	readFile(path: string, abortSignal: AbortSignal): Promise<string> {
+		return abortable(this.#sandbox.fs().readToString(path), this.#lifetime.bind(abortSignal))
 	}
 
 	async writeFile(path: string, content: string | Uint8Array, abortSignal: AbortSignal): Promise<void> {
@@ -75,8 +75,8 @@ export class MicrosandboxSandbox implements Sandbox {
 	 * A full snapshot (disk, memory and processes), then the VM is killed and removed. microsandbox
 	 * refuses a full snapshot while it manages a running job, see `startInOwnSession`.
 	 */
-	async pause(signal: AbortSignal): Promise<PausedSandbox> {
-		const bound = this.#lifetime.bind(signal)
+	async pause(abortSignal: AbortSignal): Promise<PausedSandbox> {
+		const bound = this.#lifetime.bind(abortSignal)
 		const name = snapshotName(this.id)
 		const snapshot = await abortable(Snapshot.builder(name).fromSandbox(this.id).full().create(), bound)
 		await abortable(removeSandbox(this.#sandbox), bound)
@@ -86,8 +86,8 @@ export class MicrosandboxSandbox implements Sandbox {
 		return { backend: 'microsandbox', id: this.id, specification: this.#specification, snapshot: snapshot.reference }
 	}
 
-	destroy(signal: AbortSignal): Promise<void> {
-		return this.#lifetime.destroy(this.id, signal)
+	destroy(abortSignal: AbortSignal): Promise<void> {
+		return this.#lifetime.destroy(this.id, abortSignal)
 	}
 }
 

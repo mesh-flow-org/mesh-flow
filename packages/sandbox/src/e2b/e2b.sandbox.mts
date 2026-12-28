@@ -17,8 +17,8 @@ export class E2bSandbox implements Sandbox {
 		this.#sandbox = sandbox
 		this.#specification = specification
 		this.#lifetime = lifetime
-		lifetime.track(this.id, async (signal) => {
-			await sandbox.kill({ signal })
+		lifetime.track(this.id, async (abortSignal) => {
+			await sandbox.kill({ signal: abortSignal })
 		})
 	}
 
@@ -27,7 +27,7 @@ export class E2bSandbox implements Sandbox {
 	}
 
 	async exec(command: Command, options: ExecOptions): Promise<ExecResult> {
-		const signal = this.#lifetime.bind(options.signal)
+		const abortSignal = this.#lifetime.bind(options.abortSignal)
 		try {
 			// E2B runs a command line through a shell, so the arguments are quoted for it.
 			const result = await this.#sandbox.commands.run(quote(command), {
@@ -35,7 +35,7 @@ export class E2bSandbox implements Sandbox {
 				...(options.workingDirectory === undefined ? {} : { cwd: options.workingDirectory }),
 				// No time limit of its own: the signal decides how long a command may take.
 				timeoutMs: 0,
-				signal,
+				signal: abortSignal,
 			})
 			return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }
 		} catch (error) {
@@ -48,8 +48,8 @@ export class E2bSandbox implements Sandbox {
 		return startInOwnSession(this, command, options)
 	}
 
-	readFile(path: string, signal: AbortSignal): Promise<string> {
-		return this.#sandbox.files.read(path, { signal: this.#lifetime.bind(signal) })
+	readFile(path: string, abortSignal: AbortSignal): Promise<string> {
+		return this.#sandbox.files.read(path, { signal: this.#lifetime.bind(abortSignal) })
 	}
 
 	async writeFile(path: string, content: string | Uint8Array, abortSignal: AbortSignal): Promise<void> {
@@ -59,14 +59,14 @@ export class E2bSandbox implements Sandbox {
 		await this.#sandbox.files.rename(temporary, path, { signal: bound })
 	}
 
-	async pause(signal: AbortSignal): Promise<PausedSandbox> {
-		await this.#sandbox.pause({ signal: this.#lifetime.bind(signal) })
+	async pause(abortSignal: AbortSignal): Promise<PausedSandbox> {
+		await this.#sandbox.pause({ signal: this.#lifetime.bind(abortSignal) })
 		this.#lifetime.untrack(this.id)
 		return { backend: 'e2b', id: this.id, specification: this.#specification }
 	}
 
-	destroy(signal: AbortSignal): Promise<void> {
-		return this.#lifetime.destroy(this.id, signal)
+	destroy(abortSignal: AbortSignal): Promise<void> {
+		return this.#lifetime.destroy(this.id, abortSignal)
 	}
 }
 

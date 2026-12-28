@@ -188,7 +188,7 @@ export class Engine {
 	}
 
 	/** Loads the run records and reconciles them with the backend. Resumes nothing. */
-	static async open(options: EngineOptions, signal: AbortSignal): Promise<Engine> {
+	static async open(options: EngineOptions, abortSignal: AbortSignal): Promise<Engine> {
 		const engine = new Engine(options)
 		const { records, problems, orphans } = await options.store.loadAll()
 		for (const problem of problems) engine.#log(problem)
@@ -200,7 +200,7 @@ export class Engine {
 		}
 		for (const record of records) engine.#records.set(record.id, record)
 
-		const { removed, problems: leftOver, changes } = await reconcile(records, options.backend, signal)
+		const { removed, problems: leftOver, changes } = await reconcile(records, options.backend, abortSignal)
 		for (const id of removed) engine.#log(`Removed sandbox ${id}: no run can pick it up.`)
 		for (const problem of leftOver) engine.#log(problem)
 		for (const [id, change] of changes) {
@@ -340,7 +340,7 @@ export class Engine {
 		id: RunId,
 		deployed: DeploymentVersion | undefined,
 		options: StartRunOptions,
-		waitSignal: AbortSignal,
+		waitAbortSignal: AbortSignal,
 	): Promise<{ app: RunApp; listed: TriggerDescription }> {
 		if (deployed === undefined) throw new EngineError('not-found', noAppMessage)
 		const { kind, id: triggerId } = options.trigger
@@ -352,14 +352,14 @@ export class Engine {
 		if (!sandbox.success) {
 			throw new EngineError('invalid', `Version ${deployed.version} of the app asks for a sandbox this engine can't make: deploy it again.`)
 		}
-		const missing = await this.missingSettings(deployed.manifest.description, waitSignal)
+		const missing = await this.missingSettings(deployed.manifest.description, waitAbortSignal)
 		if (missing.length > 0) {
 			throw new EngineError(
 				'unavailable',
 				`The app can't run now, so no run was started:\n${missing.map(({ message }) => message).join('\n')}`,
 			)
 		}
-		await this.#store.saveApp(id, deployed.tarball, waitSignal).catch(async (error: unknown) => {
+		await this.#store.saveApp(id, deployed.tarball, waitAbortSignal).catch(async (error: unknown) => {
 			await this.#store.removeRun(id).catch(() => undefined)
 			throw error
 		})
@@ -375,11 +375,11 @@ export class Engine {
 	}
 
 	async #create(options: StartRunOptions): Promise<RunRecord> {
-		const waitSignal = this.#withLifetime(options.abortSignal)
+		const waitAbortSignal = this.#withLifetime(options.abortSignal)
 		const id = newRunId()
 		// Held until the run has its copy, so a deploy meanwhile doesn't remove the version under it.
-		const { app, listed } = await this.#deployment.withCurrent((deployed) => this.#prepareRunApp(id, deployed, options, waitSignal))
-		waitSignal.throwIfAborted()
+		const { app, listed } = await this.#deployment.withCurrent((deployed) => this.#prepareRunApp(id, deployed, options, waitAbortSignal))
+		waitAbortSignal.throwIfAborted()
 		// Only the kind and the id, whatever else the caller's object holds: this goes into the record.
 		const trigger: TriggerReference = { kind: options.trigger.kind, id: options.trigger.id }
 		const start: RunStart = {
@@ -409,17 +409,17 @@ export class Engine {
 		this.#records.set(id, record)
 		const saving = this.#store.save(record)
 		// Driven before anything is awaited, so a stop sees the run as taken.
-		this.#drive(id, async (active, runSignal) => {
+		this.#drive(id, async (active, runAbortSignal) => {
 			await saving
-			runSignal.throwIfAborted()
-			await this.#start(id, active, runSignal)
+			runAbortSignal.throwIfAborted()
+			await this.#start(id, active, runAbortSignal)
 		})
 		await saving
 		return record
 	}
 
 	/** Answers an input request. The runtime validates the value against what it asked for. */
-	async answer(id: string, requestId: string, value: unknown, signal: AbortSignal): Promise<RunRecord> {
+	async answer(id: string, requestId: string, value: unknown, abortSignal: AbortSignal): Promise<RunRecord> {
 		const record = this.get(id)
 		const request = record.pending.find((pending) => pending.id === requestId)
 		if (request?.kind !== 'input') throw new EngineError('not-found', `Run ${id} doesn't wait for input ${requestId}.`)
@@ -428,7 +428,7 @@ export class Engine {
 		if (this.#answering.has(key)) throw new EngineError('conflict', `Input ${requestId} of run ${id} is being answered already.`)
 		this.#answering.add(key)
 		try {
-			await this.#deliver(record.id, requestId, { value }, this.#withLifetime(signal))
+			await this.#deliver(record.id, requestId, { value }, this.#withLifetime(abortSignal))
 		} finally {
 			this.#answering.delete(key)
 		}
@@ -437,16 +437,16 @@ export class Engine {
 
 	/**
 	 * Stops a run and removes its sandbox, also a paused one. Branches and merge requests stay.
-	 * Aborting `signal` stops the waiting, not the stopping.
+	 * Aborting `abortSignal` stops the waiting, not the stopping.
 	 */
-	stop(id: string, signal: AbortSignal): Promise<RunRecord> {
+	stop(id: string, abortSignal: AbortSignal): Promise<RunRecord> {
 		this.#assertOpen()
 		const record = this.#requireStatus(id, ['starting', 'running', 'paused', 'restartable'])
-		return abortable(this.#stop(record.id), this.#withLifetime(signal))
+		return abortable(this.#stop(record.id), this.#withLifetime(abortSignal))
 	}
 
 	/** Resumes a paused run where it was, with every request it was waiting on. */
-	async resume(id: string, signal: AbortSignal): Promise<RunRecord> {
+	async resume(id: string, abortSignal: AbortSignal): Promise<RunRecord> {
 		this.#assertOpen()
 		const record = this.#requireStatus(id, ['paused'])
 		const paused = record.paused
@@ -457,9 +457,9 @@ export class Engine {
 		if (this.#active.has(record.id)) throw new EngineError('conflict', `Run ${id} is being resumed already.`)
 		// Driven from the start, so a stop, a second resume or a shutdown sees the run as taken.
 		return new Promise((resolve, reject) => {
-			this.#drive(record.id, async (active, runSignal) => {
-				const channel = await this.#reattach(record.id, paused, active, signal, runSignal).catch((error: unknown) => {
-					reject(runSignal.aborted ? cutShort(id, runSignal) : error)
+			this.#drive(record.id, async (active, runAbortSignal) => {
+				const channel = await this.#reattach(record.id, paused, active, abortSignal, runAbortSignal).catch((error: unknown) => {
+					reject(runAbortSignal.aborted ? cutShort(id, runAbortSignal) : error)
 					// Once the sandbox runs, a failure fails the run. Before that, the run stays paused.
 					if (active.sandbox) throw error
 				})
@@ -469,21 +469,21 @@ export class Engine {
 				for (const request of resumed.pending) {
 					// The user may have signed in while the run was paused: the runtime calls its host tool
 					// again, which asks for a new sign-in if it still needs one.
-					if (request.kind === 'login') void this.#answerLogin(record.id, channel, request, resumedLogin, runSignal)
-					else this.#schedule(record.id, channel, request, runSignal)
+					if (request.kind === 'login') void this.#answerLogin(record.id, channel, request, resumedLogin, runAbortSignal)
+					else this.#schedule(record.id, channel, request, runAbortSignal)
 				}
-				await this.#pump(record.id, channel, runSignal)
+				await this.#pump(record.id, channel, runAbortSignal)
 			})
 		})
 	}
 
 	/**
-	 * Runs a run again from the top, in a new sandbox, with the code it first ran. Aborting `signal`
+	 * Runs a run again from the top, in a new sandbox, with the code it first ran. Aborting `abortSignal`
 	 * only refuses a restart that hasn't begun; the restart itself runs in the background.
 	 */
-	async restart(id: string, signal: AbortSignal): Promise<RunRecord> {
+	async restart(id: string, abortSignal: AbortSignal): Promise<RunRecord> {
 		this.#assertOpen()
-		signal.throwIfAborted()
+		abortSignal.throwIfAborted()
 		const record = this.#requireStatus(id, ['restartable', 'failed', 'stopped'])
 		const leftOver = record.sandbox
 		// The status changes and the drive starts before anything is awaited, so a second restart
@@ -497,12 +497,12 @@ export class Engine {
 			pending: [],
 			error: undefined,
 		})
-		this.#drive(record.id, async (active, runSignal) => {
+		this.#drive(record.id, async (active, runAbortSignal) => {
 			await saving
-			runSignal.throwIfAborted()
+			runAbortSignal.throwIfAborted()
 			if (leftOver) await this.#discard(record.id, leftOver)
 			await this.#store.appendEvents(record.id, [restartEvent(this.#now())])
-			await this.#start(record.id, active, runSignal)
+			await this.#start(record.id, active, runAbortSignal)
 		})
 		return saving
 	}
@@ -552,7 +552,7 @@ export class Engine {
 		await abortable(this.#backend.close(backend), backend)
 	}
 
-	async #pauseOnClose(id: RunId, { sandbox, channel }: ActiveRun, signal: AbortSignal): Promise<void> {
+	async #pauseOnClose(id: RunId, { sandbox, channel }: ActiveRun, abortSignal: AbortSignal): Promise<void> {
 		const record = this.get(id)
 		// A paused run whose resume was cut short is still paused.
 		if (finishedStatuses.has(record.status) || record.status === 'paused') return
@@ -561,23 +561,23 @@ export class Engine {
 			return
 		}
 		try {
-			await abortable(channel?.stopPolls(signal) ?? Promise.resolve(), signal)
-			const paused = await abortable(sandbox.pause(signal), signal)
+			await abortable(channel?.stopPolls(abortSignal) ?? Promise.resolve(), abortSignal)
+			const paused = await abortable(sandbox.pause(abortSignal), abortSignal)
 			await this.#update(id, { status: 'paused', paused })
 		} catch (error) {
 			await this.#update(id, { status: 'restartable', sandbox: undefined, error: `Pausing on shutdown failed: ${messageOf(error)}` })
 		}
 	}
 
-	/** Resumes a run's paused sandbox and marks the run running. `runSignal` is the drive's own. */
+	/** Resumes a run's paused sandbox and marks the run running. `runAbortSignal` is the drive's own. */
 	async #reattach(
 		id: RunId,
 		paused: PausedSandbox,
 		active: ActiveRun,
-		signal: AbortSignal,
-		runSignal: AbortSignal,
+		abortSignal: AbortSignal,
+		runAbortSignal: AbortSignal,
 	): Promise<SandboxChannel> {
-		const sandbox = await this.#backend.resume(paused, AbortSignal.any([signal, runSignal]))
+		const sandbox = await this.#backend.resume(paused, AbortSignal.any([abortSignal, runAbortSignal]))
 		const reference: SandboxReference = { backend: this.#backend.name, id: sandbox.id }
 		const channel = this.#attach(active, sandbox)
 		await this.#update(id, { status: 'running', paused: undefined }, ['paused']).catch(async (error: unknown) => {
@@ -585,8 +585,8 @@ export class Engine {
 			if (error instanceof EngineError) await this.#discard(id, reference)
 			throw error
 		})
-		runSignal.throwIfAborted()
-		await this.#answerInterrupted(id, channel, runSignal)
+		runAbortSignal.throwIfAborted()
+		await this.#answerInterrupted(id, channel, runAbortSignal)
 		active.interruptedAnswered = true
 		return channel
 	}
@@ -627,11 +627,11 @@ export class Engine {
 	}
 
 	/** Follows the runtime's outbox until the run succeeds or fails. */
-	async #pump(id: RunId, channel: SandboxChannel, signal: AbortSignal): Promise<void> {
+	async #pump(id: RunId, channel: SandboxChannel, abortSignal: AbortSignal): Promise<void> {
 		for (;;) {
-			const delivery = await channel.poll(this.get(id).cursor, signal)
+			const delivery = await channel.poll(this.get(id).cursor, abortSignal)
 			if (delivery.kind === 'gone') {
-				const log = await channel.logTail(signal).catch(() => '')
+				const log = await channel.logTail(abortSignal).catch(() => '')
 				throw new Error(`The runtime exited without saying how the run ended.${log ? `\n${log}` : ''}`)
 			}
 			const { events, requests, calls, cancels, outcome } = sortMessages(delivery.messages)
@@ -646,7 +646,7 @@ export class Engine {
 				return
 			}
 			// Taken before the cursor moves past them, so a call that was read is never lost.
-			const accepted = await Promise.all(calls.map(async (call) => ({ call, accepted: await this.#accept(id, call, signal) })))
+			const accepted = await Promise.all(calls.map(async (call) => ({ call, accepted: await this.#accept(id, call, abortSignal) })))
 			// A request cancelled in the same delivery, or later, isn't kept: nothing waits for it.
 			const waited = requests.filter((request) => !cancels.includes(request.id))
 			await this.#update(
@@ -664,10 +664,10 @@ export class Engine {
 			if (active?.interruptedAnswered === true) {
 				// Read past where the cursor was when the run resumed: those calls can't be read again.
 				active.interruptedAnswered = false
-				await this.#gateway?.forgetInterrupted(id, signal)
+				await this.#gateway?.forgetInterrupted(id, abortSignal)
 			}
-			for (const request of waited) this.#schedule(id, channel, request, signal)
-			for (const taken of accepted) this.#answerCall(id, channel, taken.call, taken.accepted, signal)
+			for (const request of waited) this.#schedule(id, channel, request, abortSignal)
+			for (const taken of accepted) this.#answerCall(id, channel, taken.call, taken.accepted, abortSignal)
 			// After the calls of this delivery are running, so a cancel read with its call still stops it.
 			const cancelling = this.#active.get(id)
 			for (const cancelled of cancels) {
@@ -695,7 +695,7 @@ export class Engine {
 	#answerCall(id: RunId, channel: SandboxChannel, call: CallMessage, accepted: AcceptedCall, abortSignal: AbortSignal): void {
 		if (accepted.compromised !== undefined) {
 			this.#log(`Run ${id}: ${accepted.compromised}`)
-			void this.#halt(id, this.#cleanupSignal())
+			void this.#halt(id, this.#cleanupAbortSignal())
 				.then(() => this.#fail(id, new Error(accepted.compromised)))
 				.catch((error: unknown) => {
 					this.#log(`Couldn't fail run ${id} after a bad token: ${messageOf(error)}`)
@@ -722,7 +722,7 @@ export class Engine {
 				if (abortSignal.aborted) return
 				// The runtime would wait for the answer, and its token, until the run ends.
 				this.#log(`Answering call ${call.id} of run ${id} failed: ${messageOf(error)}`)
-				await this.#halt(id, this.#cleanupSignal())
+				await this.#halt(id, this.#cleanupAbortSignal())
 				await this.#fail(id, new Error(`Answering gateway call ${call.id} failed: ${messageOf(error)}`))
 			})
 			.catch((error: unknown) => {
@@ -745,7 +745,7 @@ export class Engine {
 		abortSignal: AbortSignal,
 	): Promise<void> {
 		await channel.answer(requestId, { value: answer }, abortSignal)
-		await this.#gateway?.settle(id, requestId, this.#cleanupSignal())
+		await this.#gateway?.settle(id, requestId, this.#cleanupAbortSignal())
 	}
 
 	/**
@@ -802,7 +802,7 @@ export class Engine {
 	/** Closes the run's gateway endpoints and returns its usage, with that of earlier attempts. */
 	async #closeGateway(id: RunId): Promise<RunUsage | undefined> {
 		if (this.#gateway === undefined) return this.get(id).usage
-		const used = await this.#gateway.closeRun(id, this.#cleanupSignal()).catch((error: unknown) => {
+		const used = await this.#gateway.closeRun(id, this.#cleanupAbortSignal()).catch((error: unknown) => {
 			this.#log(`Closing the gateway endpoints of run ${id} failed: ${messageOf(error)}`)
 			return {}
 		})
@@ -815,9 +815,10 @@ export class Engine {
 	 * Answers what the engine answers itself, through the channel of the attempt that asked: a wake
 	 * on its own clock, a login once the user signed in. Input waits for a human.
 	 */
-	#schedule(id: RunId, channel: SandboxChannel, request: RuntimeRequest, signal: AbortSignal): void {
-		if (request.kind === 'wake') wakeAt(new Date(request.at), () => void this.#wake(id, channel, request, signal), signal, this.#now)
-		else if (request.kind === 'login') void this.#login(id, channel, request, signal)
+	#schedule(id: RunId, channel: SandboxChannel, request: RuntimeRequest, abortSignal: AbortSignal): void {
+		if (request.kind === 'wake')
+			wakeAt(new Date(request.at), () => void this.#wake(id, channel, request, abortSignal), abortSignal, this.#now)
+		else if (request.kind === 'login') void this.#login(id, channel, request, abortSignal)
 	}
 
 	/** Waits for the sign-in a run asked for, then answers it, so the runtime calls its host tool again. */
@@ -826,7 +827,7 @@ export class Engine {
 			// Nothing would ever answer it: the run would wait until it's stopped.
 			this.#log(`Run ${id} needs a sign-in to ${request.connector}, which no connector of this engine does.`)
 			try {
-				await this.#halt(id, this.#cleanupSignal())
+				await this.#halt(id, this.#cleanupAbortSignal())
 				await this.#fail(
 					id,
 					new Error(
@@ -841,11 +842,11 @@ export class Engine {
 		const logins = this.#active.get(id)?.logins
 		const cancel = new AbortController()
 		logins?.set(request.id, cancel)
-		const waitSignal = AbortSignal.any([abortSignal, cancel.signal])
+		const waitAbortSignal = AbortSignal.any([abortSignal, cancel.signal])
 		try {
-			await this.#signIns.waitFor(request.connector, waitSignal)
+			await this.#signIns.waitFor(request.connector, waitAbortSignal)
 		} catch (error) {
-			if (!waitSignal.aborted) this.#log(`Waiting for the sign-in ${request.id} of run ${id} failed: ${messageOf(error)}`)
+			if (!waitAbortSignal.aborted) this.#log(`Waiting for the sign-in ${request.id} of run ${id} failed: ${messageOf(error)}`)
 			return
 		} finally {
 			logins?.delete(request.id)
@@ -870,7 +871,7 @@ export class Engine {
 			// The runtime would wait for the answer until the run ends, although the user signed in.
 			this.#log(`Answering the sign-in ${request.id} of run ${id} failed: ${messageOf(error)}`)
 			try {
-				await this.#halt(id, this.#cleanupSignal())
+				await this.#halt(id, this.#cleanupAbortSignal())
 				await this.#fail(id, new Error(`Answering the sign-in ${request.id} failed: ${messageOf(error)}`))
 			} catch (failing) {
 				this.#log(`Couldn't fail run ${id} after a sign-in's answer failed: ${messageOf(failing)}`)
@@ -878,26 +879,26 @@ export class Engine {
 		}
 	}
 
-	async #wake(id: RunId, channel: SandboxChannel, request: WakeRequest, signal: AbortSignal): Promise<void> {
+	async #wake(id: RunId, channel: SandboxChannel, request: WakeRequest, abortSignal: AbortSignal): Promise<void> {
 		// A wake of an attempt that ended, while its drive is still cleaning up, isn't for the next one.
 		if (this.#active.get(id)?.channel !== channel) return
 		try {
-			await this.#deliver(id, request.id, {}, signal)
+			await this.#deliver(id, request.id, {}, abortSignal)
 		} catch (error) {
-			if (!signal.aborted) this.#log(`Waking run ${id} for ${request.id} failed: ${messageOf(error)}`)
+			if (!abortSignal.aborted) this.#log(`Waking run ${id} for ${request.id} failed: ${messageOf(error)}`)
 		}
 	}
 
-	async #deliver(id: RunId, requestId: string, answer: Answer, signal: AbortSignal): Promise<void> {
+	async #deliver(id: RunId, requestId: string, answer: Answer, abortSignal: AbortSignal): Promise<void> {
 		const channel = this.#active.get(id)?.channel
 		if (!channel) throw new EngineError('conflict', `Run ${id} isn't running in this engine.`)
-		await channel.answer(requestId, answer, signal)
+		await channel.answer(requestId, answer, abortSignal)
 		await this.#update(id, (record) => ({ pending: record.pending.filter((pending) => pending.id !== requestId) }))
 	}
 
 	/** Stops a run once the caller has checked it may. Bounded by the cleanup timeout, not by the caller. */
 	async #stop(id: RunId): Promise<RunRecord> {
-		await this.#halt(id, this.#cleanupSignal())
+		await this.#halt(id, this.#cleanupAbortSignal())
 		const current = this.get(id)
 		// The run may have ended while it was being halted; how it ended stands.
 		if (finishedStatuses.has(current.status)) return current
@@ -920,13 +921,13 @@ export class Engine {
 	 * aborted. When the work ends, its signal aborts, which cancels the run's wake timers so none
 	 * of them answers a later attempt.
 	 */
-	#drive(id: RunId, work: (active: ActiveRun, signal: AbortSignal) => Promise<void>): void {
+	#drive(id: RunId, work: (active: ActiveRun, abortSignal: AbortSignal) => Promise<void>): void {
 		const controller = new AbortController()
-		const signal = AbortSignal.any([this.#lifetime.signal, controller.signal])
+		const abortSignal = AbortSignal.any([this.#lifetime.signal, controller.signal])
 		const active: ActiveRun = { controller, work: Promise.resolve(), calls: new Map(), logins: new Map() }
 		this.#active.set(id, active)
-		active.work = work(active, signal)
-			.catch((error: unknown) => (signal.aborted ? undefined : this.#fail(id, error)))
+		active.work = work(active, abortSignal)
+			.catch((error: unknown) => (abortSignal.aborted ? undefined : this.#fail(id, error)))
 			.catch((error: unknown) => {
 				this.#log(`Couldn't save that run ${id} failed: ${messageOf(error)}`)
 			})
@@ -953,22 +954,22 @@ export class Engine {
 			this.#log(`Left sandbox ${sandbox.id} of run ${id} to ${sandbox.backend}; this engine runs ${this.#backend.name}.`)
 			return
 		}
-		await this.#backend.remove(sandbox.id, this.#cleanupSignal()).catch((error: unknown) => {
+		await this.#backend.remove(sandbox.id, this.#cleanupAbortSignal()).catch((error: unknown) => {
 			this.#log(`Removing sandbox ${sandbox.id} of run ${id} failed: ${messageOf(error)}`)
 		})
 	}
 
 	/** Bounds cleanup that has to finish whatever the caller does, up to a shutdown. */
-	#cleanupSignal(): AbortSignal {
+	#cleanupAbortSignal(): AbortSignal {
 		return AbortSignal.any([this.#lifetime.signal, cleanupTimeout.toAbortSignal()])
 	}
 
 	/** Stops driving a run and waits until that has stopped. */
-	async #halt(id: RunId, signal: AbortSignal): Promise<void> {
+	async #halt(id: RunId, abortSignal: AbortSignal): Promise<void> {
 		const active = this.#active.get(id)
 		if (!active) return
 		active.controller.abort(new Error(`Run ${id} was stopped.`))
-		await settleWithin(active.work, signal)
+		await settleWithin(active.work, abortSignal)
 	}
 
 	/** The run, when it's in one of `statuses`. Throws `conflict` otherwise. */
@@ -979,8 +980,8 @@ export class Engine {
 	}
 
 	/** The caller's signal, aborted on shutdown as well. */
-	#withLifetime(signal: AbortSignal): AbortSignal {
-		return AbortSignal.any([signal, this.#lifetime.signal])
+	#withLifetime(abortSignal: AbortSignal): AbortSignal {
+		return AbortSignal.any([abortSignal, this.#lifetime.signal])
 	}
 
 	/** Refuses new work once a shutdown has begun. */
@@ -1004,8 +1005,8 @@ export class Engine {
 }
 
 /** Why a resume was refused once the run's drive was aborted, by a stop or a shutdown. */
-function cutShort(id: string, signal: AbortSignal): EngineError {
-	return new EngineError('conflict', `Resuming run ${id} was cut short: ${messageOf(signal.reason)}`)
+function cutShort(id: string, abortSignal: AbortSignal): EngineError {
+	return new EngineError('conflict', `Resuming run ${id} was cut short: ${messageOf(abortSignal.reason)}`)
 }
 
 /** The event that marks where a restarted run began again. */

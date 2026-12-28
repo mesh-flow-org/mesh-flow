@@ -47,11 +47,13 @@
 			"files": ["pocs/**"],
 			"rules": {
 				"eslint/id-length": "off",
-				"unicorn-js/name-replacements": "off"
+				"unicorn-js/name-replacements": "off",
+				"mesh-flow/abort-signal-name": "off"
 			}
 		}
 	],
 	"rules": {
+		"mesh-flow/abort-signal-name": "error",
 		"typescript/no-explicit-any": "error",
 		"typescript/no-invalid-void-type": "error",
 		"typescript/no-non-null-assertion": "error",
@@ -97,6 +99,7 @@
 		]
 	},
 	"jsPlugins": [
+		"./scripts/lint/mesh-flow.plugin.mts",
 		{
 			"name": "unicorn-js",
 			"specifier": "eslint-plugin-unicorn"

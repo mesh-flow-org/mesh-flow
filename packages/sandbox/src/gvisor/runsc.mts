@@ -13,7 +13,7 @@ export interface RunscConfig {
 }
 
 export interface RunscCall {
-	readonly signal: AbortSignal
+	readonly abortSignal: AbortSignal
 	/** Written to stdin. */
 	readonly input?: string | Uint8Array
 	/**
@@ -47,7 +47,7 @@ export function runsc(config: RunscConfig, commandArguments: readonly string[], 
 
 	const log = call.logFile === undefined ? undefined : freshFile(call.logFile)
 	const child = spawn(program, [...prefix, ...flags, ...commandArguments], {
-		signal: call.signal,
+		signal: call.abortSignal,
 		stdio: [call.input === undefined ? 'ignore' : 'pipe', log ?? 'pipe', log ?? 'pipe'],
 	})
 	if (log !== undefined) closeSync(log)

@@ -96,9 +96,9 @@ async function serve({ body, triggers = declared.triggers, wrap = (backend) => b
 	const created = vi.fn()
 	const backend = wrap({
 		...host,
-		create: (specification, createSignal) => {
+		create: (specification, createAbortSignal) => {
 			created()
-			return host.create(specification, createSignal)
+			return host.create(specification, createAbortSignal)
 		},
 	})
 	const log = vi.fn<(message: string) => void>()
@@ -301,7 +301,7 @@ describe.skipIf(process.platform !== 'linux')('webhook triggers', () => {
 describe.skipIf(process.platform !== 'linux')('schedule triggers', () => {
 	test('skip a tick while the previous run of the schedule is still going', async () => {
 		// Arrange
-		const waitsForever = `mailbox.send({ type: 'request', request: { kind: 'input', id: 'hold', question: 'Go on?', fields: {} } })\nawait mailbox.answer('hold', signal)`
+		const waitsForever = `mailbox.send({ type: 'request', request: { kind: 'input', id: 'hold', question: 'Go on?', fields: {} } })\nawait mailbox.answer('hold', abortSignal)`
 
 		// Act
 		const { client, log } = await serve({ body: waitsForever, triggers: [everySecond] })

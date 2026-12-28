@@ -24,8 +24,8 @@ export interface Reconciliation {
  * Runs whose sandbox lives on another backend are left alone. Nothing is resumed automatically. A
  * sandbox that can't be removed doesn't stop the start: it's reported, and the next start tries again.
  */
-export async function reconcile(records: readonly RunRecord[], backend: SandboxBackend, signal: AbortSignal): Promise<Reconciliation> {
-	const held = new Map((await backend.list(signal)).map((sandbox) => [sandbox.id, sandbox]))
+export async function reconcile(records: readonly RunRecord[], backend: SandboxBackend, abortSignal: AbortSignal): Promise<Reconciliation> {
+	const held = new Map((await backend.list(abortSignal)).map((sandbox) => [sandbox.id, sandbox]))
 	const unfinished = records.filter((record) => !finishedStatuses.has(record.status))
 	const ours = unfinished.filter((record) => record.sandbox === undefined || record.sandbox.backend === backend.name)
 
@@ -40,10 +40,10 @@ export async function reconcile(records: readonly RunRecord[], backend: SandboxB
 	for (const id of held.keys()) {
 		if (kept.has(id)) continue
 		try {
-			await backend.remove(id, signal)
+			await backend.remove(id, abortSignal)
 			removed.push(id)
 		} catch (error) {
-			signal.throwIfAborted()
+			abortSignal.throwIfAborted()
 			problems.push(`Removing sandbox ${id} failed: ${messageOf(error)}`)
 		}
 	}

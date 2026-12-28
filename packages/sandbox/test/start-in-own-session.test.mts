@@ -21,7 +21,7 @@ describe('startInOwnSession', () => {
 
 		// Act
 		await startInOwnSession(sandbox, ['node', 'runtime.mjs', '--name', "it's"], {
-			signal: duration.of('1s').toAbortSignal(),
+			abortSignal: duration.of('1s').toAbortSignal(),
 			logFile: '/var/log/runtime.log',
 		})
 
@@ -46,7 +46,7 @@ describe('startInOwnSession', () => {
 		const { sandbox } = recordingSandbox({ exitCode: 127, stdout: '', stderr: 'setsid: not found\n' })
 
 		// Act
-		const starting = startInOwnSession(sandbox, ['node'], { signal: duration.of('1s').toAbortSignal() })
+		const starting = startInOwnSession(sandbox, ['node'], { abortSignal: duration.of('1s').toAbortSignal() })
 
 		// Assert
 		await expect(starting).rejects.toThrow('Starting node failed with exit code 127: setsid: not found')

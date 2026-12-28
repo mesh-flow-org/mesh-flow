@@ -62,7 +62,7 @@ async function step<Result>(name: string, run: () => Promise<Result>): Promise<R
 /** What a failure needs to tell: whether the stub still runs, what it wrote, and the state files. */
 async function stubState(sandbox: Sandbox, pid: number): Promise<string> {
 	const script = `head -n 3 /proc/${String(pid)}/status 2>&1; echo '--- log'; cat ${stubLog} 2>&1; echo '--- files'; ls -la ${stateDirectory} 2>&1`
-	const result = await sandbox.exec(['sh', '-c', script], { signal: timeout() }).catch((error: unknown) => ({ stdout: String(error) }))
+	const result = await sandbox.exec(['sh', '-c', script], { abortSignal: timeout() }).catch((error: unknown) => ({ stdout: String(error) }))
 	return result.stdout
 }
 
@@ -93,7 +93,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			await step('write the stub', () => sandbox.writeFile('/var/tmp/stub.mjs', stub, timeout()))
 			await step('start the stub', () =>
 				sandbox.startInBackground(['node', '/var/tmp/stub.mjs'], {
-					signal: timeout(),
+					abortSignal: timeout(),
 					environment: { STATE_DIR: stateDirectory },
 					logFile: stubLog,
 				}),
@@ -126,7 +126,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 
 			// Act
 			const result = await sandbox.exec(['sh', '-c', 'echo "$MESH_FLOW_CHECK $EXTRA"'], {
-				signal: timeout(),
+				abortSignal: timeout(),
 				environment: { EXTRA: 'too' },
 			})
 
@@ -145,7 +145,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			const result = await sandbox.exec(
 				['node', '-e', "process.stdout.write(require('fs').readFileSync('/var/tmp/bytes.bin').toString('hex'))"],
 				{
-					signal: timeout(),
+					abortSignal: timeout(),
 				},
 			)
 
@@ -160,7 +160,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			await sandbox.writeFile('/var/tmp/probe.mjs', probe, timeout())
 
 			// Act
-			const result = await sandbox.exec(['node', '/var/tmp/probe.mjs', 'registry.npmjs.org', 'example.com'], { signal: timeout() })
+			const result = await sandbox.exec(['node', '/var/tmp/probe.mjs', 'registry.npmjs.org', 'example.com'], { abortSignal: timeout() })
 
 			// Assert
 			const probed = z.object({ hosts: z.record(z.string(), z.string()), loopback: z.string() }).parse(JSON.parse(result.stdout))

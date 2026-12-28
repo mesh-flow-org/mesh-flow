@@ -1,14 +1,15 @@
 import { duration } from '@mesh-flow/duration'
+import type { SandboxOpts } from 'e2b'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
 
 const sdk = vi.hoisted(() => {
-	const kill = vi.fn((_options: { signal: AbortSignal }) => Promise.resolve())
+	const kill = vi.fn((_options: Pick<SandboxOpts, 'signal'>) => Promise.resolve())
 	const create = vi.fn(
-		(_template: string, options: { signal: AbortSignal }) =>
+		(_template: string, options: SandboxOpts) =>
 			new Promise((resolve, reject) => {
-				if (options.signal.aborted) reject(new Error('aborted'))
-				options.signal.addEventListener('abort', () => {
+				if (options.signal?.aborted === true) reject(new Error('aborted'))
+				options.signal?.addEventListener('abort', () => {
 					reject(new Error('aborted'))
 				})
 				resolve({ sandboxId: 'e2b-sandbox-1', kill })
@@ -42,6 +43,22 @@ describe('E2B backend, on a fake SDK', () => {
 
 		// Assert
 		expect(sdk.kill).toHaveBeenCalledOnce()
+	})
+
+	test("passes the caller's abort signal on to E2B's create", async () => {
+		// Arrange
+		const backend = e2bBackend({ apiKey: 'e2b_test', templates: { 'node:26-slim': 'node-26' } })
+		const controller = new AbortController()
+		controller.abort()
+
+		// Act
+		const creating = backend.create(specification, controller.signal)
+
+		// Assert
+		await expect(creating).rejects.toThrow()
+		const [template, options] = sdk.create.mock.calls[0] ?? []
+		expect(template).toBe('node-26')
+		expect(options?.signal?.aborted).toBe(true)
 	})
 
 	test('refuses an image without a template, before calling E2B', async () => {

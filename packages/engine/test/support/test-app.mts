@@ -31,18 +31,18 @@ export const copiedMailbox = '../mesh-flow/runtime-mailbox.mts'
 /** How long a test gives a deploy. */
 const deployTimeout = duration.of('10s')
 
-function deploySignal(): AbortSignal {
+function deployAbortSignal(): AbortSignal {
 	return deployTimeout.toAbortSignal()
 }
 
 /**
- * A runtime for tests: the body runs with `mailbox`, `signal` and `event(id, type, fields)` in
+ * A runtime for tests: the body runs with `mailbox`, `abortSignal` and `event(id, type, fields)` in
  * scope, as the real runtime from `@mesh-flow/core` will.
  */
 export function runtimeScript(body: string, mailboxModule = hostMailbox): string {
 	return `import { RuntimeMailbox } from '${mailboxModule}'
 const mailbox = RuntimeMailbox.fromEnvironment()
-const signal = new AbortController().signal
+const abortSignal = new AbortController().signal
 const event = (id, type, fields = {}) => mailbox.send({ type: 'event', event: { id, type, at: new Date().toISOString(), ...fields } })
 ${body}
 `
@@ -121,7 +121,7 @@ export async function deployTestApp(
 	options: TestAppOptions = {},
 ): Promise<DeploymentVersion> {
 	const folder = await builtApp(workflows, options)
-	return withPackedApp(folder, (tarball) => deployment.deploy(tarball, deploySignal()), deploySignal())
+	return withPackedApp(folder, (tarball) => deployment.deploy(tarball, deployAbortSignal()), deployAbortSignal())
 }
 
 /** Starts `workflow` of the test app through its user trigger. */
@@ -136,5 +136,5 @@ export async function deployThroughApi(
 	options: TestAppOptions = {},
 ): Promise<DeployedApp> {
 	const folder = await builtApp(workflows, options)
-	return withPackedApp(folder, (tarball) => client.deploy(tarball, deploySignal()), deploySignal())
+	return withPackedApp(folder, (tarball) => client.deploy(tarball, deployAbortSignal()), deployAbortSignal())
 }

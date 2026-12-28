@@ -2,12 +2,12 @@ import type { Duration } from './duration.mts'
 import { longestTimer } from './longest-timer.mts'
 
 /**
- * A signal that aborts with a `TimeoutError` after `time`, as `AbortSignal.timeout` does, also for
+ * An `AbortSignal` that aborts with a `TimeoutError` after `time`, as `AbortSignal.timeout` does, also for
  * delays longer than `setTimeout` keeps: those are waited out in steps. Like `AbortSignal.timeout`,
  * it goes by the process's own clock, which a change of the system time doesn't move, and its
  * timers don't keep the process alive.
  */
-export function timeoutSignal(time: Duration): AbortSignal {
+export function timeoutAbortSignal(time: Duration): AbortSignal {
 	const total = time.to('ms')
 	const controller = new AbortController()
 	const due = performance.now() + total
