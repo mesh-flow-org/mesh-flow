@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
 import { writeOciArchive } from '@mesh-flow/sandbox-image'
 import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
@@ -15,6 +17,7 @@ import type { SandboxBackend } from '../../src/sandbox-backend.mts'
 import type { Sandbox } from '../../src/sandbox.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
 
+const execFileAsync = promisify(execFile)
 const stub = guestScript('stub.mts')
 const probe = guestScript('probe.mts')
 const stateDirectory = '/var/tmp/conformance'
@@ -77,26 +80,43 @@ async function step<Result>(name: string, run: () => Promise<Result>): Promise<R
 	}
 }
 
+const OciIndex = z.object({ manifests: z.tuple([z.object({ digest: z.string() })]) })
+const OciManifest = z.object({ layers: z.tuple([z.object({ digest: z.string() })]) })
+
+/** The paths in the one layer of the OCI archive at `archive`. */
+async function layerEntries(archive: string): Promise<string[]> {
+	const folder = await temporaryDirectory()
+	await execFileAsync('tar', ['-xf', archive, '-C', folder])
+	const blob = (digest: string) => path.join(folder, 'blobs', 'sha256', digest.replace('sha256:', ''))
+	const index = OciIndex.parse(JSON.parse(await readFile(path.join(folder, 'index.json'), 'utf8')))
+	const manifest = OciManifest.parse(JSON.parse(await readFile(blob(index.manifests[0].digest), 'utf8')))
+	const { stdout } = await execFileAsync('tar', ['-tf', blob(manifest.layers[0].digest)], { maxBuffer: layerListingBytes })
+	return stdout.split('\n').filter((entry) => entry !== '')
+}
+
+/** How much a layer's listing may hold: a whole Node.js image lists tens of thousands of paths. */
+const layerListingBytes = 64 * 1024 * 1024
+
 /** Starts a build of one step that runs for ten minutes, on `image`, and resolves once that step has run a while. */
-async function longBuild(on: SandboxBackend, image: string, abortSignal: AbortSignal): Promise<{ readonly building: Promise<void> }> {
+async function longBuild(backend: SandboxBackend, image: string, abortSignal: AbortSignal): Promise<{ readonly building: Promise<void> }> {
 	const scratch = await temporaryDirectory()
 	const dockerfile = path.join(scratch, 'Dockerfile')
 	await writeFile(dockerfile, `FROM ${image}\nRUN sleep 600\n`)
-	const { promise: stepRuns, resolve: stepStarted } = Promise.withResolvers<undefined>()
-	const building = on.buildImage({
+	const { promise: stepStarted, resolve: markStepStarted } = Promise.withResolvers<undefined>()
+	const building = backend.buildImage({
 		dockerfile,
 		context: scratch,
 		archive: path.join(scratch, 'image.tar'),
 		cpus: 1,
 		memoryMb: 1024,
 		log: (line) => {
-			if (line.startsWith('Step 1 of 1')) stepStarted(undefined)
+			if (line.startsWith('Step 1 of 1')) markStepStarted(undefined)
 		},
 		abortSignal,
 	})
 	// Seen once it settles, so the test's own assertions decide what it should have done.
 	building.catch(() => undefined)
-	await Promise.race([stepRuns, building])
+	await Promise.race([stepStarted, building])
 	await sleep(stepRunsFor.to('ms'))
 	return { building }
 }
@@ -320,15 +340,14 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))
 				cleanUp(sandbox.id)
 				const built = await sandbox.exec(['cat', '/workspace/built', '/tmp/uid', '/spaced/with space.txt'], { abortSignal: timeout() })
-				const marker = await sandbox.exec(['ls', '-a', '/'], { abortSignal: timeout() })
 				const tool = await sandbox.exec(['/opt/scripts/tool.sh'], { abortSignal: timeout() })
 				const environment = await sandbox.exec(['sh', '-c', 'echo "$TOOL $GREETING"'], { abortSignal: timeout() })
 				await sandbox.destroy(timeout())
 
 				// Assert
 				expect(built.stdout).toBe('hello, installed\nfrom the context\n65534\nspaced\n')
-				// Nothing of the build's own is left in the image.
-				expect(marker.stdout).not.toMatch(/mesh-flow-build/)
+				// Nothing of the build's own, or of the backend's, is in the layer.
+				expect((await layerEntries(archive)).filter((entry) => entry.includes('.mesh-flow'))).toEqual([])
 				expect(tool.stdout).toBe('tool ran\n')
 				// ENV stays in the image, and an ARG only in the build.
 				expect(environment.stdout).toBe('installed \n')
@@ -358,13 +377,14 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			async () => {
 				// Arrange
 				const own = open()
+				onTestFinished(() => own.close(timeout()))
 				const { building } = await longBuild(own, image, timeout(duration.of('5m')))
 
-				let settledBeforeClose = false
+				let buildSettled = false
 				building
 					.catch(() => undefined)
 					.finally(() => {
-						settledBeforeClose = true
+						buildSettled = true
 					})
 
 				// Act
@@ -373,8 +393,8 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// Assert
 				await expect(settlesWithin(closing, buildStops)).resolves.toBeUndefined()
 				// Its sandbox is gone by then: the build has stopped and removed it.
-				expect(settledBeforeClose).toBe(true)
-				await expect(building).rejects.toThrow()
+				expect(buildSettled).toBe(true)
+				await expect(building).rejects.toThrow('The sandbox backend was closed.')
 			},
 			duration.of('5m').to('ms'),
 		)

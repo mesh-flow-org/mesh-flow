@@ -44,6 +44,7 @@ export function buildImageOnGvisor(backend: GvisorBuildBackend, build: BackendIm
 	return backend.lifetime.keep(buildOnGvisor(backend, build))
 }
 
+/** The build itself, which {@link buildImageOnGvisor} keeps for the backend's close to wait for. */
 async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBuild): Promise<void> {
 	const { config, layout, images, lifetime } = backend
 	const abortSignal = lifetime.bind(build.abortSignal)

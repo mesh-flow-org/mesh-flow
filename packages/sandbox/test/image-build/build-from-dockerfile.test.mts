@@ -135,6 +135,19 @@ describe('buildFromDockerfile', () => {
 		await expect(building).rejects.toThrow('Line 2 of the Dockerfile failed: USER nobody-here: the image has no user nobody-here.')
 	})
 
+	test('expands an ENV value with what was set before its line, as a Docker build does', async ({ abortSignal }) => {
+		// Arrange
+		const dockerfile = dockerfileOf('FROM node:26-slim\nENV A=before\nENV A=after B=$A\n')
+		const { sandbox } = await recordingSandbox()
+		const archive = path.join(await temporaryDirectory(), 'image.tar')
+
+		// Act
+		await buildFromDockerfile({ dockerfile, sandbox, archive, log: () => undefined, abortSignal })
+
+		// Assert
+		expect(await configOf(archive)).toMatchObject({ config: { Env: ['PATH=/usr/bin', 'BASE=yes', 'A=after', 'B=before'] } })
+	})
+
 	test('refuses a COPY source that leads out of the build context', async ({ abortSignal }) => {
 		// Arrange
 		const dockerfile = dockerfileOf('FROM node:26-slim\nCOPY ../../etc/passwd /copied\n')

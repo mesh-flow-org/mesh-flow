@@ -178,7 +178,8 @@ function contextPath(source: string): string {
  * Copies files from the build context as `COPY` does: a folder's contents into the destination, a
  * file onto the destination, or into it when there are several sources, a pattern, or a destination
  * that ends in `/`. Takes `folder` or `path`, the destination, then the sources, which the shell
- * matches as patterns in the build context, also when a name has a space in it. Owned by root, as a `COPY` without `--chown` makes them.
+ * matches as patterns in the build context, also when a name has a space in it. Owned by root, as
+ * a `COPY` without `--chown` makes them.
  */
 const copyScript = `set -e
 umask 022

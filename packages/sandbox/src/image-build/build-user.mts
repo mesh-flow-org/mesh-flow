@@ -1,4 +1,4 @@
-import { shell, scriptName } from './build-shell.mts'
+import { scriptName, shell } from './build-shell.mts'
 
 /** Who a build command runs as, by number. */
 export interface BuildUser {

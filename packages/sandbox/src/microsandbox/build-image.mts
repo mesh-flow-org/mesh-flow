@@ -29,16 +29,17 @@ export function buildImageOnMicrosandbox(lifetime: BackendLifetime, build: Backe
 	return lifetime.keep(buildOnMicrosandbox(lifetime, build))
 }
 
+/** The build itself, which {@link buildImageOnMicrosandbox} keeps for the backend's close to wait for. */
 async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImageBuild): Promise<void> {
 	const abortSignal = lifetime.bind(build.abortSignal)
 	const dockerfile = await readDockerfileAt(build.dockerfile, abortSignal)
 	const outputFolder = await mkdtemp(`${build.archive}.output-`)
 	const name = `${buildVmPrefix}${randomBytes(buildIdBytes).toString('hex')}`
 	try {
-		await removeLeftOverBuilds(abortSignal)
+		await removeLeftOverBuilds(lifetime, abortSignal)
 		build.log(`Pulling ${dockerfile.base}.`)
 		// Tracked before it's created, so closing the backend removes it even while a step runs.
-		lifetime.track(name, () => removeSandboxAndSnapshots(name))
+		lifetime.track(name, (removeAbortSignal) => abortable(lifetime.keep(removeSandboxAndSnapshots(name)), removeAbortSignal))
 		const starting = MicrosandboxSdkSandbox.builder(name)
 			.image(dockerfile.base)
 			.cpus(build.cpus)
@@ -83,8 +84,12 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 	}
 }
 
-/** Removes the build VMs a build left when the engine stopped halfway: the backend builds one image at a time. */
-async function removeLeftOverBuilds(abortSignal: AbortSignal): Promise<void> {
+/**
+ * Removes the build VMs a build left when the engine stopped halfway: the backend builds one image
+ * at a time. They're found by name among all of the user's microsandbox VMs, so two engines that
+ * build on microsandbox as the same user take each other's.
+ */
+async function removeLeftOverBuilds(lifetime: BackendLifetime, abortSignal: AbortSignal): Promise<void> {
 	const leftOver = (await abortable(allSandboxes(), abortSignal)).filter((handle) => handle.name.startsWith(buildVmPrefix))
-	for (const handle of leftOver) await abortable(removeSandboxAndSnapshots(handle.name), abortSignal)
+	for (const handle of leftOver) await abortable(lifetime.keep(removeSandboxAndSnapshots(handle.name)), abortSignal)
 }
