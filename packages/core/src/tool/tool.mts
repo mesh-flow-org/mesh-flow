@@ -22,6 +22,8 @@ export interface ToolSpecification {
 	 * failing action.
 	 */
 	readonly prepare: (input: unknown) => (context: ToolContext) => Promise<ToolOutcome<unknown>>
+	/** What it reads besides its input, see {@link tool}. */
+	readonly reads?: string | undefined
 	/** Set for a stub of a host tool: it runs on the host, through the gateway, and a loop that has it opens an endpoint for it. */
 	readonly runsOnHost?: true
 }
@@ -82,6 +84,12 @@ export function tool<Input extends z.ZodType, Output>(
 	name: string,
 	definition: {
 		readonly description?: string
+		/**
+		 * What the tool reads besides its input, when that's fixed for a run, such as a path with a
+		 * hash of the content in it. A loop that has the tool starts over when it changes, as it does
+		 * when its prompt changes.
+		 */
+		readonly reads?: string
 		readonly input: Input
 		readonly action: (input: z.output<Input>, context: ToolContext) => Promise<Output>
 		/**
@@ -102,7 +110,13 @@ export function tool<Input extends z.ZodType, Output>(
 			return { output, title: titleOf(describe, parsed.data, output) }
 		}
 	}
-	return toolOf<z.input<Input>, Output>({ name, description: definition.description, input: definition.input, prepare })
+	return toolOf<z.input<Input>, Output>({
+		name,
+		description: definition.description,
+		reads: definition.reads,
+		input: definition.input,
+		prepare,
+	})
 }
 
 /** The tool for a specification: a function that checks its input and runs, and the specification behind it. */

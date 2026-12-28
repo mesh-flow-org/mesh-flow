@@ -68,7 +68,7 @@ export function mountPlugin(directory: string, abortSignal: AbortSignal): MountP
 				if (found.kind === 'folder') folders.add(packedPath(found.hash, found.relative))
 				source.appendLeft(
 					call.end,
-					`, { kind: ${JSON.stringify(found.kind)}, location: new URL(${JSON.stringify(packedUrl(found))}, import.meta.url) }`,
+					`, { kind: ${JSON.stringify(found.kind)}, location: new URL(${JSON.stringify(packedUrl(found))}, import.meta.url), source: ${JSON.stringify(found.relative)} }`,
 				)
 			}
 			return { code: source.toString(), map: source.generateMap({ hires: true, source: id }) }

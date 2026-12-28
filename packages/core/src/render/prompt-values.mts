@@ -20,7 +20,7 @@ export type PromptValue<Value> =
 		: Value extends PromiseLike<unknown>
 			? NotForPrompts<'a Promise: await it first'>
 			: Value extends Mount
-				? NotForPrompts<'a mount: put in its .path, or the .content of an imported file'>
+				? NotForPrompts<'a mount: put in its .path or .search, or the .content of an imported file'>
 				: Value extends AnyTool
 					? Value
 					: Value extends (...parameters: never[]) => unknown

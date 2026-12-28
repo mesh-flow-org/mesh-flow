@@ -106,6 +106,46 @@ describe('mounts', () => {
 		expect(await readFile(printed.config, 'utf8')).toBe('{ "strict": true }\n')
 	})
 
+	test('gives mounts a search that works in the built app, named after where they are in the repository', async () => {
+		// Arrange
+		const directory = await mountingApp({
+			'workflows/run.mts': [
+				`import { mount } from '@mesh-flow/core'`,
+				`import guide from '../prompts/guide.md'`,
+				`const context = { abortSignal: new AbortController().signal }`,
+				`const schemas = mount('../schemas')`,
+				`export const printed = async () => {`,
+				`	const tables = await schemas.search({ query: 'TABLE \\\\w+', regex: true, files: '*.sql' }, context)`,
+				`	const commits = await guide.search({ query: 'commit' }, context)`,
+				'	return {',
+				'		names: [schemas.search.name, guide.search.name],',
+				'		lines: tables.hits.map((hit) => hit.text),',
+				'		headings: commits.hits.map((hit) => hit.heading),',
+				'	}',
+				'}',
+				'',
+			].join('\n'),
+			'schemas/nested/orders.sql': 'create table orders\n',
+			'schemas/readme.md': 'The table orders.\n',
+			'prompts/guide.md': '# Guide\n\n## Git\n\nSmall commits.\n',
+		})
+		const out = await outFolder()
+
+		// Act
+		await buildApp({ directory, out, abortSignal })
+		const printed = await printedMounts(
+			out,
+			z.object({ names: z.array(z.string()), lines: z.array(z.string()), headings: z.array(z.string()) }),
+		)
+
+		// Assert
+		expect(printed).toEqual({
+			names: ['searchSchemas', 'searchGuide'],
+			lines: ['create table orders'],
+			headings: ['# Guide > ## Git'],
+		})
+	})
+
 	test('puts a hash of the content in the path, so a loop that names it starts over when it changes', async () => {
 		// Arrange
 		const directory = await mountingApp({
@@ -168,13 +208,13 @@ function mountOf(specifier: string): string {
 }
 
 /**
- * An app repository whose entry imports `workflows/run.mts` and prints its `printed` when asked to,
+ * An app repository whose entry imports `workflows/run.mts` and prints its `printed`, or what that returns, when asked to,
  * with `@mesh-flow/core` installed and, unless left out, git set up.
  */
 async function mountingApp(files: Record<string, string>, options: { readonly git?: boolean } = {}): Promise<string> {
 	const entry = `import { printed } from './workflows/run.mts'
 if (process.env.${printVariable} !== undefined) {
-	console.log(JSON.stringify(printed))
+	console.log(JSON.stringify(typeof printed === 'function' ? await printed() : printed))
 	process.exit(0)
 }
 ${describingEntry(description)}`

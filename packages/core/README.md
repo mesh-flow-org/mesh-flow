@@ -119,6 +119,8 @@ export const readTicket = tool('readTicket', {
 })
 ```
 
+A tool that reads something fixed for the run besides its input can name it in `reads`, such as a path with a hash of the content in it. A loop that has the tool then starts over when it changes (see [Reruns](#reruns)).
+
 A tool settles as soon as its signal aborts, even when its action doesn't: the call is wrapped in `untilAborted(promise, abortSignal)`, which packages can use for their own waits too.
 
 An agent becomes a tool for another agent with `as`. With `verify`, its work has to pass those checks before the tool returns:
@@ -204,6 +206,7 @@ const config = mount('./tsconfig.json')
 await developer.loop`
 	${guide.content}
 	The schemas are in ${schemas.path}, the compiler settings in ${config.path}.
+	Find what you need in the schemas with ${schemas.search}.
 	When you're done, ${succeed()}.
 `
 ```
@@ -213,7 +216,38 @@ await developer.loop`
 - Relative links in imported Markdown are mounts too. `[schemas](../schemas/)` in `guide.md` mounts the folder: `.content` has the absolute path in the sandbox, and the packed copy at `.path` a relative link to the folder's copy, so both work. The file previews on GitHub as it is. Linked files are packed as they are, their own links unchanged.
 - `mesh-flow build` resolves every mount: the path is relative to the file that calls `mount` and has to be a string literal. A path outside the app's repository, one git ignores, or one that isn't there fails the build, and files git ignores inside a mounted folder are left out, so a `.env` doesn't end up in the sandbox. The app has to be in a git repository.
 - The path holds a hash of the content, so a loop that names a mount starts over when what it names changes, as it does when its prompt changes.
+- `.search` finds lines in what's mounted, see below.
 - A mount stays read only. For a copy the agent may change, copy it into the workspace: `const draft = await workspace.copy(schemas, workspace.folder('schemas'), abortSignal)`. Results leave the sandbox through exits and tool calls, never by writing to a mount.
+
+#### Searching a mount
+
+Every mount and imported Markdown file has a `.search`: a tool for an agent, and a function for code.
+
+```ts
+import { mount } from '@mesh-flow/core'
+import guide from './prompts/guide.md'
+
+const schemas = mount('./schemas')
+
+// Lines that hold the text, in the files the glob takes.
+const tables = await schemas.search({
+	query: 'CREATE TABLE',
+	files: '*.sql',
+})
+
+// Files by name.
+const views = await schemas.search({ files: '**/*.view.json' })
+
+// Each hit in Markdown says which headings it falls under, such as `# Guide > ## Commits`.
+const { hits } = await guide.search({ query: 'commit message' })
+```
+
+- `query` is plain text, matched line by line without looking at case. `regex: true` reads it as a regular expression, `caseSensitive: true` looks at case. Regular expressions run on [RE2](https://github.com/le0pard/re2js), so no pattern an agent writes can hang the run; it has no lookaround or backreferences.
+- `files` is a glob relative to the mounted folder. Without a slash it matches in subfolders too. A mounted file and imported Markdown don't take it.
+- A result has `total`, `hits` (path, line number, text, the lines before and after, and the `heading` in Markdown) and `files`. An agent gets it as text, the way `grep` prints it. Nothing found is a result, not an error.
+- A long result is cut to the first 50 lines or 200 files, or less when those are long. Everything is then in a workspace file, `fullResult`.
+- An agent sees the tool under the mount's name: `searchSchemas` for `./schemas`, `searchGuide` for `guide.md`. Two different mounts of one name can't be in one loop.
+- A loop with the tool starts over when the mounted content changes, also when its prompt doesn't name the path.
 
 ### Humans
 
@@ -462,7 +496,7 @@ Parameters that don't fit fail the run before the body starts. Under the engine 
 
 ## Reruns
 
-When a run starts again on the same agents' store, as after a crash, a loop is the same loop when its call site, the dependency nodes around it, its count there and what the agent gets (model, reasoning, system prompt and template, as rendered) are the same. The call site is the place in the source. That holds in a built app too, because `mesh-flow build` ships a source map with it: rebuilding doesn't change the call site, but an edit above the call in the same file does. Workspace files and folders render as absolute paths, so a rerun has to use the same workspace directory; under the engine it always does. Then:
+When a run starts again on the same agents' store, as after a crash, a loop is the same loop when its call site, the dependency nodes around it, its count there and what the agent gets (model, reasoning, system prompt and template, as rendered, and the content of the mounts it can search) are the same. The call site is the place in the source. That holds in a built app too, because `mesh-flow build` ships a source map with it: rebuilding doesn't change the call site, but an edit above the call in the same file does. Workspace files and folders render as absolute paths, so a rerun has to use the same workspace directory; under the engine it always does. Then:
 - a loop that finished returns the result it finished with, without asking the model or a human again. Results are kept as JSON: one that JSON would change, such as a `Date` or a `bigint` from a schema's transform, isn't kept, and that loop runs again;
 - a loop that didn't finish goes on from its conversation, with what the agent did so far, and its `turns` limit counts from 0 again;
 - work the earlier attempt left running, such as a model request cut off by the crash, is stopped first, so it never runs outside its loop.

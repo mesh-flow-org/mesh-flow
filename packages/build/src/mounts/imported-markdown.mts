@@ -53,6 +53,7 @@ export async function importedMarkdown(file: string, context: MountContext): Pro
 export default mount(${JSON.stringify(own.relative)}, {
 	kind: 'file',
 	location: new URL(${JSON.stringify(packedUrl(mounted))}, import.meta.url),
+	source: ${JSON.stringify(own.relative)},
 	content: [${content.join(', ')}],
 })
 `

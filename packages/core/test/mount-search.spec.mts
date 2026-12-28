@@ -1,0 +1,381 @@
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { duration } from '@mesh-flow/duration'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
+import { callsTool, scriptedModel, textOf } from '@mesh-flow/test-support/scripted-model'
+import { describe, expect, expectTypeOf, test, vi } from 'vitest'
+import { agent } from '../src/agent/agent.mts'
+import { succeed } from '../src/exits/succeed.mts'
+import { builtMount, type MountedFile, type MountedPath } from '../src/mount/mount.mts'
+import { renderValue } from '../src/render/to-prompt.mts'
+import { searchFiles } from '../src/search/search-files.mts'
+import { searchToolName } from '../src/search/search-tool.mts'
+import { ToolInputError } from '../src/tool/tool.mts'
+import { runBody } from './support/run-body.mts'
+
+const context = { abortSignal: new AbortController().signal }
+
+/** More files than a search gets through before it's aborted. */
+const manyFiles = 2000
+
+/** How long a stopped search may take to settle. */
+const promptly = duration.of('1s')
+
+describe("a mounted folder's search", () => {
+	test('finds lines in every file, with the lines around them, whatever the case', async () => {
+		// Arrange
+		const { mounted, folder } = await mountedFolder({
+			'orders.sql': 'BEGIN;\ncreate table orders (\n\tid int\n);\n',
+			'nested/users.sql': 'CREATE TABLE users (id int);\n',
+			'readme.txt': 'Nothing here.\n',
+		})
+
+		// Act
+		const found = await mounted.search({ query: 'CREATE TABLE' }, context)
+
+		// Assert
+		const users = path.join(folder, 'nested', 'users.sql')
+		const orders = path.join(folder, 'orders.sql')
+		expect(found).toMatchObject({
+			total: 2,
+			files: [users, orders],
+			hits: [
+				{ path: users, line: 1, text: 'CREATE TABLE users (id int);', before: [], after: [''] },
+				{ path: orders, line: 2, text: 'create table orders (', before: ['BEGIN;'], after: ['\tid int'] },
+			],
+		})
+		expect(await renderValue(found)).toBe(
+			`2 matching lines:\n\n${users}\n\n1: CREATE TABLE users (id int);\n2- \n\n${orders}\n\n1- BEGIN;\n2: create table orders (\n3- \tid int`,
+		)
+	})
+
+	test('looks at case, reads a regular expression and narrows the files when asked to', async () => {
+		// Arrange
+		const { mounted, folder } = await mountedFolder({ 'a.sql': 'id INT\nid int\n', 'deep/b.sql': 'id int\n', 'c.txt': 'id int\n' })
+
+		// Act
+		const found = await mounted.search({ query: String.raw`^id\s+int$`, regex: true, caseSensitive: true, files: '*.sql' }, context)
+
+		// Assert
+		expect(found.hits.map(({ path: file, line }) => [file, line])).toEqual([
+			[path.join(folder, 'a.sql'), 2],
+			[path.join(folder, 'deep', 'b.sql'), 1],
+		])
+	})
+
+	test('finds files by name with files alone, hidden ones too', async () => {
+		// Arrange
+		const { mounted, folder } = await mountedFolder({ 'a.json': '{}', '.hidden/b.json': '{}', 'c.txt': '' })
+
+		// Act
+		const found = await mounted.search({ files: '**/*.json' }, context)
+
+		// Assert
+		expect(found).toMatchObject({ total: 2, hits: [], files: [path.join(folder, '.hidden', 'b.json'), path.join(folder, 'a.json')] })
+	})
+
+	test('says so when nothing is found', async () => {
+		// Arrange
+		const { mounted } = await mountedFolder({ 'a.txt': 'something else' })
+
+		// Act
+		const found = await mounted.search({ query: 'missing' }, context)
+
+		// Assert
+		expect(found).toMatchObject({ total: 0, hits: [], files: [] })
+		expect(await renderValue(found)).toBe('No matching lines found.')
+	})
+
+	test('skips binary files, and cuts a very long line to the part around the match', async () => {
+		// Arrange
+		const { mounted, folder } = await mountedFolder({
+			'image.bin': 'needle\0',
+			'bundle.js': `${'a'.repeat(5000)}needle${'b'.repeat(5000)}`,
+		})
+
+		// Act
+		const found = await mounted.search({ query: 'needle' }, context)
+
+		// Assert
+		expect(found.files).toEqual([path.join(folder, 'bundle.js')])
+		expect(found.hits[0]?.text).toMatch(/^…a+needleb+…$/u)
+		expect(found.hits[0]?.text.length).toBeLessThan(310)
+	})
+
+	test.skipIf(process.platform === 'win32')('does not follow links out of the mount', async () => {
+		// Arrange
+		const outside = await temporaryDirectory()
+		await writeFile(path.join(outside, 'secret.txt'), 'needle')
+		const { mounted, folder } = await mountedFolder({ 'a.txt': 'hay' })
+		await symlink(outside, path.join(folder, 'folder-link'))
+		await symlink(path.join(outside, 'secret.txt'), path.join(folder, 'file-link.txt'))
+
+		// Act
+		const found = await mounted.search({ query: 'needle' }, context)
+
+		// Assert
+		expect(found.total).toBe(0)
+	})
+
+	test.each([
+		['neither a query nor files', {}, /Give a query, files, or both/u],
+		['a bad regular expression', { query: '(', regex: true }, /Not an RE2 regular expression/u],
+		['a glob that leaves the mount', { files: '../**' }, /has to stay inside the folder/u],
+		['an absolute glob', { files: '/etc/*' }, /has to stay inside the folder/u],
+		['a query of more than one line', { query: 'a\nb' }, /has to be a single line/u],
+	])('refuses %s, which an agent gets back to fix', async (_name, input, message) => {
+		// Arrange
+		const { mounted } = await mountedFolder({ 'a.txt': '' })
+
+		// Act
+		const searching = mounted.search(input, context)
+
+		// Assert
+		await expect(searching).rejects.toThrow(ToolInputError)
+		await expect(searching).rejects.toThrow(message)
+	})
+
+	test('gives the first matches of many, and keeps all of them in the workspace', async () => {
+		// Arrange
+		const { mounted } = await mountedFolder({
+			'log.txt': Array.from({ length: 120 }, (_, index) => `match ${String(index + 1)}`).join('\n'),
+		})
+
+		// Act
+		const run = await runBody(async () => {
+			const found = await mounted.search({ query: 'match' })
+			return { found, text: await renderValue(found), full: await readFile(found.fullResult ?? '', 'utf8') }
+		})
+		const result = await run.result
+
+		// Assert
+		expect(result).toMatchObject({ found: { total: 120, hits: { length: 50 } } })
+		expect(result).toHaveProperty(
+			'text',
+			expect.stringContaining(`120 matching lines, of which the first 50. All of them are in ${run.workspace}`),
+		)
+		expect(result).toHaveProperty('full', expect.stringContaining('120: match 120'))
+	})
+
+	test('stops promptly when the run stops in the middle of a big folder', async () => {
+		// Arrange
+		const files = Object.fromEntries(Array.from({ length: manyFiles }, (_, index) => [`${String(index)}.txt`, 'needle\n'.repeat(100)]))
+		const { mounted } = await mountedFolder(files)
+		const run = await runBody(() => mounted.search({ query: 'needle' }))
+		await vi.waitFor(() => {
+			expect(run.channel.events.map(({ type }) => type)).toContain('tool-call')
+		})
+
+		// Act
+		run.controller.abort(new Error('Stopped.'))
+		const outcome = await settlesWithin(run.outcome, promptly)
+
+		// Assert
+		expect(outcome.status).toBe('failed')
+		await expect(run.result).rejects.toThrow('Stopped.')
+	})
+
+	test('stops reading once aborted, also inside one long file', async () => {
+		// Arrange
+		const { folder } = await mountedFolder({ 'long.txt': 'line\n'.repeat(100_000), 'next.txt': 'line' })
+		const controller = new AbortController()
+		let matched = 0
+		const abortsOnFirstLine = () => {
+			matched += 1
+			controller.abort(new Error('Stopped.'))
+			return undefined
+		}
+
+		// Act
+		const searching = searchFiles([path.join(folder, 'long.txt'), path.join(folder, 'next.txt')], abortsOnFirstLine, controller.signal)
+
+		// Assert
+		await expect(searching).rejects.toThrow(/aborted/u)
+		expect(matched).toBeLessThan(2000)
+	})
+})
+
+describe("a mounted file's search", () => {
+	test('names the headings a line falls under, and takes no heading from code or front matter', async () => {
+		// Arrange
+		const guide = await mountedGuide(
+			[
+				'---',
+				'title: needle',
+				'---',
+				'# Guide',
+				'',
+				'Setup',
+				'-----',
+				'',
+				'```',
+				'# not a heading',
+				'needle',
+				'```',
+				'### Deep ###',
+				'needle',
+				'## Next',
+				'needle',
+			].join('\n'),
+		)
+
+		// Act
+		const found = await guide.search({ query: 'needle' }, context)
+
+		// Assert
+		expect(found.hits.map(({ line, heading }) => [line, heading])).toEqual([
+			[2, undefined],
+			[11, '# Guide > ## Setup'],
+			[14, '# Guide > ## Setup > ### Deep'],
+			[16, '# Guide > ## Next'],
+		])
+		expect(await renderValue(found)).toContain('# Guide > ## Next\n\n15- ## Next\n16: needle')
+	})
+
+	test('prints lines that follow each other once', async () => {
+		// Arrange
+		const guide = await mountedGuide('one\nneedle 1\nneedle 2\nfour\nfive\nneedle 6')
+
+		// Act
+		const text = await renderValue(await guide.search({ query: 'needle' }, context))
+
+		// Assert
+		expect(text).toBe(`3 matching lines:\n\n${guide.path}\n\n1- one\n2: needle 1\n3: needle 2\n4- four\n5- five\n6: needle 6`)
+	})
+
+	test('takes no files', async () => {
+		// Arrange
+		const file = path.join(await temporaryDirectory(), 'config.json')
+		await writeFile(file, '{}')
+		const config = builtMount('./config.json', { kind: 'file', location: pathToFileURL(file), source: 'config.json' })
+
+		// Act
+		const searching = config.search({ query: '{', files: '*.json' }, context)
+
+		// Assert
+		await expect(searching).rejects.toThrow(ToolInputError)
+	})
+})
+
+describe('search in a loop', () => {
+	test('is a tool named after the mount, whose text the agent gets', async () => {
+		// Arrange
+		const { mounted } = await mountedFolder({ 'orders.sql': 'CREATE TABLE orders' })
+		const model = scriptedModel([callsTool('searchSchemas', { query: 'orders' }), callsTool('succeed')])
+		const helper = agent({ model: model.id })
+
+		// Act
+		const run = await runBody(() => helper.loop`Search with ${mounted.search}, then ${succeed()}.`, model)
+		await run.result
+
+		// Assert
+		expect(textOf(model.requests[0])).toContain('Search with `searchSchemas`, then')
+		expect(textOf(model.requests[1])).toContain('1: CREATE TABLE orders')
+	})
+
+	test('gives a bad regular expression back to the agent, and goes on', async () => {
+		// Arrange
+		const { mounted } = await mountedFolder({ 'orders.sql': '' })
+		const model = scriptedModel([callsTool('searchSchemas', { query: '(', regex: true }), callsTool('succeed')])
+		const helper = agent({ model: model.id })
+
+		// Act
+		const run = await runBody(() => helper.loop`Search with ${mounted.search}, then ${succeed()}.`, model)
+		await run.result
+
+		// Assert
+		expect(textOf(model.requests[1])).toContain('Not an RE2 regular expression')
+	})
+
+	test('starts the loop over when the mounted content changed, though the prompt reads the same', async () => {
+		// Arrange
+		const agentStore = path.join(await temporaryDirectory(), 'agents.sqlite')
+		const shared = { agentStore, workspace: await temporaryDirectory() }
+		const before = await mountedFolder({ 'a.sql': '' })
+		const after = await mountedFolder({ 'a.sql': '' })
+		const loopWith = async (mounted: MountedPath) => {
+			const model = scriptedModel([callsTool('succeed')])
+			const helper = agent({ model: model.id })
+			const run = await runBody(() => searchingLoop(helper, mounted), { ...model, ...shared })
+			await run.result
+			await run.outcome
+			return model.requests.length
+		}
+
+		// Act
+		const requests = [await loopWith(before.mounted), await loopWith(before.mounted), await loopWith(after.mounted)]
+
+		// Assert
+		expect(requests).toEqual([1, 0, 1])
+	})
+
+	test('is one tool for a path mounted twice, and refuses two mounts of one name', async () => {
+		// Arrange
+		const { mounted, folder } = await mountedFolder({ 'a.sql': '' })
+		const again = schemasIn(folder)
+		const other = await mountedFolder({ 'b.sql': '' })
+		const model = scriptedModel([callsTool('succeed')])
+		const helper = agent({ model: model.id })
+
+		// Act
+		const same = await runBody(() => helper.loop`${mounted.search} ${again.search} ${succeed()}`, model)
+		const clashing = await runBody(() => helper.loop`${mounted.search} ${other.mounted.search} ${succeed()}`, model)
+
+		// Assert
+		await expect(same.result).resolves.toBeUndefined()
+		await expect(clashing.result).rejects.toThrow(/Two different tools are named searchSchemas/u)
+	})
+})
+
+describe('searchToolName', () => {
+	test.each([
+		['schemas', 'searchSchemas'],
+		['docs/api-schemas', 'searchApiSchemas'],
+		['prompts/guide.md', 'searchGuide'],
+		['.github', 'searchGithub'],
+		['.', 'searchMount'],
+		['docs/手册', 'searchMount'],
+		['a'.repeat(80), `searchA${'a'.repeat(57)}`],
+	])('names the tool for %s %s', (source, expected) => {
+		// Act
+		const name = searchToolName(source)
+
+		// Assert
+		expect(name).toBe(expected)
+	})
+})
+
+test('takes files for a mount, and only a query for imported Markdown', () => {
+	expectTypeOf<Parameters<MountedPath['search']>[0]>().toHaveProperty('files')
+	expectTypeOf<Parameters<MountedFile['search']>[0]>().not.toHaveProperty('files')
+})
+
+/** The one call site the reruns share. */
+function searchingLoop(helper: ReturnType<typeof agent>, mounted: MountedPath): Promise<void> {
+	return helper.loop`Search with ${mounted.search}, then ${succeed()}.`
+}
+
+/** A folder named `schemas` with `files` in it, mounted. */
+async function mountedFolder(files: Record<string, string>): Promise<{ readonly mounted: MountedPath; readonly folder: string }> {
+	const folder = path.join(await temporaryDirectory(), 'schemas')
+	await mkdir(folder)
+	await Promise.all(
+		Object.entries(files).map(async ([name, content]) => {
+			const file = path.join(folder, name)
+			await mkdir(path.dirname(file), { recursive: true })
+			await writeFile(file, content)
+		}),
+	)
+	return { mounted: schemasIn(folder), folder }
+}
+
+function schemasIn(folder: string): MountedPath {
+	return builtMount('./schemas', { kind: 'folder', location: pathToFileURL(`${folder}/`), source: 'schemas' })
+}
+
+async function mountedGuide(markdown: string): Promise<MountedFile> {
+	const file = path.join(await temporaryDirectory(), 'guide.md')
+	await writeFile(file, markdown)
+	return builtMount('./guide.md', { kind: 'file', location: pathToFileURL(file), source: 'guide.md', content: [markdown] })
+}
