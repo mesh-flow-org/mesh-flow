@@ -7,9 +7,7 @@ import { isBuiltImage, type SandboxBackend } from '@mesh-flow/sandbox'
 import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, vi } from 'vitest'
-import { checkNode } from '../src/app/check-node.mts'
-import { imageBuildingError, isImageBuilding, sandboxImages, type ImageBuild } from '../src/app/sandbox-images.mts'
-import { EngineError } from '../src/engine/engine-error.mts'
+import { builtImagesFile, sandboxImages, type ImageBuild } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { hostBackend } from './support/host-backend.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
@@ -258,6 +256,7 @@ describe('sandboxImages', () => {
 		// Assert
 		expect(failed).toEqual(new Error('No room for a sandbox.'))
 		expect(build).toHaveBeenCalledTimes(2)
+		expect(importedImage).toHaveBeenCalledTimes(2)
 		const firstImage = importedImage.mock.calls[0]?.[1] ?? ''
 		expect(removedImage).toHaveBeenCalledExactlyOnceWith(firstImage, expect.anything())
 		expect(await backend.hasImage(firstImage, abortSignal)).toBe(false)
@@ -360,68 +359,64 @@ describe('sandboxImages', () => {
 	test('builds again when the record of built images is damaged', async ({ abortSignal }) => {
 		// Arrange
 		const { build, findBuild } = countingBuild()
-		const lines: string[] = []
+		const log = vi.fn()
 		const imagesFolder = await temporaryDirectory()
-		await writeFile(path.join(imagesFolder, 'built-images.json'), '{"a":')
+		await writeFile(path.join(imagesFolder, builtImagesFile), '{"a":')
 		const images = sandboxImages({
 			backend: hostBackend(await temporaryDirectory()),
 			folder: imagesFolder,
-			log: (line) => lines.push(line),
+			log,
 			findBuild,
 			baseDigest: () => Promise.resolve({ success: true, digest }),
 		})
 		const folder = await dockerfileApp()
 
+		const manifest = await manifestOf(folder)
+
 		// Act
-		const sandbox = await withPackedApp(
+		const [built, again] = await withPackedApp(
+			folder,
+			async (tarball) => [
+				await images.prepare(tarball, manifest, {}, abortSignal),
+				await images.prepare(tarball, manifest, {}, abortSignal),
+			],
+			abortSignal,
+		)
+
+		// Assert
+		expect(isBuiltImage(built.image)).toBe(true)
+		expect(again).toEqual(built)
+		expect(build).toHaveBeenCalledOnce()
+		expect(log).toHaveBeenCalledWith(expect.stringContaining("The record of built sandbox images can't be read"))
+	})
+
+	test('removes an image it imported and checked but could not record', async ({ abortSignal }) => {
+		// Arrange
+		const backend = hostBackend(await temporaryDirectory())
+		const { findBuild } = countingBuild()
+		const imagesFolder = await temporaryDirectory()
+		// A folder with something in it where the record goes, so it can't be written.
+		await mkdir(path.join(imagesFolder, builtImagesFile, 'in-the-way'), { recursive: true })
+		const images = sandboxImages({
+			backend,
+			folder: imagesFolder,
+			log: () => undefined,
+			findBuild,
+			baseDigest: () => Promise.resolve({ success: true, digest }),
+		})
+		const importedImage = vi.spyOn(backend, 'importImage')
+		const folder = await dockerfileApp()
+
+		// Act
+		const preparing = withPackedApp(
 			folder,
 			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
 			abortSignal,
 		)
 
 		// Assert
-		expect(isBuiltImage(sandbox.image)).toBe(true)
-		expect(build).toHaveBeenCalledOnce()
-		expect(lines.some((line) => line.startsWith("The record of built sandbox images can't be read"))).toBe(true)
-	})
-})
-
-describe('isImageBuilding', () => {
-	test('tells a run refused while the image builds from other refusals', () => {
-		// Arrange
-		const refusals = [imageBuildingError(), new EngineError('unavailable', 'No key for the model.'), new Error('Other.')]
-
-		// Act
-		const building = refusals.map(isImageBuilding)
-
-		// Assert
-		expect(building).toEqual([true, false, false])
-	})
-})
-
-describe('checkNode', () => {
-	test('rejects when cut short, rather than blaming the image', async ({ abortSignal }) => {
-		// Arrange
-		const backend = hostBackend(await temporaryDirectory())
-		const controller = new AbortController()
-		const cutShort: SandboxBackend = {
-			...backend,
-			create: async (specification, createAbortSignal) => {
-				const sandbox = await backend.create(specification, createAbortSignal)
-				return {
-					...sandbox,
-					exec: () => {
-						controller.abort(new Error('Shutting down.'))
-						return Promise.reject(new Error('The command was killed.'))
-					},
-				}
-			},
-		}
-
-		// Act
-		const checking = checkNode(cutShort, { image: 'host', cpus: 1, memoryMb: 512 }, AbortSignal.any([abortSignal, controller.signal]))
-
-		// Assert
-		await expect(checking).rejects.toThrow('Shutting down.')
+		await expect(preparing).rejects.toThrow()
+		expect(importedImage).toHaveBeenCalledOnce()
+		expect(await backend.hasImage(importedImage.mock.calls[0]?.[1] ?? '', abortSignal)).toBe(false)
 	})
 })

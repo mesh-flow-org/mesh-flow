@@ -27,6 +27,9 @@ const builtPage = fileURLToPath(new URL('../dist/app', import.meta.url))
  */
 const launchTimeout = duration.of('25s')
 
+/** How long a late answer takes at most to reach the page, once it's let go. */
+const promptlyForThePage = duration.of('300ms')
+
 /** Launches a browser: the one at `CHROMIUM_PATH`, or else the installed Chrome, as CI runners have. */
 function openBrowser(): Promise<Browser> {
 	const executablePath = process.env.CHROMIUM_PATH
@@ -354,6 +357,37 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 
 		// Assert
 		expect(shownBefore).toBe(false)
+		expect(await banner.isVisible()).toBe(false)
+	})
+
+	test('keeps the newest answer on whether the image builds, also when an older one comes later', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const banner = page.getByRole('status').filter({ hasText: 'Building the sandbox image' })
+		await page.goto(url)
+		await page.getByRole('navigation').waitFor()
+		let releaseFirst: (() => void) | undefined
+		const firstHeld = new Promise<void>((resolve) => {
+			releaseFirst = resolve
+		})
+		let reads = 0
+		await page.route('**/engine/app/building', async (route) => {
+			reads += 1
+			if (reads > 1) return route.continue()
+			await firstHeld
+			return route.fulfill({ json: { since: '2026-12-28T12:00:00.000Z' } })
+		})
+
+		// Act
+		engine.setBuilding(true)
+		await expect.poll(() => reads).toBe(1)
+		const newer = page.waitForResponse('**/engine/app/building')
+		engine.setBuilding(false)
+		await newer
+		releaseFirst?.()
+		await page.waitForTimeout(promptlyForThePage.to('ms'))
+
+		// Assert
 		expect(await banner.isVisible()).toBe(false)
 	})
 

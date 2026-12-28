@@ -85,7 +85,7 @@ const BuiltImages = z.record(z.string(), BuiltImage)
 type BuiltImages = z.infer<typeof BuiltImages>
 
 /** Where the images built so far are written, in the folder of {@link SandboxImagesOptions}. */
-const builtImagesFile = 'built-images.json'
+export const builtImagesFile = 'built-images.json'
 
 /** The folder builds in progress work in, in the folder of {@link SandboxImagesOptions}. */
 const buildsFolder = 'builds'
