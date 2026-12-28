@@ -5,7 +5,7 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { replaceFile } from '@mesh-flow/gateway'
 import { AppManifest, appManifestFile } from '@mesh-flow/protocol'
-import { SandboxSpecification } from '@mesh-flow/sandbox'
+import { abortable, SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/control-client.mts'
@@ -68,12 +68,22 @@ export interface Deployment {
 	readonly withCurrent: <Result>(use: (current: DeploymentVersion | undefined) => Promise<Result>) => Promise<Result>
 	/**
 	 * Removes the built sandbox images that neither the current version, a version a `withCurrent`
-	 * holds, nor one of `runImages` uses. It waits for a deploy under way, so the image a deploy is
-	 * about to make current is never taken. Never throws.
+	 * holds, nor one of `runImages` uses, asking `runImages` again before each image. It waits for a
+	 * deploy under way, so the image a deploy is about to make current is never taken. Never rejects.
 	 */
 	readonly removeUnusedImages: (runImages: () => ReadonlySet<string>) => Promise<void>
-	/** Calls `listener` after each deploy, until `abortSignal` aborts. */
-	readonly onDeploy: (listener: () => void, abortSignal: AbortSignal) => void
+	/**
+	 * Calls `use` once the image removal under way, if one is, is done, without waiting for anything
+	 * else such as a deploy. A removal that starts later asks what's in use before each image, so an
+	 * image `use` finds stays for whatever the caller kept in use before calling this. `use` gets
+	 * `abortSignal`, which also aborts once the deployment closes.
+	 */
+	readonly afterImageRemoval: <Result>(use: (abortSignal: AbortSignal) => Promise<Result>, abortSignal: AbortSignal) => Promise<Result>
+	/**
+	 * Calls `listener` after each deploy, also one that failed, which may have imported an image no
+	 * version uses, until `abortSignal` aborts.
+	 */
+	readonly onDeployEnded: (listener: () => void, abortSignal: AbortSignal) => void
 	/** Waits for the writes under way and refuses new ones, so the engine's home can be let go. */
 	readonly close: () => Promise<void>
 }
@@ -121,13 +131,19 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 	})
 	/** How many `withCurrent` calls hold each version, by version. */
 	const holdCounts = new Map<string, number>()
-	/** The sandbox image of each version a `withCurrent` holds, by version. */
-	const heldImages = new Map<string, string>()
-	const deploys = fanOut<undefined>()
+	/**
+	 * How many `withCurrent` calls hold each sandbox image, by image: a rebuild deploys the same
+	 * version with another image, and a call that held the version before keeps the image it had.
+	 */
+	const heldImageCounts = new Map<string, number>()
+	/** Tells the listeners of `onDeployEnded` that a deploy ended. */
+	const deploysEnded = fanOut<undefined>()
 	let writing: Promise<unknown> = Promise.resolve()
 	let closed = false
-	// Stops an image removal under way, which waits for nothing else to finish.
+	/** Stops an image removal under way, which waits for nothing else to finish, and a look for an image after one. */
 	const closing = new AbortController()
+	/** The image removal under way, if one is. */
+	let removal: Promise<void> | undefined
 	const queued = <Result,>(write: () => Promise<Result>): Promise<Result> => {
 		if (closed) return Promise.reject(new EngineError('conflict', 'The engine is shutting down.'))
 		const next = writing.then(write)
@@ -195,8 +211,9 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 				const deployed: DeploymentVersion = { version, manifest, tarball: path.join(folder, tarballFile), sandbox }
 				current = deployed
 				await removeOldVersions()
-				deploys.announce(undefined)
 				return deployed
+			}).finally(() => {
+				deploysEnded.announce(undefined)
 			}),
 		current: () => current,
 		building: images.building,
@@ -205,30 +222,44 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 			// Taken before anything is awaited, so a deploy that lands meanwhile leaves this version be.
 			const held = current
 			if (held === undefined) return use(undefined)
+			const heldImage = held.sandbox.image
 			holdCounts.set(held.version, (holdCounts.get(held.version) ?? 0) + 1)
-			heldImages.set(held.version, held.sandbox.image)
+			heldImageCounts.set(heldImage, (heldImageCounts.get(heldImage) ?? 0) + 1)
 			try {
 				return await use(held)
 			} finally {
+				const remainingImageHolds = (heldImageCounts.get(heldImage) ?? 1) - 1
+				if (remainingImageHolds > 0) heldImageCounts.set(heldImage, remainingImageHolds)
+				else heldImageCounts.delete(heldImage)
 				const remainingHolds = (holdCounts.get(held.version) ?? 1) - 1
 				if (remainingHolds > 0) holdCounts.set(held.version, remainingHolds)
 				else {
 					holdCounts.delete(held.version)
-					heldImages.delete(held.version)
 					// Only a `log` that throws can fail it, and that mustn't fail what `use` returned.
 					if (held.version !== current?.version && !closed) void queued(removeOldVersions).catch(() => undefined)
 				}
 			}
 		},
 		removeUnusedImages: async (runImages) => {
-			await queued(() => {
-				const inUse = new Set([...runImages(), ...heldImages.values()])
-				if (current !== undefined) inUse.add(current.sandbox.image)
-				return images.removeUnused(inUse, closing.signal)
+			const isInUse = (image: string) => image === current?.sandbox.image || heldImageCounts.has(image) || runImages().has(image)
+			await queued(async () => {
+				const removing = images.removeUnused(isInUse, closing.signal)
+				removal = removing
+				try {
+					await removing
+				} finally {
+					if (removal === removing) removal = undefined
+				}
 			}).catch(() => undefined)
 		},
-		onDeploy: (listener, abortSignal) => {
-			deploys.onChange(listener, abortSignal)
+		afterImageRemoval: async (use, abortSignal) => {
+			if (closed) throw new EngineError('conflict', 'The engine is shutting down.')
+			const bound = AbortSignal.any([abortSignal, closing.signal])
+			await abortable(removal ?? Promise.resolve(), bound)
+			return use(bound)
+		},
+		onDeployEnded: (listener, abortSignal) => {
+			deploysEnded.onChange(listener, abortSignal)
 		},
 		close: async () => {
 			closed = true

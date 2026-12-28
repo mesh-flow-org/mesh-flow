@@ -5,6 +5,9 @@ import { vi } from 'vitest'
 import type { ImageBuild } from '../../src/app/sandbox-images.mts'
 import { builtApp } from './test-app.mts'
 
+/** A digest for a base image's tag, as its registry would answer it. */
+export const pinnedDigest = `sha256:${'1'.repeat(64)}`
+
 /**
  * A test app with `workflows` whose sandbox is built from a Dockerfile, as `mesh-flow build` packs
  * one, with `hash` as the hash of what the image is built from.

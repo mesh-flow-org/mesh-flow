@@ -19,3 +19,14 @@ export function isBuiltImage(reference: string): boolean {
 	const [repository, tag = ''] = reference.split(':')
 	return repository === builtImageRepository && builtImageTag.test(tag)
 }
+
+/**
+ * The built image a name stands for, when it names one: some tools write a registry in front of
+ * the reference, such as `docker.io/localhost/mesh-flow-sandbox:3f2a…`.
+ */
+export function builtImageIn(name: string): string | undefined {
+	const start = name.indexOf(builtImageRepository)
+	if (start === -1) return undefined
+	const reference = name.slice(start)
+	return isBuiltImage(reference) ? reference : undefined
+}

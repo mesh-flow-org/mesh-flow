@@ -1,21 +1,20 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { duration } from '@mesh-flow/duration'
 import type { AppManifest } from '@mesh-flow/protocol'
 import { SandboxSpecification } from '@mesh-flow/sandbox'
 import { temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { openDeployment, sandboxFile } from '../src/app/deployment.mts'
 import type { SandboxImages } from '../src/app/sandbox-images.mts'
-import type { ImageBuilding } from '../src/control/control-client.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
+import type { ImageBuilding } from '../src/control/control-client.mts'
 import { Engine } from '../src/engine/engine.mts'
 import { openRunStore } from '../src/runs/run-store.mts'
+import { closeDeadlines } from './support/close-deadlines.mts'
 import { deferred } from './support/deferred.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { builtApp, deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
-const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 const hello = { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) }
 const other = { ...hello, other: runtimeScript('') }
 
@@ -60,7 +59,7 @@ async function openEngine(images: SandboxImages, abortSignal: AbortSignal) {
 		{ backend, store: openRunStore(path.join(directory, 'runs')), deployment, layout: hostSandboxLayout },
 		abortSignal,
 	)
-	onTestFinished(() => engine.close(deadlines()))
+	onTestFinished(() => engine.close(closeDeadlines()))
 	return { engine, deployment, root: path.join(directory, 'app') }
 }
 
