@@ -153,18 +153,20 @@ package sources stay reachable directly" in the [gateway plan](gateway-tool-call
   CodeArtifact's setup, as the repository's config names it.
 
 The app declares where it restores from, since it's non-secret team config that belongs in git.
-`registries` takes a public registry's name or a CodeArtifact repository:
+`registries` takes a public registry or a CodeArtifact repository:
 
 ```ts
 import { codeArtifact } from '@mesh-flow/aws'
 import { defineMeshFlow, dockerfile, userTrigger } from '@mesh-flow/core'
+import { nugetOrg } from '@mesh-flow/toolchain-dotnet'
+import { develop } from './workflows/develop.mts'
 
 export default defineMeshFlow({
 	sandbox: dockerfile({
 		path: 'Dockerfile',
 		memoryMb: 4096,
 		registries: [
-			'nuget',
+			nugetOrg,
 			codeArtifact({ domain: 'example', owner: '123456789012', region: 'eu-west-1', repository: 'packages' }),
 		],
 	}),

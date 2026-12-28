@@ -3,10 +3,10 @@
  * providers its agents run on, and everything that can start a run. A workflow says what it does
  * and what it starts with; this file says how it gets started and where it runs.
  *
- * The sandbox is the image built from the Dockerfile next to this file, which the engine builds when
- * the app is deployed. It reaches nuget.org and the team's CodeArtifact repository, so restores
- * work, and nothing else: Jira, Confluence, GitLab and AWS are only spoken to from the host,
- * through the gateway.
+ * The sandbox is the image built from the Dockerfile next to this file, which the engine builds
+ * when the app is deployed. It reaches nuget.org and the team's CodeArtifact repository, so
+ * restores work, and nothing else: Jira, Confluence, GitLab and AWS are only spoken to from the
+ * host, through the gateway.
  */
 import { jira } from '@mesh-flow/atlassian/hooks'
 import { defineMeshFlow, dockerfile, githubCopilot, openAiCompatible, userTrigger } from '@mesh-flow/core'

@@ -315,9 +315,9 @@ export default defineMeshFlow({
 - **A sandbox image can come from a Dockerfile in the app's repo.** `dockerfile({ path })` in
   place of `image({ name })` names a Dockerfile relative to the app root. It takes a subset of
   what E2B builds a template from: one stage, `RUN`, `COPY` from the build context, `WORKDIR`,
-  `USER`, `ENV`, and `ARG` with its default value. No build arguments are passed in and there are
-  no build secrets, since a Dockerfile only installs software and credentials stay outside the
-  sandbox. E2B doesn't take a Dockerfile app yet.
+  `USER`, `ENV`, and `ARG`, which keeps its default since no build arguments are passed in. There
+  are no build secrets either, since a Dockerfile only installs software and credentials stay
+  outside the sandbox. E2B doesn't take a Dockerfile app yet.
 - **The engine builds that image on deploy.** `mesh-flow build` checks the Dockerfile and packs it
   with the files its `COPY` steps take into the tarball. The engine builds it with Docker (25 or
   newer) or Podman, or without either on the sandbox backend itself, and imports it into the
