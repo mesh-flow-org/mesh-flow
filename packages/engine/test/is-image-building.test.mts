@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { imageBuildingError, isImageBuilding } from '../src/app/sandbox-images.mts'
+import { imageBuildingError, isImageBuilding } from '../src/app/image-building-error.mts'
 import { EngineError } from '../src/engine/engine-error.mts'
 
 describe('isImageBuilding', () => {

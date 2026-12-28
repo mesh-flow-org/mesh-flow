@@ -5,22 +5,20 @@ import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
+import { digestPattern, indexMediaTypes, ociArchitecture, type ImageStart } from '@mesh-flow/sandbox-image'
 import { z } from 'zod'
-import { ociArchitecture } from '../oci-architecture.mts'
-import { ImageConfig, type ImageStart } from './image-config.mts'
+import { ImageConfig } from './image-config.mts'
 import { applyLayer } from './layer.mts'
 
 const execFileAsync = promisify(execFile)
 
 const Descriptor = z.object({
 	mediaType: z.string().optional(),
-	digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+	digest: z.string().regex(digestPattern),
 	platform: z.object({ architecture: z.string(), os: z.string() }).optional(),
 })
 const Index = z.object({ manifests: z.array(Descriptor).min(1) })
 const Manifest = z.object({ config: Descriptor, layers: z.array(Descriptor) })
-/** What a list of manifests is called, by OCI and by Docker, so an index in an index is followed. */
-const indexMediaTypes = new Set(['application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json'])
 
 /** How deep indexes in indexes go before an archive is taken to loop: `docker save` writes two. */
 const maximumIndexDepth = 4
@@ -45,7 +43,7 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 			}
 		}
 		let descriptor = pickManifest(Index.parse(await readJson('index.json', 'index.json')), archive)
-		for (let depth = 0; descriptor.mediaType !== undefined && indexMediaTypes.has(descriptor.mediaType); depth++) {
+		for (let depth = 0; descriptor.mediaType !== undefined && indexMediaTypes.includes(descriptor.mediaType); depth++) {
 			if (depth === maximumIndexDepth)
 				throw new Error(`The image archive ${archive} nests its indexes deeper than ${String(maximumIndexDepth)}.`)
 			descriptor = pickManifest(Index.parse(await readJson(blobPath(descriptor.digest), 'image index')), archive)

@@ -5,7 +5,9 @@ Sandbox images from a Dockerfile in a mesh-flow app. An app whose sandbox is `do
 - `readDockerfile(text)` reads a Dockerfile into its base image and steps, or into its problems: every line outside the subset that every sandbox backend builds the same;
 - `contextFiles(directory, dockerfile, abortSignal)` finds the files of the build context that the `COPY` steps take, without what `.dockerignore` leaves out. Patterns match as Docker's do, names that start with a `.` too, and a symbolic link a `COPY` would take is refused, also a folder on its way. Only the context's own `.dockerignore` is read, not one named after the Dockerfile;
 - `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice;
-- `writeOciArchive(options)` packs a built root filesystem as an OCI archive with one layer, what every sandbox backend imports. `ociMediaTypes` names the media types it writes.
+- `writeOciArchive(options)` packs a built root filesystem as an OCI archive with one layer, what every sandbox backend imports;
+- `baseImageDigest(image, abortSignal)` looks up the digest a base image's tag points at now, and `pinnedImage(image, digest)` names exactly that image;
+- `buildImageWith(options)` builds the Dockerfile with Docker or Podman, whichever `findImageBuilder` finds.
 
 ## The Dockerfile subset
 

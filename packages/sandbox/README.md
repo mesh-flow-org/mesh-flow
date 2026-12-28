@@ -77,13 +77,14 @@ await sandbox.startInBackground(['node', '/srv/runtime.mjs'], { abortSignal, log
 
 ### Run an image the engine built
 
-An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it as an OCI archive and imports it under the name `builtImageReference` gives its source hash. A sandbox is then created from that name, with no registry. An image already there is kept as it is, since its name says what it holds, `builtImages` lists the images built here, which is how unused ones are found, and `removeImage` takes one away once nothing uses it:
+An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it as an OCI archive, with Docker or Podman or with `buildImage` (see [Images built from a Dockerfile](#images-built-from-a-dockerfile)), and imports it under the name `builtImageReference` gives a tag of that build's own. A sandbox is then created from that name, with no registry. An image already there is kept as it is, since its name is its build's own. `builtImages` lists the images built here, which is how unused ones are found, and `removeImage` takes one away once nothing uses it:
 
 ```ts
+import { randomBytes } from 'node:crypto'
 import { builtImageReference } from '@mesh-flow/sandbox'
 
-const image = builtImageReference(imageSourceHash)
-if (!(await backend.hasImage(image, abortSignal))) await backend.importImage('/var/lib/mesh-flow/image.tar', image, abortSignal)
+const image = builtImageReference(randomBytes(16).toString('hex'))
+await backend.importImage('/var/lib/mesh-flow/image.tar', image, abortSignal)
 
 const built = await backend.create(
 	{

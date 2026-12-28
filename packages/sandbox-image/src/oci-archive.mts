@@ -6,27 +6,20 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 
-const execFileAsync = promisify(execFile)
+import type { ImageStart } from './image-start.mts'
+import { ociArchitecture, ociMediaTypes } from './oci.mts'
 
-/** Media types of the OCI image spec, as an archive from `docker save` or `podman save` uses them. */
-export const ociMediaTypes = {
-	index: 'application/vnd.oci.image.index.v1+json',
-	manifest: 'application/vnd.oci.image.manifest.v1+json',
-	config: 'application/vnd.oci.image.config.v1+json',
-	layer: 'application/vnd.oci.image.layer.v1.tar',
-} as const
+const execFileAsync = promisify(execFile)
 
 /** The only operating system a sandbox image is for. */
 const ociOs = 'linux'
 
-/** This machine's architecture as the OCI image spec names it: `arm64` on ARM, else `amd64`. */
-function ociArchitecture(): 'arm64' | 'amd64' {
-	return process.arch === 'arm64' ? 'arm64' : 'amd64'
-}
-
 /** What {@link writeOciArchive} packs: a root filesystem and what a process in it starts with. */
-export type OciArchiveOptions = OciImageSettings &
-	(
+export type OciArchiveOptions = ImageStart & {
+	/** The archive to write: a tar of an OCI image layout. */
+	readonly archive: string
+	readonly abortSignal: AbortSignal
+} & (
 		| {
 				/** The root filesystem, a folder. */
 				readonly rootfs: string
@@ -36,19 +29,6 @@ export type OciArchiveOptions = OciImageSettings &
 				readonly layer: string
 		  }
 	)
-
-/** What {@link OciArchiveOptions} says besides the root filesystem. */
-export interface OciImageSettings {
-	/** `KEY=value` entries, `PATH` among them. */
-	readonly environment: readonly string[]
-	/** The folder a process starts in. */
-	readonly workingDirectory: string
-	/** Who a process in it runs as, as `USER` names it. Default: root. */
-	readonly user?: string
-	/** The archive to write: a tar of an OCI image layout. */
-	readonly archive: string
-	readonly abortSignal: AbortSignal
-}
 
 /**
  * Packs a root filesystem as an OCI image with one layer, into a tar of an OCI image layout: what

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { imageStartOf, pinnedImage } from '@mesh-flow/sandbox-image'
 import { Image, Sandbox as MicrosandboxSdkSandbox, type MountBuilder } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import type { BackendLifetime } from '../backend-lifetime.mts'
@@ -37,11 +38,12 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 	const name = `${buildVmPrefix}${randomBytes(buildIdBytes).toString('hex')}`
 	try {
 		await removeLeftOverBuilds(lifetime, abortSignal)
-		build.log(`Pulling ${dockerfile.base}.`)
+		const base = build.baseDigest === undefined ? dockerfile.base : pinnedImage(dockerfile.base, build.baseDigest)
+		build.log(`Pulling ${base}.`)
 		// Tracked before it's created, so closing the backend removes it even while a step runs.
 		lifetime.track(name, (removeAbortSignal) => abortable(lifetime.keep(removeSandboxAndSnapshots(name)), removeAbortSignal))
 		const starting = MicrosandboxSdkSandbox.builder(name)
-			.image(dockerfile.base)
+			.image(base)
 			.cpus(build.cpus)
 			.memory(build.memoryMb)
 			.volume(buildContextMount, (mount: Mount) => mount.bind(path.resolve(build.context)).readonly())
@@ -49,9 +51,9 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 			.create()
 		// One that's created after the build was aborted is removed once it's there.
 		const vm = await abortable(lifetime.keep(starting), abortSignal, (late) => lifetime.keep(removeSandbox(late)))
-		const { config } = await abortable(Image.inspect(dockerfile.base), abortSignal)
+		const { config } = await abortable(Image.inspect(base), abortSignal)
 		const sandbox: BuildSandbox = {
-			base: { environment: config?.env ?? [], workingDirectory: config?.workingDir ?? '/' },
+			base: imageStartOf({ environment: config?.env, workingDirectory: config?.workingDir, user: config?.user }),
 			outputFolder,
 			run: async (command, runAbortSignal) => {
 				const [program, ...commandArguments] = command.command

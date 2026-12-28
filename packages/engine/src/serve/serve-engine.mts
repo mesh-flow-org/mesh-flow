@@ -105,7 +105,12 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 			tools: connectors.flatMap((connector) => connector.tools),
 			registries: Object.fromEntries(connectors.flatMap(({ name, registries }) => (registries === undefined ? [] : [[name, registries]]))),
 		})
-		const images = sandboxImages({ backend: options.backend, folder: path.join(options.home, 'sandbox-images'), log })
+		const images = sandboxImages({
+			backend: options.backend,
+			folder: path.join(options.home, 'sandbox-images'),
+			log,
+			...(options.layout ? { layout: options.layout } : {}),
+		})
 		deployment = await openDeployment(path.join(options.home, 'app'), options.abortSignal, { log, images })
 		engine = await Engine.open(
 			{

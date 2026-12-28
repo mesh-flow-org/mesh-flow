@@ -11,7 +11,7 @@ import {
 	tarballFile,
 	versionLength,
 	type Deployment,
-	type DeploymentOptions,
+	type OpenDeploymentOptions,
 	type DeploymentVersion,
 } from '../src/app/deployment.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
@@ -42,7 +42,7 @@ const leftoverVersion = '0123456789ab'
 const otherLeftoverVersion = 'ba9876543210'
 
 /** The deployment in `root`, closed when the test ends. */
-async function openedDeployment(root: string, options: DeploymentOptions = {}): Promise<Deployment> {
+async function openedDeployment(root: string, options: OpenDeploymentOptions = {}): Promise<Deployment> {
 	const deployment = await openDeployment(root, abortSignal, options)
 	onTestFinished(() => deployment.close())
 	return deployment

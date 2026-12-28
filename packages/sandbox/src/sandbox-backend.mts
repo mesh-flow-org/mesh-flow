@@ -1,22 +1,13 @@
+import type { ImageBuildRequest } from '@mesh-flow/sandbox-image'
 import type { BackendName } from './backend-name.mts'
 import type { PausedSandbox } from './paused-sandbox.mts'
 import type { Sandbox } from './sandbox.mts'
 import type { SandboxSpecification } from './sandbox-specification.mts'
 
-/** What {@link SandboxBackend.buildImage} builds an image from, and where it writes it. */
-export interface BackendImageBuild {
-	/** The Dockerfile, in the subset `readDockerfile` of `@mesh-flow/sandbox-image` takes. */
-	readonly dockerfile: string
-	/** The build context: the folder its `COPY` steps take files from. */
-	readonly context: string
-	/** The OCI archive to write, for {@link SandboxBackend.importImage}. */
-	readonly archive: string
-	/** What the build sandbox gets. */
+/** What {@link SandboxBackend.buildImage} builds an image from, where it writes it, and what the build sandbox gets. */
+export interface BackendImageBuild extends ImageBuildRequest {
 	readonly cpus: number
 	readonly memoryMb: number
-	/** Hears what the build does, a line at a time. */
-	readonly log: (line: string) => void
-	readonly abortSignal: AbortSignal
 }
 
 /** A sandbox a backend still holds, found by {@link SandboxBackend.list}. */
@@ -48,7 +39,7 @@ export interface SandboxBackend {
 	 * Makes the image in an OCI archive, a tar of an OCI image layout as `podman save --format
 	 * oci-archive` or `docker save` write it, known here as `reference`, which
 	 * `builtImageReference` names. A sandbox can then be created from it with no registry. A built
-	 * image's reference says what it holds, so importing one that is already here does nothing.
+	 * image's reference is its build's own, so importing one that is already here does nothing.
 	 */
 	importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void>
 	/** Whether an image built and imported here as `reference` is still here. */

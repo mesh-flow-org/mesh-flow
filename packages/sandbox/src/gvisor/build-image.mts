@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
+import { pinnedImage } from '@mesh-flow/sandbox-image'
 import type { BackendLifetime } from '../backend-lifetime.mts'
 import { buildContextMount, buildFromDockerfile, buildOutputMount, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
 import { shell } from '../image-build/build-shell.mts'
@@ -54,8 +55,9 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 	const outputFolder = path.join(directory, 'output')
 	try {
 		await removeLeftOverBuilds(config, layout, abortSignal)
-		build.log(`Pulling ${dockerfile.base}.`)
-		const rootfs = await images.get(dockerfile.base, abortSignal)
+		const base = build.baseDigest === undefined ? dockerfile.base : pinnedImage(dockerfile.base, build.baseDigest)
+		build.log(`Pulling ${base}.`)
+		const rootfs = await images.get(base, abortSignal)
 		await mkdir(outputFolder, { recursive: true })
 		const bundle = path.join(directory, 'bundle')
 		await writeBundle(bundle, {

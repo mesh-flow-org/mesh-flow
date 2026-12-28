@@ -1,5 +1,12 @@
 import path from 'node:path'
-import { writeOciArchive, type Dockerfile, type DockerfileStep } from '@mesh-flow/sandbox-image'
+import {
+	copySourcePath,
+	isCopyPattern,
+	writeOciArchive,
+	type Dockerfile,
+	type DockerfileStep,
+	type ImageStart,
+} from '@mesh-flow/sandbox-image'
 import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
 import { expandVariables } from './expand-variables.mts'
@@ -27,8 +34,8 @@ export interface BuildCommand extends BuildUser {
  * the build context at {@link buildContextMount} and {@link BuildSandbox.outputFolder} at {@link buildOutputMount}.
  */
 export interface BuildSandbox {
-	/** What the base image's config says a process starts with. */
-	readonly base: { readonly environment: readonly string[]; readonly workingDirectory: string }
+	/** What the base image's config says a process starts with: its user is where the steps start. */
+	readonly base: ImageStart
 	/** Runs a command in the sandbox. Throws when it exits non-zero, with the end of what it wrote. */
 	readonly run: (command: BuildCommand, abortSignal: AbortSignal) => Promise<{ readonly output: string }>
 	/**
@@ -74,12 +81,15 @@ interface StepContext {
  */
 export async function buildFromDockerfile(options: BuildFromDockerfileOptions): Promise<void> {
 	const { dockerfile, sandbox, log, abortSignal } = options
+	const baseUser = sandbox.base.user
 	let state: BuildState = {
 		environment: new Map(sandbox.base.environment.map(splitEntry)),
 		buildArguments: new Map(),
-		workingDirectory: sandbox.base.workingDirectory === '' ? '/' : sandbox.base.workingDirectory,
+		workingDirectory: sandbox.base.workingDirectory,
 		user: undefined,
 	}
+	// As Docker does: the steps run as the base image's user, and the image keeps it, until a USER.
+	if (baseUser !== undefined) state = await applyStep(state, { kind: 'user', user: baseUser, line: 0 }, { sandbox, log, abortSignal })
 	for (const [index, step] of dockerfile.steps.entries()) {
 		abortSignal.throwIfAborted()
 		log(`Step ${String(index + 1)} of ${String(dockerfile.steps.length)}: line ${String(step.line)}, ${step.kind.toUpperCase()}`)
@@ -130,7 +140,7 @@ async function applyStep(state: BuildState, step: DockerfileStep, context: StepC
 		}
 		case 'copy': {
 			const destination = path.posix.resolve(state.workingDirectory, step.destination)
-			const intoFolder = step.sources.length > 1 || step.destination.endsWith('/') || step.sources.some(hasPattern)
+			const intoFolder = step.sources.length > 1 || step.destination.endsWith('/') || step.sources.some(isCopyPattern)
 			const sources = step.sources.map(contextPath)
 			await run([...shell, copyScript, scriptName, intoFolder ? 'folder' : 'path', destination, ...sources], rootUser, false)
 			return state
@@ -169,7 +179,7 @@ async function applyStep(state: BuildState, step: DockerfileStep, context: StepC
  * refused, as a Docker build refuses it.
  */
 function contextPath(source: string): string {
-	const relative = path.posix.normalize(source.replace(/^\/+/, '')).replace(/\/$/, '')
+	const relative = copySourcePath(source)
 	if (relative === '..' || relative.startsWith('../')) throw new Error(`COPY ${source} leads out of the build context.`)
 	return relative === '' ? '.' : relative
 }
@@ -227,11 +237,6 @@ const packArguments = [
 	'/',
 	'.',
 ]
-
-/** Whether a `COPY` source is a pattern rather than one path. */
-function hasPattern(source: string): boolean {
-	return /[*?[]/.test(source)
-}
 
 /** A `KEY=value` entry as its key and value. */
 function splitEntry(entry: string): [string, string] {
