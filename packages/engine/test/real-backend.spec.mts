@@ -25,7 +25,7 @@ import { copiedMailbox, deployTestApp, runtimeScript, userRun } from './support/
  * `RUNSC="sudo $(command -v runsc)"` when not root) or `MESH_FLOW_ENGINE_TESTS=microsandbox`.
  */
 const backendName = process.env.MESH_FLOW_ENGINE_TESTS
-const signal = new AbortController().signal
+const abortSignal = new AbortController().signal
 const deadlines = () => ({ pause: duration.of('1m').toAbortSignal(), backend: duration.of('1m').toAbortSignal() })
 
 /** How long the restore test may take, and its parts: pulling the image is most of it. */
@@ -76,7 +76,7 @@ const twoQuestions = runtimeScript(
 	`
 for (const id of ['first', 'second']) {
 	mailbox.send({ type: 'request', request: { kind: 'input', id, question: id, fields: {} } })
-	const { value } = await mailbox.answer(id, signal)
+	const { value } = await mailbox.answer(id, abortSignal)
 	event(id, 'answered', { value, pid: process.pid })
 }
 mailbox.send({ type: 'succeeded' })
@@ -92,19 +92,19 @@ describe.runIf(backendName)(`the engine on ${backendName ?? 'a real backend'}`, 
 			// Arrange
 			const home = await temporaryDirectory()
 			const store = () => openRunStore(path.join(home, 'runs'))
-			const deployment = await openDeployment(path.join(home, 'app'), signal)
+			const deployment = await openDeployment(path.join(home, 'app'), abortSignal)
 			onTestFinished(() => deployment.close())
 			await deployTestApp(deployment, { ask: twoQuestions }, { image: 'node:26-slim', copyMailbox: true })
-			const first = await Engine.open({ backend: await openBackend(), store: store(), deployment }, signal)
+			const first = await Engine.open({ backend: await openBackend(), store: store(), deployment }, abortSignal)
 			onTestFinished(() => first.close(deadlines()))
-			const { id } = await first.startRun({ ...userRun('ask'), abortSignal: signal })
+			const { id } = await first.startRun({ ...userRun('ask'), abortSignal })
 			await vi.waitFor(
 				() => {
 					expect(first.get(id).pending).toHaveLength(1)
 				},
 				{ timeout: duration.of('4m').to('ms'), interval: 500 },
 			)
-			await first.answer(id, 'first', 1, signal)
+			await first.answer(id, 'first', 1, abortSignal)
 			await vi.waitFor(
 				() => {
 					expect(first.get(id).pending).toEqual([expect.objectContaining({ id: 'second' })])
@@ -115,10 +115,10 @@ describe.runIf(backendName)(`the engine on ${backendName ?? 'a real backend'}`, 
 
 			// Act
 			const backend = await openBackend()
-			const second = await Engine.open({ backend, store: store(), deployment }, signal)
+			const second = await Engine.open({ backend, store: store(), deployment }, abortSignal)
 			onTestFinished(() => second.close(deadlines()))
-			await second.resume(id, signal)
-			await second.answer(id, 'second', 2, signal)
+			await second.resume(id, abortSignal)
+			await second.answer(id, 'second', 2, abortSignal)
 			await vi.waitFor(
 				() => {
 					expect(second.get(id).status).toBe('succeeded')
@@ -132,7 +132,7 @@ describe.runIf(backendName)(`the engine on ${backendName ?? 'a real backend'}`, 
 			expect(events[0]?.['pid']).toBe(events[1]?.['pid'])
 			// The sandbox goes after the outcome is saved.
 			await vi.waitFor(async () => {
-				expect(await backend.list(signal)).toEqual([])
+				expect(await backend.list(abortSignal)).toEqual([])
 			}, duration.of('1m').to('ms'))
 		},
 	)
@@ -155,19 +155,19 @@ describe.runIf(backendName)(`the engine on ${backendName ?? 'a real backend'}`, 
 				tools: [],
 				fetch,
 			})
-			const deployment = await openDeployment(path.join(home, 'app'), signal)
+			const deployment = await openDeployment(path.join(home, 'app'), abortSignal)
 			onTestFinished(() => deployment.close())
 			const built = path.join(home, 'built')
 			await buildApp({ directory: restoringApp, out: built, abortSignal: buildTimeout.toAbortSignal() })
-			await withPackedApp(built, (tarball) => deployment.deploy(tarball, signal), signal)
+			await withPackedApp(built, (tarball) => deployment.deploy(tarball, abortSignal), abortSignal)
 			const engine = await Engine.open(
 				{ backend: await openBackend(), store: openRunStore(path.join(home, 'runs')), deployment, gateway },
-				signal,
+				abortSignal,
 			)
 			onTestFinished(() => engine.close(deadlines()))
 
 			// Act
-			const { id } = await engine.startRun({ ...userRun('restore'), abortSignal: signal })
+			const { id } = await engine.startRun({ ...userRun('restore'), abortSignal })
 
 			// Assert
 			const finished = await vi.waitFor(

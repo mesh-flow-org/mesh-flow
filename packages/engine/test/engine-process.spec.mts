@@ -9,12 +9,12 @@ import { exitOf, startEngineProcess } from './support/engine-process.mts'
 import { temporaryDirectory } from './support/temporary-directory.mts'
 import { deployThroughApi, runtimeScript, userRun } from './support/test-app.mts'
 
-const signal = new AbortController().signal
+const abortSignal = new AbortController().signal
 const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 
 const ask = runtimeScript(`
 mailbox.send({ type: 'request', request: { kind: 'input', id: 'story', question: 'Which story?', fields: {} } })
-await mailbox.answer('story', signal)
+await mailbox.answer('story', abortSignal)
 mailbox.send({ type: 'succeeded' })
 `)
 
@@ -25,7 +25,7 @@ async function serveHere(home: string) {
 		home,
 		backend: hostBackend(path.join(home, 'sandboxes')),
 		layout: hostSandboxLayout,
-		abortSignal: signal,
+		abortSignal,
 	})
 	onTestFinished(() => served.close(deadlines()))
 	return served
@@ -35,10 +35,10 @@ async function serveHere(home: string) {
 async function startWaitingRun(home: string) {
 	const client = controlClient(controlSocketPath(home))
 	await deployThroughApi(client, { ask })
-	const { id } = await client.startRun({ ...userRun('ask'), abortSignal: signal })
+	const { id } = await client.startRun({ ...userRun('ask'), abortSignal })
 	const record = await vi.waitFor(
 		async () => {
-			const current = await client.get(id, signal)
+			const current = await client.get(id, abortSignal)
 			if (current.pending.length === 0) throw new Error(`Run is ${current.status}`)
 			return current
 		},
@@ -81,8 +81,8 @@ describe.skipIf(process.platform !== 'linux')('the engine as a process', () => {
 		const exitCode = await exitOf(engine)
 		const served = await serveHere(home)
 		const paused = served.engine.get(run.id)
-		await served.engine.resume(run.id, signal)
-		await served.engine.answer(run.id, 'story', 'resumed', signal)
+		await served.engine.resume(run.id, abortSignal)
+		await served.engine.answer(run.id, 'story', 'resumed', abortSignal)
 
 		// Assert
 		expect(exitCode).toBe(0)
@@ -98,7 +98,7 @@ describe.skipIf(process.platform !== 'linux')('the engine as a process', () => {
 		await startEngineProcess(home)
 
 		// Act
-		const second = serveEngine({ keychain: false, home, backend: hostBackend(path.join(home, 'sandboxes')), abortSignal: signal })
+		const second = serveEngine({ keychain: false, home, backend: hostBackend(path.join(home, 'sandboxes')), abortSignal })
 
 		// Assert
 		await expect(second).rejects.toThrow('already running')

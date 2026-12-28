@@ -7,7 +7,7 @@ import { runtimeScript } from './test-app.mts'
  */
 export function triggerEntry(body = `mailbox.send({ type: 'succeeded' })`): string {
 	return runtimeScript(`
-const start = await mailbox.readStart(signal)
+const start = await mailbox.readStart(abortSignal)
 if (start.trigger?.kind === 'webhook' && start.input?.label !== 'ai-fix') {
 	mailbox.send({ type: 'skipped', reason: 'The delivery is not for ' + start.workflow + ': only ai-fix.' })
 } else {

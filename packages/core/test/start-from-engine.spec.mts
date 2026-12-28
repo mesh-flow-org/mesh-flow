@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { duration } from '@mesh-flow/duration'
@@ -19,6 +19,16 @@ import {
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { npmRegistry } from './support/registries.mts'
 import { temporaryDirectory } from './support/temporary-directory.mts'
+
+/**
+ * Answers a request as the engine does: written whole beside the answer file, then moved onto it,
+ * so a runtime polling for it never reads a file half written.
+ */
+async function writeAnswer(file: string, answer: unknown): Promise<void> {
+	const partial = `${file}.partial`
+	await writeFile(partial, JSON.stringify(answer))
+	await rename(partial, file)
+}
 
 const core = pathToFileURL(path.join(import.meta.dirname, '../src/_module/core.mts')).href
 const zod = import.meta.resolve('zod')
@@ -175,7 +185,7 @@ describe('an entry file started by the engine', () => {
 		await run.untilRequested()
 
 		// Act
-		await writeFile(answerFile(run.layout, 'input-1'), JSON.stringify({ value: { name: 'Ada' } }))
+		await writeAnswer(answerFile(run.layout, 'input-1'), { value: { name: 'Ada' } })
 
 		// Assert
 		expect(await run.exited).toBe(0)
@@ -194,7 +204,7 @@ describe('an entry file started by the engine', () => {
 		await run.untilRequested()
 
 		// Act
-		await writeFile(answerFile(run.layout, 'input-1'), JSON.stringify({ value: { name: 'nobody' } }))
+		await writeAnswer(answerFile(run.layout, 'input-1'), { value: { name: 'nobody' } })
 
 		// Assert
 		expect(await run.exited).toBe(1)
@@ -336,7 +346,7 @@ describe('an entry file started by the engine', () => {
 		}
 		await mkdir(run.layout.staged, { recursive: true })
 		await writeFile(stagedFile(run.layout, stagedFileName(callId)), body)
-		await writeFile(answerFile(run.layout, callId), JSON.stringify({ value: answer }))
+		await writeAnswer(answerFile(run.layout, callId), { value: answer })
 
 		// Assert
 		expect(await run.exited, run.stderr()).toBe(0)

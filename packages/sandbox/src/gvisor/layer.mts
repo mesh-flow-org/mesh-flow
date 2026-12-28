@@ -16,16 +16,16 @@ const opaqueWhiteout = '.wh..wh..opq'
  * GNU tar unpacks the layer itself, and refuses entries that go through a symlink in the same
  * layer. It detects gzip and zstd on its own.
  */
-export async function applyLayer(archive: string, rootfs: string, signal: AbortSignal): Promise<void> {
+export async function applyLayer(archive: string, rootfs: string, abortSignal: AbortSignal): Promise<void> {
 	const layer = `${rootfs}.layer`
 	await rm(layer, { recursive: true, force: true })
 	await mkdir(layer)
 	try {
 		// --numeric-owner keeps the image's uids on any host.
-		await execFileAsync('tar', ['-xf', archive, '-C', layer, '--numeric-owner', '--same-permissions'], { signal })
+		await execFileAsync('tar', ['-xf', archive, '-C', layer, '--numeric-owner', '--same-permissions'], { signal: abortSignal })
 		await prepareMerge(layer, rootfs)
 		// --remove-destination: a symlink below is replaced, never written through.
-		await execFileAsync('cp', ['-a', '--remove-destination', `${layer}/.`, rootfs], { signal })
+		await execFileAsync('cp', ['-a', '--remove-destination', `${layer}/.`, rootfs], { signal: abortSignal })
 	} finally {
 		await rm(layer, { recursive: true, force: true })
 	}

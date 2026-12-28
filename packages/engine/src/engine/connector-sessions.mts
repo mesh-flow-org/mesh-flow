@@ -35,15 +35,15 @@ export function connectorSessionsOf(
 		session: (abortSignal: AbortSignal) => Promise<ConnectorSession>,
 		abortSignal: AbortSignal,
 	): Promise<ShownSession> => {
-		const checkSignal = AbortSignal.any([abortSignal, answerWithin.toAbortSignal()])
+		const checkAbortSignal = AbortSignal.any([abortSignal, answerWithin.toAbortSignal()])
 		try {
-			const found = await abortable(session(checkSignal), checkSignal)
+			const found = await abortable(session(checkAbortSignal), checkAbortSignal)
 			if (found.status === 'signed-in' && found.expiresAt !== undefined)
 				return { status: 'signed-in', expiresAt: found.expiresAt.toISOString() }
 			return { status: found.status }
 		} catch (error) {
 			abortSignal.throwIfAborted()
-			if (checkSignal.aborted)
+			if (checkAbortSignal.aborted)
 				return { status: 'failed', reason: `${name} didn't say within ${answerWithin.toString()} whether it is signed in.` }
 			return { status: 'failed', reason: messageOf(error) }
 		}

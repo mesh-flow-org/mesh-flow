@@ -1,6 +1,6 @@
 import type { DurationParts } from './duration-parts.mts'
 import { isDurationText, partsOf, type CheckedDurationText, type DurationText } from './duration-text.mts'
-import { timeoutSignal } from './timeout-signal.mts'
+import { timeoutAbortSignal } from './timeout-abort-signal.mts'
 
 /** The units a duration is written and read in. */
 export type DurationUnit = 'd' | 'h' | 'm' | 's' | 'ms'
@@ -116,7 +116,7 @@ function fromMilliseconds(total: number): Duration {
 		milliseconds,
 		after: (date) => new Date(date.getTime() + total),
 		before: (date) => new Date(date.getTime() - total),
-		toAbortSignal: () => timeoutSignal(time),
+		toAbortSignal: () => timeoutAbortSignal(time),
 		to: (unit) => total / millisecondsPer[unit],
 		toString: () => text,
 		toJSON: () => text,

@@ -28,7 +28,7 @@ export function initCommand(): string[] {
 const environmentName = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 /** The script init runs for a job. It removes itself first, so jobs leave nothing behind. */
-export function jobScript(command: Command, options: Omit<StartInBackgroundOptions, 'signal'>): string {
+export function jobScript(command: Command, options: Omit<StartInBackgroundOptions, 'abortSignal'>): string {
 	const lines = ['rm -f -- "$0"']
 	if (options.workingDirectory !== undefined) lines.push(`cd -- ${quote([options.workingDirectory])} || exit 1`)
 	for (const [name, value] of Object.entries(options.environment ?? {})) {
@@ -44,7 +44,7 @@ export function jobScript(command: Command, options: Omit<StartInBackgroundOptio
  * this call, as it does on the other backends, instead of only showing in init's own log. A job
  * that isn't handed over is removed.
  */
-export function submitJobCommand(job: string, options: Omit<StartInBackgroundOptions, 'signal'>): Command {
+export function submitJobCommand(job: string, options: Omit<StartInBackgroundOptions, 'abortSignal'>): Command {
 	const script = [
 		'job=$1 fifo=$2 log=$3 cwd=$4',
 		`[ -p "$fifo" ] || { echo "The sandbox's init isn't taking jobs." >&2; rm -f -- "$job"; exit 1; }`,
