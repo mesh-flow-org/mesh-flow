@@ -12,11 +12,29 @@ interface Heading {
 /** The front matter a Markdown file may start with. As Markdown, its last line would be a heading. */
 const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/u
 
+/** The headings a line falls under, outermost first, or nothing above the first heading. */
+export type HeadingFinder = (line: number) => string | undefined
+
+/** The finder of each mounted file, by its path. */
+const finders = new Map<string, HeadingFinder>()
+
+/**
+ * The {@link headingFinder} of a mounted file, made once per run: parsing Markdown takes nearly all
+ * the time of a search. A mount's path holds a hash of its content, so a finder never goes stale.
+ */
+export function mountedHeadings(file: string, markdown: string): HeadingFinder {
+	const known = finders.get(file)
+	if (known !== undefined) return known
+	const finder = headingFinder(markdown)
+	finders.set(file, finder)
+	return finder
+}
+
 /**
  * Finds the headings a line of `markdown` falls under, outermost first, such as
  * `# Guide > ## Setup`. Nothing for a line above the first heading. A `#` in a code block is no heading.
  */
-export function headingFinder(markdown: string): (line: number) => string | undefined {
+function headingFinder(markdown: string): HeadingFinder {
 	const headings = headingsIn(markdown)
 	return (line) => {
 		const path: Heading[] = []

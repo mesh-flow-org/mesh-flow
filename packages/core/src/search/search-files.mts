@@ -3,7 +3,7 @@ import path from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { toPosix } from '../run/to-posix.mts'
 import type { LineMatcher } from './line-matcher.mts'
-import { headingFinder } from './markdown-headings.mts'
+import { mountedHeadings } from './markdown-headings.mts'
 
 /** A line that matches, with the lines around it. */
 export interface SearchHit {
@@ -66,14 +66,12 @@ export async function searchFiles(files: readonly string[], match: LineMatcher, 
 
 async function* hitsIn(file: string, text: string, match: LineMatcher, abortSignal: AbortSignal): AsyncGenerator<SearchHit> {
 	const lines = text.split(lineBreak)
-	let headingAt: ((line: number) => string | undefined) | undefined
 	for (const [index, line] of lines.entries()) {
 		if (index % linesPerTurn === linesPerTurn - 1) await setImmediate(undefined, { signal: abortSignal })
 		const at = match(line)
 		if (at === undefined) continue
 		// Only parsed once something in the file matches.
-		if (markdownFile.test(file)) headingAt ??= headingFinder(text)
-		const heading = headingAt?.(index + 1)
+		const heading = markdownFile.test(file) ? mountedHeadings(file, text)(index + 1) : undefined
 		yield {
 			path: file,
 			line: index + 1,

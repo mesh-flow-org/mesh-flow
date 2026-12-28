@@ -9,6 +9,7 @@ import { agent } from '../src/agent/agent.mts'
 import { succeed } from '../src/exits/succeed.mts'
 import { builtMount, type MountedFile, type MountedPath } from '../src/mount/mount.mts'
 import { renderValue } from '../src/render/to-prompt.mts'
+import { mountedHeadings } from '../src/search/markdown-headings.mts'
 import { searchFiles } from '../src/search/search-files.mts'
 import { searchToolName } from '../src/search/search-tool.mts'
 import { ToolInputError } from '../src/tool/tool.mts'
@@ -231,6 +232,18 @@ describe("a mounted file's search", () => {
 			[16, '# Guide > ## Next'],
 		])
 		expect(await renderValue(found)).toContain('# Guide > ## Next\n\n15- ## Next\n16: needle')
+	})
+
+	test('reads the headings of a file once, for every search', () => {
+		// Arrange
+		const file = '/mesh-flow/app/mounts/0123456789ab/once.md'
+
+		// Act
+		const [first, second] = [mountedHeadings(file, '# Guide'), mountedHeadings(file, '# Guide')]
+
+		// Assert
+		expect(second).toBe(first)
+		expect(second(1)).toBe('# Guide')
 	})
 
 	test('prints lines that follow each other once', async () => {
