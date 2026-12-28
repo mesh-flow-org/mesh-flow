@@ -125,7 +125,7 @@ const IssueCard = component<ToolViewOptions<ShownIssue>>({
 		const { key, summary } = options.display
 		append(
 			element('p', {
-				className: 'tracker-issue-card',
+				classes: 'tracker-issue-card',
 				textContent: `${key}: ${summary}`,
 			}),
 		)
