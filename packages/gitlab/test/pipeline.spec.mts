@@ -6,7 +6,7 @@ import { pipelinePasses } from '../src/merge-request/pipeline-passes.mts'
 import { publishedPackages } from '../src/merge-request/published-packages.mts'
 import { checkout } from '../src/repository/repository.mts'
 import { branch, connectedGitlab, projectPath, promptly, quickRetry } from './support/connected-gitlab.mts'
-import { runOnGateway } from './support/test-run.mts'
+import { runOnGateway } from '@mesh-flow/connector-test-support'
 
 const where = { repository: projectPath, number: 3 }
 const head = 'a'.repeat(40)

@@ -8,7 +8,7 @@ import { propose } from '../src/exits/propose.mts'
 import { succeed } from '../src/exits/succeed.mts'
 import { runBody } from './support/run-body.mts'
 import { askedMarker } from './support/crashing-loop-marker.mts'
-import { callsTool, modelId, says, scriptedModel, slowly, textOf } from './support/scripted-model.mts'
+import { callsTool, modelId, says, scriptedModel, slowly, textOf } from '@mesh-flow/test-support/scripted-model'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** For waits in tests that nothing stops. */

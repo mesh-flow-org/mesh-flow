@@ -6,7 +6,9 @@
 	"type": "module",
 	"exports": {
 		".": "./src/_module/test-support.mts",
-		"./global-setup": "./src/_module/global-setup.mts"
+		"./global-setup": "./src/_module/global-setup.mts",
+		"./local-remote": "./src/_module/local-remote.mts",
+		"./scripted-model": "./src/_module/scripted-model.mts"
 	},
 	"scripts": {
 		"test": "vitest run",
@@ -14,7 +16,9 @@
 		"typecheck": "tsc -p tsconfig.json"
 	},
 	"dependencies": {
-		"@mesh-flow/duration": "workspace:^"
+		"@earendil-works/pi-ai": "^1.5.0",
+		"@mesh-flow/duration": "workspace:^",
+		"execa": "^10.2.1"
 	},
 	"devDependencies": {
 		"@types/node": "^26.6.6",

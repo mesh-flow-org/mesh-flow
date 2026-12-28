@@ -20,7 +20,7 @@ import { definedHostTools, hostToolStub } from '../src/gateway/host-tool-stub.mt
 import { gatewayChannel } from './support/gateway-channel.mts'
 import { npmRegistry } from './support/registries.mts'
 import { runBody } from './support/run-body.mts'
-import { callsTool, says, scriptedModel } from './support/scripted-model.mts'
+import { callsTool, says, scriptedModel } from '@mesh-flow/test-support/scripted-model'
 import { neverSettles, settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 
 const abortSignal = new AbortController().signal

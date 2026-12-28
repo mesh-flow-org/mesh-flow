@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest'
 import { codeReview, deviations, Plan } from '../src/_module/preset-development.mts'
 import { gitCheckout } from './support/git-checkout.mts'
 import { runBody } from './support/run-body.mts'
-import { callsTool, modelId, neverAnswers, scriptedModel, textOf } from './support/scripted-model.mts'
+import { callsTool, modelId, neverAnswers, scriptedModel, textOf } from '@mesh-flow/test-support/scripted-model'
 
 const reviewer = agent({ model: modelId })
 

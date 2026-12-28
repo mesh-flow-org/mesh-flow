@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { execa } from 'execa'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { temporaryDirectory } from '../temporary/temporary-directory.mts'
 
 /**
  * Runs git in `cwd` and returns its output.
@@ -25,7 +25,7 @@ export async function git(cwd: string, ...commandArguments: string[]): Promise<s
 	return stdout
 }
 
-/** A bare repository standing in for GitLab, with one commit on `main`, and its `file://` URL. */
+/** A bare repository standing in for a forge such as GitHub or GitLab, with one commit on `main`, and its `file://` URL. */
 export interface LocalRemote {
 	readonly directory: string
 	readonly url: string

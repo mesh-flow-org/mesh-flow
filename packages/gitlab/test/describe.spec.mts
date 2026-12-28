@@ -4,8 +4,7 @@ import { openMergeRequest } from '../src/merge-request/merge-request.mts'
 import { push } from '../src/repository/push.mts'
 import { checkout } from '../src/repository/repository.mts'
 import { branch, changeLogin, connectedGitlab, firstMergeRequest, projectPath, sameSite, story } from './support/connected-gitlab.mts'
-import { scriptedWriter } from './support/scripted-writer.mts'
-import { runOnGateway } from './support/test-run.mts'
+import { runOnGateway, scriptedWriter } from '@mesh-flow/connector-test-support'
 
 describe('describe', () => {
 	test("asks the agent about the commits, the diff, the issue, the project's merge request template and its lint settings", async () => {

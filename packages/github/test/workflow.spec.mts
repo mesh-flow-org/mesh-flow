@@ -17,10 +17,11 @@ import { push } from '../src/repository/push.mts'
 import { checkout } from '../src/repository/repository.mts'
 import { stubs } from '../src/stubs.mts'
 import { fakeGithub, reactionsOf, shaOf, type FakeCheckRun, type FakeComment } from './support/fake-github.mts'
-import { git, localRemote } from './support/local-remote.mts'
+import { git, localRemote } from '@mesh-flow/test-support/local-remote'
 import { beingRead, replyingTo } from './support/review-items.mts'
 import { neverSettles, temporaryDirectory } from '@mesh-flow/test-support'
-import { runOnGateway, testGateway, testToken } from './support/test-run.mts'
+import { runOnGateway } from '@mesh-flow/connector-test-support'
+import { githubGateway, testToken } from './support/test-run.mts'
 
 const repositoryName = 'team/app'
 
@@ -28,7 +29,7 @@ const repositoryName = 'team/app'
 async function connected(retry: FetchRetryOptions = defaultFetchRetry) {
 	const api = await fakeGithub()
 	const remote = await localRemote()
-	const gateway = await testGateway(
+	const gateway = await githubGateway(
 		githubHostTools({ directory: await temporaryDirectory(), apiUrl: api.url, remoteUrl: () => remote.url, retry }),
 	)
 	return { api, remote, gateway }

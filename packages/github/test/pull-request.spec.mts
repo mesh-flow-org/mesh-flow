@@ -13,7 +13,7 @@ import {
 	repositoryName,
 	sameSite,
 } from './support/connected-github.mts'
-import { askedForInput, runOnGateway } from './support/test-run.mts'
+import { askedForInput, runOnGateway } from '@mesh-flow/connector-test-support'
 import { neverSettles } from '@mesh-flow/test-support'
 
 /** What a person wrote over the description while a new one was written. */

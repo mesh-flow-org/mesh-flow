@@ -61,6 +61,7 @@
 	},
 	"devDependencies": {
 		"@hono/node-server": "^2.1.6",
+		"@mesh-flow/connector-test-support": "workspace:^",
 		"@mesh-flow/protocol": "workspace:*",
 		"@mesh-flow/test-support": "workspace:^",
 		"@types/node": "^26.6.6",

@@ -1,7 +1,7 @@
 import { duration, type Duration } from '@mesh-flow/duration'
 import { atlassianHostTools, defaultFetchRetry } from '../../src/_module/host.mts'
 import { fakeAtlassian, type FakeIssue, type FakePage, type FakeUser } from './fake-atlassian.mts'
-import { runOnGateway, testGateway } from './test-run.mts'
+import { runOnGateway, testGateway } from '@mesh-flow/connector-test-support'
 
 /** Retries as the connector's own, without the waits, so a test of a site in trouble takes no time. */
 export const quickRetry = { ...defaultFetchRetry, waits: [duration.of('1ms'), duration.of('1ms'), duration.of('1ms'), duration.of('1ms')] }

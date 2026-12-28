@@ -8,8 +8,7 @@ import { ReviewItemId, type ReviewItem } from '../src/tools/pull-request-tools.m
 import { branch, connectedGithub, promptly, repositoryName } from './support/connected-github.mts'
 import { reactionsOf } from './support/fake-github.mts'
 import { replyingTo } from './support/review-items.mts'
-import { scriptedWriter } from './support/scripted-writer.mts'
-import { runOnGateway } from './support/test-run.mts'
+import { runOnGateway, scriptedWriter } from '@mesh-flow/connector-test-support'
 import { neverSettles } from '@mesh-flow/test-support'
 
 /** The pull request the review is on. */

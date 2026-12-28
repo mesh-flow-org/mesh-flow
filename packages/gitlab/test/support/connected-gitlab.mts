@@ -5,9 +5,9 @@ import { defaultFetchRetry, type FetchRetryOptions } from '@mesh-flow/gateway'
 import { gitlabHostTools } from '../../src/host/connector.mts'
 import type { Repository } from '../../src/repository/repository.mts'
 import { fakeGitlab } from './fake-gitlab.mts'
-import { localRemote } from './local-remote.mts'
+import { localRemote } from '@mesh-flow/test-support/local-remote'
 import { temporaryDirectory } from '@mesh-flow/test-support'
-import { testGateway } from './test-run.mts'
+import { gitlabGateway } from './test-run.mts'
 
 /** The project the merge request tests work in. */
 export const projectPath = 'team/backend/api'
@@ -31,7 +31,10 @@ export const promptly = duration.of('1s')
 export async function connectedGitlab(retry: FetchRetryOptions = defaultFetchRetry) {
 	const api = await fakeGitlab()
 	const remote = await localRemote()
-	const gateway = await testGateway(gitlabHostTools({ directory: await temporaryDirectory(), remoteUrl: () => remote.url, retry }), api.url)
+	const gateway = await gitlabGateway(
+		gitlabHostTools({ directory: await temporaryDirectory(), remoteUrl: () => remote.url, retry }),
+		api.url,
+	)
 	api.project(projectPath, { description: 'The backend API' })
 	return { api, remote, gateway }
 }
