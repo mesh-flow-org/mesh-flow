@@ -5,7 +5,7 @@ import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { SignInState, type SignInPrompt } from '../_shared/settings.mts'
 import { isWebAddress, signInPromptLine } from '../_shared/sign-in-prompt.mts'
-import { hasSignInWindow, openSignInWindow } from '../_shared/sign-in-window.mts'
+import { closeUnusedSignInWindow, hasSignInWindow, openSignInWindow } from '../_shared/sign-in-window.mts'
 import { showLightbox } from './lightbox.mts'
 
 /** A sign-in that handed out a code: where to go and what to enter. */
@@ -58,9 +58,8 @@ export const SignInLightbox = component({
 				},
 			})
 			// A click on Sign in opened a window for this sign-in already: its page shows there at once.
-			if (hasWebAddress && hasSignInWindow(signIn.connector)) {
-				openSignInWindow(signIn.connector, signIn.prompt.url, untilOverAbortSignal)
-			}
+			if (!hasWebAddress) closeUnusedSignInWindow(signIn.connector)
+			else if (hasSignInWindow(signIn.connector)) openSignInWindow(signIn.connector, signIn.prompt.url, untilOverAbortSignal)
 			await showLightbox(
 				{
 					heading: `Sign in to ${signIn.connector}`,
@@ -95,14 +94,14 @@ export const SignInLightbox = component({
 			if (!signIns.ok || abortSignal.aborted) return
 			const prompted = signIns.value.filter(isPrompted)
 			const shownKey = shown?.key
-			if (shown !== undefined && !prompted.some((signIn) => promptKey(signIn) === shownKey)) {
-				// Over, such as for a new code from the same sign-in, which this same check shows next.
-				shown.untilOver.abort()
-				shown = undefined
-			}
-			if (shown !== undefined) return
+			if (shown !== undefined && prompted.some((signIn) => promptKey(signIn) === shownKey)) return
+			// Over, if one was shown, such as for a new code from the same sign-in, which this same check shows next.
+			const over = shown
+			shown = undefined
 			const next = prompted.find((signIn) => !closedByHand.has(promptKey(signIn)))
+			// The next box comes first, so it takes over a sign-in window that the box that's over would close.
 			if (next !== undefined) void show(next)
+			over?.untilOver.abort()
 		}
 
 		const refresh = refresher(check, abortSignal)

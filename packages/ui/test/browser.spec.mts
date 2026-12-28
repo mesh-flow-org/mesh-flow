@@ -80,6 +80,15 @@ const awsPrompt = { url: 'https://device.sso.example.com/', code: 'ABCD-EFGH', e
 /** A connector that signs in, and has to. */
 const awsConnector = { name: 'aws', package: '@mesh-flow/aws', signsIn: true, session: { status: 'sign-in-needed' } } as const
 
+/** Counts the windows `page` opens from now on. */
+function countWindowsOpened(page: Page): { readonly windowsOpened: number } {
+	const counted = { windowsOpened: 0 }
+	page.on('popup', () => {
+		counted.windowsOpened++
+	})
+	return counted
+}
+
 /** The Sign in button of the aws connector's row on the connectors page. */
 function signInButton(page: Page) {
 	return page.getByRole('row', { name: /aws/ }).getByRole('button', { name: 'Sign in', exact: true })
@@ -633,10 +642,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
 		const openPage = dialog.getByRole('button', { name: 'Open the sign-in page' })
 		const prompt = { ...awsPrompt, url: await serveSignInPage() }
-		let windowsOpened = 0
-		page.on('popup', () => {
-			windowsOpened++
-		})
+		const counted = countWindowsOpened(page)
 
 		// Act
 		await page.goto(url)
@@ -651,8 +657,35 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await dialog.waitFor({ state: 'detached' })
 
 		// Assert
-		expect(windowsOpened).toBe(1)
+		expect(counted.windowsOpened).toBe(1)
 		expect(signInWindow.isClosed()).toBe(true)
+	})
+
+	test("shows the new code's sign-in page in the same window once the sign-in hands out another code", async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const signInPage = await serveSignInPage()
+		const firstPrompt = { ...awsPrompt, url: `${signInPage}?code=first` }
+		const nextPrompt = { ...awsPrompt, code: 'WXYZ-1234', url: `${signInPage}?code=next` }
+		const counted = countWindowsOpened(page)
+
+		// Act
+		await page.goto(url)
+		await page.getByRole('button', { name: 'New run' }).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt: firstPrompt }])
+		const [signInWindow] = await Promise.all([
+			page.waitForEvent('popup'),
+			dialog.getByRole('button', { name: 'Open the sign-in page' }).click(),
+		])
+		await signInWindow.waitForURL(firstPrompt.url)
+		engine.setSignIns([{ connector: 'aws', prompt: nextPrompt }])
+		await dialog.getByText(nextPrompt.code).waitFor()
+		await signInWindow.waitForURL(nextPrompt.url)
+
+		// Assert
+		expect(signInWindow.isClosed()).toBe(false)
+		expect(counted.windowsOpened).toBe(1)
 	})
 
 	test('says so when the browser blocks the sign-in window', async ({ browser }) => {
@@ -702,11 +735,8 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const { page, url, engine } = await openUi(browser, {
 			connectors: [awsConnector],
 		})
-		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
-		let windowsOpened = 0
-		page.on('popup', () => {
-			windowsOpened++
-		})
+		const openPage = page.getByRole('dialog', { name: 'Sign in to aws' }).getByRole('button', { name: 'Open the sign-in page' })
+		const counted = countWindowsOpened(page)
 
 		// Act
 		await page.goto(url)
@@ -714,10 +744,30 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const [signInWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
 		await signInWindow.close()
 		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
-		await dialog.getByRole('button', { name: 'Open the sign-in page' }).waitFor()
+		await openPage.waitFor()
 
 		// Assert
-		expect(windowsOpened).toBe(1)
+		expect(await openPage.isVisible()).toBe(true)
+		expect(counted.windowsOpened).toBe(1)
+	})
+
+	test('closes the window Sign in opened once the code comes with no sign-in page to show', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			connectors: [awsConnector],
+		})
+		const prompt = { ...awsPrompt, url: 'the app on your phone' }
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		const [signInWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		const closed = signInWindow.waitForEvent('close')
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		await closed
+
+		// Assert
+		expect(signInWindow.isClosed()).toBe(true)
 	})
 
 	test('closes the window Sign in opened once the page goes away before the code came', async ({ browser }) => {
