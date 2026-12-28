@@ -1,6 +1,6 @@
 import { parse, postprocess, preprocess } from 'micromark'
 import { cutLine } from './cut-line.mts'
-import { oncePerKey } from './once-per-key.mts'
+import { takingTurns } from './turns.mts'
 
 /** A heading in a Markdown text. */
 interface Heading {
@@ -15,10 +15,13 @@ interface Heading {
 export type HeadingFinder = (line: number) => string | undefined
 
 /**
- * The most characters of Markdown whose headings are read. Parsing can't be interrupted, and a
- * longer text would hold up an abort for seconds.
+ * The most characters of Markdown whose headings are read. With many short lists, the time that
+ * takes grows with the square of the length: seconds at this limit, and minutes at ten times as much.
  */
-export const maxMarkdownLength = 1_000_000
+export const maxMarkdownLength = 100_000
+
+/** Splits a text after each line break, and keeps the breaks. */
+const lineEnd = /(?<=\r\n|\n|\r(?!\n))/u
 
 /** The front matter a Markdown file may start with. As Markdown, its last line would be a heading. */
 const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/u
@@ -26,19 +29,24 @@ const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/u
 /** What holds text of its own: a heading in a quote or a list says nothing about the text after it. */
 const containers = new Set(['blockQuote', 'listOrdered', 'listUnordered'])
 
-const finderOf = oncePerKey<HeadingFinder>()
+const finders = new Map<string, HeadingFinder>()
 
 /**
  * The headings of a mounted Markdown file, read once per run: parsing takes nearly all the time of a
- * search. A mount's path holds a hash of its content, so what's kept never goes stale.
+ * search. A mount's path holds a hash of its content, so what's kept never goes stale. A search
+ * that's aborted while it reads them keeps nothing.
  */
-export function mountedHeadings(file: string, markdown: string): HeadingFinder {
-	return finderOf(file, () => headingFinder(markdown))
+export async function mountedHeadings(file: string, markdown: string, abortSignal: AbortSignal): Promise<HeadingFinder> {
+	const known = finders.get(file)
+	if (known !== undefined) return known
+	const finder = await headingFinder(markdown, abortSignal)
+	finders.set(file, finder)
+	return finder
 }
 
-function headingFinder(markdown: string): HeadingFinder {
+async function headingFinder(markdown: string, abortSignal: AbortSignal): Promise<HeadingFinder> {
 	if (markdown.length > maxMarkdownLength) return () => undefined
-	const headings = headingsIn(markdown)
+	const headings = await headingsIn(markdown, abortSignal)
 	/** The headings by line, from each heading to the next. */
 	const byLine: string[] = []
 	const above: Heading[] = []
@@ -53,14 +61,18 @@ function headingFinder(markdown: string): HeadingFinder {
 	return (line) => byLine[line]
 }
 
-function headingsIn(markdown: string): readonly Heading[] {
+async function headingsIn(markdown: string, abortSignal: AbortSignal): Promise<readonly Heading[]> {
 	// Blanked, not cut, so the lines keep their numbers.
 	const body = markdown.replace(frontMatter, (matter) => matter.replaceAll(/[^\r\n]/gu, ' '))
-	const events = postprocess(
-		parse()
-			.document()
-			.write(preprocess()(body, undefined, true)),
-	)
+	const document = parse().document()
+	const chunksOf = preprocess()
+	const nextTurn = takingTurns(abortSignal)
+	// Line by line, so an abort gets a turn in between.
+	for (const line of body.split(lineEnd)) {
+		document.write(chunksOf(line))
+		await nextTurn()
+	}
+	const events = postprocess(document.write(chunksOf('', undefined, true)))
 	const headings: Heading[] = []
 	let containersAround = 0
 	let depth = 0

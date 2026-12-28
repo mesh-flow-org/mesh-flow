@@ -11,9 +11,10 @@ import { builtMount, type MountedFile, type MountedPath } from '../src/mount/mou
 import { renderValue } from '../src/render/to-prompt.mts'
 import { maxLineLength } from '../src/search/cut-line.mts'
 import { maxMarkdownLength, mountedHeadings } from '../src/search/markdown-headings.mts'
-import { longestTurn, maxFileBytes, searchFiles } from '../src/search/search-files.mts'
+import { maxFileBytes, searchFiles } from '../src/search/search-files.mts'
 import { maxHits } from '../src/search/search-result.mts'
 import { searchToolName } from '../src/search/search-tool.mts'
+import { longestTurn } from '../src/search/turns.mts'
 import { ToolInputError } from '../src/tool/tool.mts'
 import { runBody } from './support/run-body.mts'
 
@@ -204,6 +205,8 @@ describe("a mounted folder's search", () => {
 		['a glob with a range', { files: '{1..3}.sql' }, /It takes \*/u],
 		['a glob with a wildcard in brackets', { files: '[?a].sql' }, /only plain characters in \[\]/u],
 		['a glob with a brace in brackets', { files: '[{].sql' }, /only plain characters in \[\]/u],
+		['a glob with a slash in brackets', { files: '[a/b].sql' }, /only plain characters in \[\]/u],
+		['a glob with a slash after a bracket in brackets', { files: 'x[]/]a' }, /only plain characters in \[\]/u],
 		['a glob with an escape', { files: String.raw`\d.sql` }, /no escapes/u],
 		['an unfinished glob', { files: '{a' }, /all closed/u],
 		['a glob of unusual length', { files: '*'.repeat(100_000) }, /Too big/u],
@@ -365,23 +368,41 @@ describe("a mounted file's search", () => {
 		expect(found.hits[0]?.heading).toBe(`# ${'a'.repeat(maxLineLength)}…`)
 	})
 
-	test('leaves the headings out of Markdown that takes too long to read', () => {
+	test('leaves the headings out of Markdown that takes too long to read', async ({ abortSignal }) => {
 		// Arrange
 		const file = '/mesh-flow/app/mounts/0123456789ab/long.md'
 
 		// Act
-		const heading = mountedHeadings(file, `# Guide\n${' '.repeat(maxMarkdownLength)}`)(1)
+		const headingOf = await mountedHeadings(file, `# Guide\n${' '.repeat(maxMarkdownLength)}`, abortSignal)
 
 		// Assert
-		expect(heading).toBeUndefined()
+		expect(headingOf(1)).toBeUndefined()
 	})
 
-	test('reads the headings of a file once, for every search', () => {
+	test('stops reading headings once aborted, and reads them for the next search', async ({ abortSignal }) => {
+		// Arrange
+		const file = '/mesh-flow/app/mounts/0123456789ab/lists.md'
+		// Slow to parse: a second or more.
+		const markdown = `# Guide\n\n${'- a\n\nb\n\n'.repeat(4000)}`
+		const controller = new AbortController()
+
+		// Act
+		const stopped = mountedHeadings(file, markdown, controller.signal)
+		controller.abort(new Error('Stopped.'))
+
+		// Assert
+		await expect(settlesWithin(stopped, promptly)).rejects.toThrow(/aborted/u)
+		const next = await mountedHeadings(file, '# Guide', abortSignal)
+		expect(next(1)).toBe('# Guide')
+	})
+
+	test('reads the headings of a file once, for every search', async ({ abortSignal }) => {
 		// Arrange
 		const file = '/mesh-flow/app/mounts/0123456789ab/once.md'
 
 		// Act
-		const [first, second] = [mountedHeadings(file, '# Guide'), mountedHeadings(file, '# Guide')]
+		const first = await mountedHeadings(file, '# Guide', abortSignal)
+		const second = await mountedHeadings(file, '# Guide', abortSignal)
 
 		// Assert
 		expect(second).toBe(first)

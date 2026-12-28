@@ -1,12 +1,11 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { setImmediate } from 'node:timers/promises'
-import { duration } from '@mesh-flow/duration'
 import { toPosix } from '../run/to-posix.mts'
 import { cutLine } from './cut-line.mts'
 import type { FileFilter } from './file-filter.mts'
 import type { LineMatcher } from './line-matcher.mts'
 import { mountedHeadings } from './markdown-headings.mts'
+import { takingTurns } from './turns.mts'
 
 /** A line that matches, with the lines around it. */
 export interface SearchHit {
@@ -33,12 +32,6 @@ export interface SearchedFiles {
 
 /** How many lines around a hit come with it, on either side. */
 const contextLines = 1
-
-/**
- * How long lines are matched before other work, such as an abort, gets a turn. Time, not a number of
- * lines, because a line takes some patterns a thousand times longer than others.
- */
-export const longestTurn = duration.of('20ms')
 
 /** The largest file that's searched. A file is read whole, and Node can't hold every size as text. */
 export const maxFileBytes = 100_000_000
@@ -90,16 +83,13 @@ async function* hitsIn(file: string, text: string, match: LineMatcher, abortSign
 	const lines = text.split(lineBreak)
 	// What comes after the last line break is only a line when there's something in it.
 	if (lines.at(-1) === '') lines.pop()
-	let turnStart = performance.now()
+	const nextTurn = takingTurns(abortSignal)
 	for (const [index, line] of lines.entries()) {
-		if (performance.now() - turnStart > longestTurn.to('ms')) {
-			await setImmediate(undefined, { signal: abortSignal })
-			turnStart = performance.now()
-		}
+		await nextTurn()
 		const at = match(line)
 		if (at === undefined) continue
 		// Only parsed once something in the file matches.
-		const heading = markdownFile.test(file) ? mountedHeadings(file, text)(index + 1) : undefined
+		const heading = markdownFile.test(file) ? (await mountedHeadings(file, text, abortSignal))(index + 1) : undefined
 		yield {
 			path: file,
 			line: index + 1,

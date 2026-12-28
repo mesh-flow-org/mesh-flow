@@ -12,7 +12,7 @@ const outside = /^\/|(?:^|[/{,])\.\.(?:[/},]|$)/u
  * negation (`!a`, `[!a]`), groups such as `+(a|b)`, ranges such as `{1..3}`, braces in braces,
  * escapes, `*`, `?`, `{}` or `/` in `[]`, and `**` that isn't a folder of its own.
  */
-const unsupported = /^!|\[[!^]|[@+*?!]\(|\{[^}]*(?:\{|\.\.)|\\|\[[^\]]*[*?{}/]|[^/]\*\*|\*\*[^/]/u
+const unsupported = /^!|\[[!^]|[@+*?!]\(|\{[^}]*(?:\{|\.\.)|\\|\[\]|\[[^\]]*[*?{}/]|[^/]\*\*|\*\*[^/]/u
 
 /** What an agent reads when a glob can't be used. */
 const syntaxMessage =
