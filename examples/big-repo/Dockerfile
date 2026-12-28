@@ -1,6 +1,6 @@
 # The sandbox image of the big-repo app: Node.js 26 for the app, git for checkouts, and the .NET 10
-# SDK for the toolchain. Node-based, since the gVisor backend's egress forwarder runs on the image's
-# node. main.mts names it with `dockerfile({ path: 'Dockerfile' })`, and the engine builds it when
+# SDK for the toolchain. Node-based, since the runtime runs on the image's node (26 or newer, which
+# the deploy checks). main.mts names it with `dockerfile({ path: 'Dockerfile' })`, and the engine builds it when
 # the app is deployed: nothing to build or push by hand.
 FROM node:26-bookworm
 

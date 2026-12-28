@@ -1,6 +1,6 @@
 # `@mesh-flow/toolchain-dotnet`
 
-The .NET toolchain for mesh-flow: tools an agent checks its own work with, checks for `verify` that check it again, and functions for code that set the NuGet sources and move package references. Everything runs in the sandbox with the `dotnet` of the sandbox's image, so the image needs a .NET SDK; NuGet packages come through the runtime's package proxy, when the app's `image` lists `registries: [nugetOrg]` (see [`@mesh-flow/core`](../core/README.md#packages)). The package ships no agents.
+The .NET toolchain for mesh-flow: tools an agent checks its own work with, checks for `verify` that check it again, and functions for code that set the NuGet sources and move package references. Everything runs in the sandbox with the `dotnet` of the sandbox's image, so the image needs a .NET SDK; NuGet packages come through the runtime's package proxy, when the app's sandbox lists `registries: [nugetOrg]` (see [`@mesh-flow/core`](../core/README.md#packages)). The package ships no agents.
 
 ## Install
 
@@ -75,13 +75,14 @@ List `nugetOrg` in the sandbox's `registries`, so `dotnet restore` in the sandbo
 
 ```ts
 // main.mts
-import { defineMeshFlow, image, userTrigger } from '@mesh-flow/core'
+import { defineMeshFlow, dockerfile, userTrigger } from '@mesh-flow/core'
 import { nugetOrg } from '@mesh-flow/toolchain-dotnet'
 import { develop } from './workflows/develop.mts'
 
+// The Dockerfile installs the .NET SDK on a Node.js 26 image.
 export default defineMeshFlow({
-	sandbox: image({
-		name: 'node:26-slim',
+	sandbox: dockerfile({
+		path: 'Dockerfile',
 		registries: [nugetOrg],
 	}),
 	workflows: [

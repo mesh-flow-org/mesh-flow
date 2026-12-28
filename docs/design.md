@@ -313,16 +313,20 @@ export default defineMeshFlow({
   sandbox has nothing to set up and only runs `node`, and the engine never runs app code to learn
   what it declares.
 - **A sandbox image can come from a Dockerfile in the app's repo.** `dockerfile({ path })` in
-  place of `image({ name })` names a Dockerfile relative to the app root. It takes the subset E2B
-  builds a template from, whichever backend runs it: one stage, `RUN`, `COPY` from the build
-  context, `WORKDIR`, `USER`, `ENV` and `ARG`, with no build arguments or build secrets, since a
-  Dockerfile only installs software and credentials stay outside the sandbox. `mesh-flow build`
-  checks it and packs it with the files its `COPY` steps take into the tarball; the engine builds
-  it on deploy with Docker or Podman, or without either on the sandbox backend itself, and imports
-  it into the backend, so no registry is involved. The image is known by the hash of that source
-  and the digest its base tag points at now, so it is built again when either changes, or on
-  `deploy --rebuild`. While it builds, runs don't start or continue; an image without Node.js 26
-  or newer fails the deploy. An image is removed once no deployed version and no run that isn't
+  place of `image({ name })` names a Dockerfile relative to the app root. It takes a subset of
+  what E2B builds a template from: one stage, `RUN`, `COPY` from the build context, `WORKDIR`,
+  `USER`, `ENV`, and `ARG` with its default value. No build arguments are passed in and there are
+  no build secrets, since a Dockerfile only installs software and credentials stay outside the
+  sandbox. E2B doesn't take a Dockerfile app yet.
+- **The engine builds that image on deploy.** `mesh-flow build` checks the Dockerfile and packs it
+  with the files its `COPY` steps take into the tarball. The engine builds it with Docker (25 or
+  newer) or Podman, or without either on the sandbox backend itself, and imports it into the
+  backend, so no registry is involved. An image without Node.js 26 or newer fails the deploy.
+  While it builds, runs don't start or continue: a webhook delivery is answered 503 with
+  `Retry-After`, and a schedule's tick is skipped.
+- **A built image is rebuilt and removed by rules.** It is known by the hash of its source and the
+  digest its base tag points at now, so it is built again when either changes, or on
+  `deploy --rebuild`. It is removed once neither the current version nor a run that isn't
   archived uses it, and an archived run whose image is gone can't be brought back.
 - **An engine runs one app.** One workflow repo, with one `defineMeshFlow` entry, per engine:
   no app names in routes, secrets or run records. A deploy of another app replaces the current
