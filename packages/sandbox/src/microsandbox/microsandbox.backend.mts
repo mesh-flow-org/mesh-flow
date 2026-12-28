@@ -2,7 +2,7 @@ import { Image, ImageNotFoundError, Sandbox as MicrosandboxSdkSandbox } from 'mi
 import { abortable } from '../abortable.mts'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
-import { isBuiltImage } from '../built-image.mts'
+import { builtImageIn, isBuiltImage } from '../built-image.mts'
 import { PausedSandbox } from '../paused-sandbox.mts'
 import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
@@ -135,7 +135,7 @@ export function microsandboxBackend(): SandboxBackend {
 		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
 			const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))
 			return images.flatMap((image) => {
-				const reference = builtReferenceOf(image.reference)
+				const reference = builtImageIn(image.reference)
 				return reference === undefined ? [] : [reference]
 			})
 		},
@@ -150,14 +150,6 @@ export function microsandboxBackend(): SandboxBackend {
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}
-}
-
-/** The built image the SDK's name for an image stands for, which it may write out with a registry in front. */
-function builtReferenceOf(listed: string): string | undefined {
-	const start = listed.indexOf('localhost/')
-	if (start === -1) return undefined
-	const reference = listed.slice(start)
-	return isBuiltImage(reference) ? reference : undefined
 }
 
 /**

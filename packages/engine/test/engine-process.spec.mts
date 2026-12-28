@@ -1,16 +1,16 @@
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { controlClient } from '../src/control/control-client.mts'
 import { controlSocketPath } from '../src/control/control-socket.mts'
 import { serveEngine } from '../src/serve/serve-engine.mts'
-import { hostBackend, hostSandboxLayout, isAlive, pidsOf } from './support/host-backend.mts'
+import { closeDeadlines } from './support/close-deadlines.mts'
 import { exitOf, startEngineProcess } from './support/engine-process.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { hostBackend, hostSandboxLayout, isAlive, pidsOf } from './support/host-backend.mts'
 import { deployThroughApi, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal
-const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 
 const ask = runtimeScript(`
 mailbox.send({ type: 'request', request: { kind: 'input', id: 'story', question: 'Which story?', fields: {} } })
@@ -27,7 +27,7 @@ async function serveHere(home: string) {
 		layout: hostSandboxLayout,
 		abortSignal,
 	})
-	onTestFinished(() => served.close(deadlines()))
+	onTestFinished(() => served.close(closeDeadlines()))
 	return served
 }
 
