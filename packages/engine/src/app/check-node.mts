@@ -22,9 +22,8 @@ export async function checkNode(
 		const result = await sandbox.exec(['node', '--version'], { abortSignal }).catch((error: unknown) => {
 			// A check cut short says nothing about the image.
 			abortSignal.throwIfAborted()
-			return messageOf(error)
+			return { exitCode: -1, stdout: '', stderr: messageOf(error) }
 		})
-		if (typeof result === 'string') return `The sandbox image has no node to run the app with: ${result}`
 		if (result.exitCode !== 0) return `The sandbox image has no node to run the app with: ${result.stderr.trim()}`
 		const version = result.stdout.trim()
 		const major = Number(/^v(\d+)\./.exec(version)?.[1] ?? 0)

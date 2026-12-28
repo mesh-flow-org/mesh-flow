@@ -8,10 +8,10 @@ import { AppManifest, appManifestFile } from '@mesh-flow/protocol'
 import { SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
+import type { ImageBuilding } from '../control/control-client.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { copyTarball } from './copy-tarball.mts'
-import type { ImageBuilding } from '../control/control-client.mts'
 import type { SandboxImages } from './sandbox-images.mts'
 
 /**

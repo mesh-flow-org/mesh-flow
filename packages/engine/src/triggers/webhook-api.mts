@@ -3,7 +3,7 @@ import { duration } from '@mesh-flow/duration'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { DeploymentVersion } from '../app/deployment.mts'
-import { imageBuildingMessage } from '../app/sandbox-images.mts'
+import { isImageBuilding } from '../app/sandbox-images.mts'
 import { startRunTimeout, type Engine } from '../engine/engine.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { messageOf } from '../errors.mts'
@@ -124,13 +124,12 @@ export function webhookApi(options: WebhookApiOptions): Hono {
 
 	api.onError((error, context) => {
 		if (error instanceof EngineError && error.code === 'conflict') return context.json({ error: 'The engine is shutting down.' }, 503)
-		if (error instanceof EngineError && error.code === 'unavailable' && error.message === imageBuildingMessage) {
-			log(`A delivery to ${context.req.path} wasn't started: ${error.message}`)
-			context.header('Retry-After', String(buildingRetryAfter.to('s')))
-			return context.json({ error: 'The engine is building the sandbox image: deliver it again in a few minutes.' }, 503)
-		}
 		if (error instanceof EngineError && error.code === 'unavailable') {
 			log(`A delivery to ${context.req.path} wasn't started: ${error.message}`)
+			if (isImageBuilding(error)) {
+				context.header('Retry-After', String(buildingRetryAfter.to('s')))
+				return context.json({ error: 'The engine is building the sandbox image: deliver it again in a few minutes.' }, 503)
+			}
 			return context.json({ error: "The engine can't run this app's models now." }, 503)
 		}
 		// Deployed again without the webhook since the checks above.

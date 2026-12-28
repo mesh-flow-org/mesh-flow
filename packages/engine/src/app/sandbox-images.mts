@@ -17,7 +17,7 @@ import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/control-client.mts'
 import { EngineError } from '../engine/engine-error.mts'
-import { hasErrorCode } from '../errors.mts'
+import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
 import { checkNode } from './check-node.mts'
 import type { DeployOptions } from './deployment.mts'
@@ -26,7 +26,17 @@ import type { DeployOptions } from './deployment.mts'
 export type ImageBuild = (options: Omit<BuildImageOptions, 'tool'>) => Promise<void>
 
 /** Why a run doesn't start or continue now: a deploy is building the sandbox image it may need. */
-export const imageBuildingMessage = 'The sandbox image is being built for a deploy: runs start and continue again once it is ready.'
+const imageBuildingMessage = 'The sandbox image is being built for a deploy: runs start and continue again once it is ready.'
+
+/** The refusal of a run that would start or continue while a deploy builds the sandbox image. */
+export function imageBuildingError(): EngineError {
+	return new EngineError('unavailable', imageBuildingMessage)
+}
+
+/** Whether `error` refused a run because a deploy builds the sandbox image. */
+export function isImageBuilding(error: unknown): boolean {
+	return error instanceof EngineError && error.code === 'unavailable' && error.message === imageBuildingMessage
+}
 
 /** The sandbox images of deployed apps: built from their Dockerfiles, and what's being built now. */
 export interface SandboxImages {
@@ -66,8 +76,12 @@ export interface SandboxImagesOptions {
 	readonly now?: () => Date
 }
 
-/** The image built from one source, by the source's hash: what it's called, and the base image digest it was built on. */
-const BuiltImages = z.record(z.string(), z.object({ reference: z.string(), baseDigest: z.string().optional() }))
+/** An image built from one source: what it's called, and the base image digest it was built on. */
+const BuiltImage = z.object({ reference: z.string(), baseDigest: z.string().optional() })
+type BuiltImage = z.infer<typeof BuiltImage>
+
+/** The images built so far, by the hash of their source. */
+const BuiltImages = z.record(z.string(), BuiltImage)
 type BuiltImages = z.infer<typeof BuiltImages>
 
 /** Where the images built so far are written, in the folder of {@link SandboxImagesOptions}. */
@@ -140,7 +154,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 			const dockerfile = await unpackImageSource(tarball, workFolder, abortSignal)
 			const base = await lookUpDigest(dockerfile.base, abortSignal)
 			const baseDigest = base.success ? base.digest : undefined
-			const built = await readBuiltImages(recordFile)
+			const built = await readBuiltImages(recordFile, log, abortSignal)
 			const last = built[imageSource.hash]
 			const reusable = last !== undefined && (baseDigest === undefined || last.baseDigest === baseDigest)
 			if (prepareOptions.rebuild !== true && reusable && (await backend.hasImage(last.reference, abortSignal))) {
@@ -171,9 +185,10 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 					build({ dockerfile: path.join(workFolder, appImageDockerfile), context: contextFolder, archive, log, abortSignal }),
 					abortSignal,
 				)
-				await importChecked(backend, archive, specification, abortSignal)
-				const record: BuiltImages[string] = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }) }
-				await replaceFile(recordFile, JSON.stringify({ ...built, [imageSource.hash]: record }, null, '\t'), { abortSignal })
+				const record: BuiltImage = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }) }
+				const remember = () =>
+					replaceFile(recordFile, JSON.stringify({ ...built, [imageSource.hash]: record }, null, '\t'), { abortSignal })
+				await importChecked({ backend, archive, specification, remember, abortSignal })
 				log(`Built the sandbox image ${specification.image}.`)
 				return specification
 			} finally {
@@ -194,35 +209,46 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	}
 }
 
+/** What {@link importChecked} imports, and how it remembers an image that passed. */
+interface ImportCheckedOptions {
+	readonly backend: SandboxBackend
+	readonly archive: string
+	readonly specification: SandboxSpecification
+	readonly remember: () => Promise<void>
+	readonly abortSignal: AbortSignal
+}
+
 /**
- * Imports the image in `archive` and checks its Node.js. An image that fails the check, or whose
- * import or check doesn't finish, is removed again, so it's never taken for one that passed.
+ * Imports the image in `archive`, checks its Node.js, and remembers it. An image that fails the
+ * check, or whose import, check or record doesn't finish, is removed again, so it's never taken for
+ * one that passed, nor left behind with nothing that names it.
  */
-async function importChecked(
-	backend: SandboxBackend,
-	archive: string,
-	specification: SandboxSpecification,
-	abortSignal: AbortSignal,
-): Promise<void> {
+async function importChecked({ backend, archive, specification, remember, abortSignal }: ImportCheckedOptions): Promise<void> {
 	try {
 		await backend.importImage(archive, specification.image, abortSignal)
 		const problem = await checkNode(backend, specification, abortSignal)
 		if (problem !== undefined) throw new EngineError('invalid', problem)
+		await remember()
 	} catch (error) {
 		await backend.removeImage(specification.image, removeTimeout.toAbortSignal()).catch(() => undefined)
 		throw error
 	}
 }
 
-/** The images built so far, by the hash of their source. None when nothing was built yet. */
-async function readBuiltImages(file: string): Promise<BuiltImages> {
+/**
+ * The images built so far, by the hash of their source. None when nothing was built yet, or when
+ * the record can't be read: it only saves builds, so the images are built again and it's written anew.
+ */
+async function readBuiltImages(file: string, log: (message: string) => void, abortSignal: AbortSignal): Promise<BuiltImages> {
 	try {
-		return BuiltImages.parse(JSON.parse(await readFile(file, 'utf8')))
+		return BuiltImages.parse(JSON.parse(await readFile(file, { encoding: 'utf8', signal: abortSignal })))
 	} catch (error) {
-		if (hasErrorCode(error, 'ENOENT')) return {}
-		throw error
+		abortSignal.throwIfAborted()
+		if (!hasErrorCode(error, 'ENOENT')) log(`The record of built sandbox images can't be read, so they're built again: ${messageOf(error)}`)
+		return {}
 	}
 }
+
 /** Unpacks what the image is built from out of the app's tarball into `workFolder`, and reads its Dockerfile. */
 async function unpackImageSource(tarball: string, workFolder: string, abortSignal: AbortSignal) {
 	abortSignal.throwIfAborted()

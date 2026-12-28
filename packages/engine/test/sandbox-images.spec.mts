@@ -7,7 +7,9 @@ import { isBuiltImage, type SandboxBackend } from '@mesh-flow/sandbox'
 import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, vi } from 'vitest'
-import { sandboxImages, type ImageBuild } from '../src/app/sandbox-images.mts'
+import { checkNode } from '../src/app/check-node.mts'
+import { imageBuildingError, isImageBuilding, sandboxImages, type ImageBuild } from '../src/app/sandbox-images.mts'
+import { EngineError } from '../src/engine/engine-error.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { hostBackend } from './support/host-backend.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
@@ -240,6 +242,7 @@ describe('sandboxImages', () => {
 		const folder = await dockerfileApp()
 		const manifest = await manifestOf(folder)
 		const removedImage = vi.spyOn(flaky, 'removeImage')
+		const importedImage = vi.spyOn(flaky, 'importImage')
 
 		// Act
 		const [failed, later] = await withPackedApp(
@@ -255,8 +258,11 @@ describe('sandboxImages', () => {
 		// Assert
 		expect(failed).toEqual(new Error('No room for a sandbox.'))
 		expect(build).toHaveBeenCalledTimes(2)
-		expect(removedImage).toHaveBeenCalledOnce()
-		expect(isBuiltImage(later.image)).toBe(true)
+		const firstImage = importedImage.mock.calls[0]?.[1] ?? ''
+		expect(removedImage).toHaveBeenCalledExactlyOnceWith(firstImage, expect.anything())
+		expect(await backend.hasImage(firstImage, abortSignal)).toBe(false)
+		expect(later.image).not.toBe(firstImage)
+		expect(await backend.hasImage(later.image, abortSignal)).toBe(true)
 	})
 
 	test('needs Docker 25 or newer, or Podman, to build', async ({ abortSignal }) => {
@@ -313,7 +319,7 @@ describe('sandboxImages', () => {
 
 		// Assert
 		await expect(preparing).rejects.toThrow('The sandbox image has Node.js v22.12.0; the app needs 26 or newer.')
-		expect(removedImage).toHaveBeenCalledWith(expect.stringMatching(/^localhost\/mesh-flow-sandbox:/), expect.anything())
+		expect(removedImage).toHaveBeenCalledWith(expect.toSatisfy(isBuiltImage), expect.anything())
 	})
 
 	test('settles promptly when aborted, also while a build never settles', async ({ abortSignal }) => {
@@ -349,5 +355,73 @@ describe('sandboxImages', () => {
 		// Assert
 		await expect(settlesWithin(preparing, promptly)).rejects.toThrow('Shutting down.')
 		expect(images.building()).toBeUndefined()
+	})
+
+	test('builds again when the record of built images is damaged', async ({ abortSignal }) => {
+		// Arrange
+		const { build, findBuild } = countingBuild()
+		const lines: string[] = []
+		const imagesFolder = await temporaryDirectory()
+		await writeFile(path.join(imagesFolder, 'built-images.json'), '{"a":')
+		const images = sandboxImages({
+			backend: hostBackend(await temporaryDirectory()),
+			folder: imagesFolder,
+			log: (line) => lines.push(line),
+			findBuild,
+			baseDigest: () => Promise.resolve({ success: true, digest }),
+		})
+		const folder = await dockerfileApp()
+
+		// Act
+		const sandbox = await withPackedApp(
+			folder,
+			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
+			abortSignal,
+		)
+
+		// Assert
+		expect(isBuiltImage(sandbox.image)).toBe(true)
+		expect(build).toHaveBeenCalledOnce()
+		expect(lines.some((line) => line.startsWith("The record of built sandbox images can't be read"))).toBe(true)
+	})
+})
+
+describe('isImageBuilding', () => {
+	test('tells a run refused while the image builds from other refusals', () => {
+		// Arrange
+		const refusals = [imageBuildingError(), new EngineError('unavailable', 'No key for the model.'), new Error('Other.')]
+
+		// Act
+		const building = refusals.map(isImageBuilding)
+
+		// Assert
+		expect(building).toEqual([true, false, false])
+	})
+})
+
+describe('checkNode', () => {
+	test('rejects when cut short, rather than blaming the image', async ({ abortSignal }) => {
+		// Arrange
+		const backend = hostBackend(await temporaryDirectory())
+		const controller = new AbortController()
+		const cutShort: SandboxBackend = {
+			...backend,
+			create: async (specification, createAbortSignal) => {
+				const sandbox = await backend.create(specification, createAbortSignal)
+				return {
+					...sandbox,
+					exec: () => {
+						controller.abort(new Error('Shutting down.'))
+						return Promise.reject(new Error('The command was killed.'))
+					},
+				}
+			},
+		}
+
+		// Act
+		const checking = checkNode(cutShort, { image: 'host', cpus: 1, memoryMb: 512 }, AbortSignal.any([abortSignal, controller.signal]))
+
+		// Assert
+		await expect(checking).rejects.toThrow('Shutting down.')
 	})
 })

@@ -5,7 +5,15 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { AppManifest } from '@mesh-flow/protocol'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
-import { currentFile, openDeployment, tarballFile, versionLength, type Deployment, type DeploymentVersion } from '../src/app/deployment.mts'
+import {
+	currentFile,
+	openDeployment,
+	tarballFile,
+	versionLength,
+	type Deployment,
+	type DeploymentOptions,
+	type DeploymentVersion,
+} from '../src/app/deployment.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { deferred } from './support/deferred.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
@@ -34,8 +42,8 @@ const leftoverVersion = '0123456789ab'
 const otherLeftoverVersion = 'ba9876543210'
 
 /** The deployment in `root`, closed when the test ends. */
-async function openedDeployment(root: string, log?: (message: string) => void): Promise<Deployment> {
-	const deployment = await openDeployment(root, abortSignal, log === undefined ? {} : { log })
+async function openedDeployment(root: string, options: DeploymentOptions = {}): Promise<Deployment> {
+	const deployment = await openDeployment(root, abortSignal, options)
 	onTestFinished(() => deployment.close())
 	return deployment
 }
@@ -158,7 +166,7 @@ describe('openDeployment', () => {
 		const log = vi.fn<(message: string) => void>()
 
 		// Act
-		const reopened = await openedDeployment(root, log)
+		const reopened = await openedDeployment(root, { log })
 		const keptWhileInUse = existsSync(inUse)
 		removal.refused.clear()
 		await deployBuilt(reopened, other)
@@ -297,7 +305,7 @@ describe('openDeployment', () => {
 		const log = vi.fn<(message: string) => void>()
 
 		// Act
-		const reopened = await openedDeployment(root, log)
+		const reopened = await openedDeployment(root, { log })
 		const fixed = await withPackedApp(await builtApp(other), (tarball) => reopened.deploy(tarball, abortSignal), abortSignal)
 
 		// Assert
@@ -317,7 +325,7 @@ describe('openDeployment', () => {
 		const log = vi.fn<(message: string) => void>()
 
 		// Act
-		const reopened = await openedDeployment(root, log)
+		const reopened = await openedDeployment(root, { log })
 
 		// Assert
 		expect(reopened.current()).toBeUndefined()
