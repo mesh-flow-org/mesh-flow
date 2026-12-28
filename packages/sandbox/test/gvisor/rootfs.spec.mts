@@ -82,6 +82,21 @@ describe.skipIf(process.platform !== 'linux')('RootfsCache with built images', (
 		expect((await stat((await cache.get(reference, abortSignal)).path)).ino).toBe(before.ino)
 	})
 
+	test('imports an image again after a removal that ran at the same time', async ({ abortSignal }) => {
+		// Arrange
+		const cache = await newCache()
+		const reference = builtImageReference('a'.repeat(64))
+		const archive = await archiveOf({ marker: 'built\n' }, abortSignal)
+		await cache.import(archive, reference, abortSignal)
+
+		// Act
+		await Promise.all([cache.remove(reference, abortSignal), cache.import(archive, reference, abortSignal)])
+		await cache.import(archive, reference, abortSignal)
+
+		// Assert
+		expect(await cache.has(reference, abortSignal)).toBe(true)
+	})
+
 	test('refuses to import an image under a name it could pull', async ({ abortSignal }) => {
 		// Arrange
 		const cache = await newCache()

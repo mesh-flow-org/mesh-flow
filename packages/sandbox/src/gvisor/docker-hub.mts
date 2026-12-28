@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { ociArchitecture } from '../oci-architecture.mts'
 import { z } from 'zod'
+import { ociArchitecture } from '../oci-architecture.mts'
 
 const registry = 'https://registry-1.docker.io'
 

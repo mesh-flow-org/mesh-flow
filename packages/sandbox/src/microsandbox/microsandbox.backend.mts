@@ -19,6 +19,8 @@ import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mt
  */
 export function microsandboxBackend(): SandboxBackend {
 	const lifetime = new BackendLifetime()
+	/** The import of each image still going, shared by every caller, so the SDK loads one image once. */
+	const imports = new Map<string, Promise<void>>()
 
 	/**
 	 * The SDK takes no signals: a create or restore keeps going after an abort. `close` waits for
@@ -92,9 +94,17 @@ export function microsandboxBackend(): SandboxBackend {
 
 		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
-			// A built image is named by what it was built from, so one already here is the same image.
-			if (await hasImage(reference, bound)) return
-			await abortable(lifetime.keep(Image.load(archive, { tag: reference })), bound)
+			let importing = imports.get(reference)
+			if (importing === undefined) {
+				importing = lifetime.keep(loadIfMissing(archive, reference))
+				const started = importing
+				const forget = () => {
+					if (imports.get(reference) === started) imports.delete(reference)
+				}
+				started.then(forget, forget)
+				imports.set(reference, started)
+			}
+			await abortable(importing, bound)
 		},
 
 		hasImage,
@@ -106,6 +116,12 @@ export function microsandboxBackend(): SandboxBackend {
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}
+}
+
+/** Loads the image in an OCI archive, unless it's there: a built image is named by what it was built from, so one already here is the same. */
+async function loadIfMissing(archive: string, reference: string): Promise<void> {
+	if ((await Image.list()).some((image) => sameReference(image.reference, reference))) return
+	await Image.load(archive, { tag: reference })
 }
 
 /** Removes an image when it's there: one already gone, also by a removal at the same time, is fine. */

@@ -3,7 +3,6 @@ import { mkdir, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { z } from 'zod'
-import { abortable } from '../abortable.mts'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
 import { PausedSandbox } from '../paused-sandbox.mts'
@@ -164,8 +163,7 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 		},
 
 		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
-			const bound = lifetime.bind(abortSignal)
-			await abortable(lifetime.keep(images.remove(reference, lifetime.closing)), bound)
+			await images.remove(reference, lifetime.bind(abortSignal))
 		},
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),

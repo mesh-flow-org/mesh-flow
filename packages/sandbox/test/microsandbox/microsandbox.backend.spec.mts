@@ -31,7 +31,7 @@ const sdk = vi.hoisted(() => {
 		Image: {
 			list: () => Promise.resolve([]),
 			// An import the SDK never finishes.
-			load: () => new Promise<void>(() => undefined),
+			load: vi.fn((_archive: string, _options: { tag: string }) => new Promise<void>(() => undefined)),
 			remove: vi.fn((_reference: string) => Promise.reject(new ImageNotFoundError('gone'))),
 		},
 	}
@@ -52,6 +52,7 @@ const specification: SandboxSpecification = { image: 'node:26-slim', cpus: 1, me
 describe('microsandbox backend, on a fake SDK', () => {
 	beforeEach(() => {
 		sdk.remove.mockClear()
+		sdk.Image.load.mockClear()
 	})
 
 	test('close waits for a create the SDK finishes late, and removes the VM it made', async () => {
@@ -112,6 +113,9 @@ describe('microsandbox backend, on a fake SDK', () => {
 		const backend = microsandboxBackend()
 		const importing = backend.importImage('/images/built.tar', builtImageReference('a'.repeat(64)), new AbortController().signal)
 		importing.catch(() => undefined)
+		await vi.waitFor(() => {
+			expect(sdk.Image.load).toHaveBeenCalled()
+		})
 
 		// Act
 		const closing = backend.close(duration.of('100ms').toAbortSignal())
@@ -131,5 +135,22 @@ describe('microsandbox backend, on a fake SDK', () => {
 		// Assert
 		await expect(removing).resolves.toBeUndefined()
 		expect(sdk.Image.remove).toHaveBeenCalledOnce()
+	})
+
+	test('loads an image once when several callers import it at the same time', async () => {
+		// Arrange
+		const backend = microsandboxBackend()
+		const reference = builtImageReference('b'.repeat(64))
+
+		// Act
+		const importing = [1, 2, 3].map(() => backend.importImage('/images/built.tar', reference, duration.of('1s').toAbortSignal()))
+		for (const each of importing) each.catch(() => undefined)
+		await vi.waitFor(() => {
+			expect(sdk.Image.load).toHaveBeenCalled()
+		})
+
+		// Assert
+		expect(sdk.Image.load).toHaveBeenCalledOnce()
+		await backend.close(duration.of('100ms').toAbortSignal())
 	})
 })

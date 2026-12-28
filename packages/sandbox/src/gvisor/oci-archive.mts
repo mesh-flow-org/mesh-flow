@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { lstat, mkdir, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { ociArchitecture } from '../oci-architecture.mts'
+import { ImageConfig, type ImageStart } from './image-config.mts'
 import { applyLayer } from './layer.mts'
 
 const execFileAsync = promisify(execFile)
@@ -18,31 +19,11 @@ const Descriptor = z.object({
 })
 const Index = z.object({ manifests: z.array(Descriptor).min(1) })
 const Manifest = z.object({ config: Descriptor, layers: z.array(Descriptor) })
-const ImageConfig = z.object({
-	config: z
-		.object({
-			Env: z.array(z.string()).nullish(),
-			// Left out, or `''`, when it's the root.
-			WorkingDir: z
-				.string()
-				.nullish()
-				.transform((value) => (value === null || value === undefined || value === '' ? '/' : value)),
-		})
-		.nullish(),
-})
-
 /** What a list of manifests is called, by OCI and by Docker, so an index in an index is followed. */
 const indexMediaTypes = new Set(['application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json'])
 
 /** How deep indexes in indexes go before an archive is taken to loop: `docker save` writes two. */
 const maximumIndexDepth = 4
-
-/** What a process in an unpacked image starts with, from its config. */
-export interface ImageStart {
-	/** `KEY=value` entries, `PATH` among them. */
-	readonly environment: readonly string[]
-	readonly workingDirectory: string
-}
 
 /**
  * Unpacks the image in an OCI archive, a tar of an OCI image layout as `podman save --format
@@ -75,8 +56,7 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 			await assertDigest(file, layer.digest, abortSignal)
 			await applyLayer(file, rootfs, abortSignal)
 		}
-		const { config } = ImageConfig.parse(await readJson(blobPath(manifest.config.digest), 'image config'))
-		return { environment: config?.Env ?? [], workingDirectory: config?.WorkingDir ?? '/' }
+		return ImageConfig.parse(await readJson(blobPath(manifest.config.digest), 'image config'))
 	} finally {
 		await rm(layout, { recursive: true, force: true })
 	}
@@ -99,12 +79,15 @@ function blobPath(digest: string): string {
 
 /**
  * The file `relative` in the unpacked layout, refused when it is a symbolic link or anything else
- * but a file: a link in an archive could otherwise read any file on the machine.
+ * but a file, or a link on its way leads out of the layout: a link in an archive could otherwise
+ * read any file on the machine.
  */
 async function regularFile(layout: string, relative: string): Promise<string> {
 	const file = path.join(layout, relative)
-	const status = await lstat(file)
-	if (!status.isFile()) throw new Error(`${relative} in the image archive isn't a file.`)
+	const [status, real, realLayout] = await Promise.all([lstat(file), realpath(file), realpath(layout)])
+	const fromLayout = path.relative(realLayout, real)
+	const inLayout = fromLayout !== '' && !fromLayout.startsWith('..') && !path.isAbsolute(fromLayout)
+	if (!status.isFile() || !inLayout) throw new Error(`${relative} in the image archive isn't a file.`)
 	return file
 }
 
