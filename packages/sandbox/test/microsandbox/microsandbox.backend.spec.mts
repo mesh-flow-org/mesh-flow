@@ -226,7 +226,7 @@ describe('microsandbox backend, on a fake SDK', () => {
 		await expect(importing).rejects.toThrow('Not waiting any more.')
 	})
 
-	test('imports an image only after a removal of it whose caller gave up has finished', async () => {
+	test('imports an image only after a removal of it whose caller gave up has finished', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
 		onTestFinished(() => backend.close(duration.of('100ms').toAbortSignal()))
@@ -243,7 +243,7 @@ describe('microsandbox backend, on a fake SDK', () => {
 		await expect(removing).rejects.toThrow('Not waiting any more.')
 
 		// Act
-		const importing = backend.importImage('/images/built.tar', reference, neverAborted)
+		const importing = backend.importImage('/images/built.tar', reference, abortSignal)
 		importing.catch(() => undefined)
 		// A macrotask, so an import that doesn't wait would have started by now.
 		await new Promise((resolve) => setTimeout(resolve, duration.of('20ms').to('ms')))
