@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
@@ -17,12 +17,25 @@ export const ociMediaTypes = {
 } as const
 
 /** What {@link writeOciArchive} packs: a root filesystem and what a process in it starts with. */
-export interface OciArchiveOptions {
-	/** The root filesystem, a folder. */
-	readonly rootfs: string
+export type OciArchiveOptions = OciImageSettings &
+	(
+		| {
+				/** The root filesystem, a folder. */
+				readonly rootfs: string
+		  }
+		| {
+				/** The root filesystem packed already, as a tar with the paths from `.`, which becomes the layer as it is. */
+				readonly layer: string
+		  }
+	)
+
+/** What {@link OciArchiveOptions} says besides the root filesystem. */
+export interface OciImageSettings {
 	/** `KEY=value` entries, `PATH` among them. */
 	readonly environment: readonly string[]
 	readonly workingDirectory: string
+	/** Who a process in it runs as, as `USER` names it. Default: root. */
+	readonly user?: string
 	/** The archive to write: a tar of an OCI image layout. */
 	readonly out: string
 	readonly abortSignal: AbortSignal
@@ -39,14 +52,20 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 	try {
 		const blobs = path.join(layout, 'blobs', 'sha256')
 		await mkdir(blobs, { recursive: true })
-		const layerFile = path.join(layout, 'layer.tar')
-		await execFileAsync('tar', ['-cf', layerFile, '--numeric-owner', '-C', options.rootfs, '.'], { signal: abortSignal })
-		const layer = await blobOf(layerFile, blobs, abortSignal)
+		const layerFile = 'layer' in options ? options.layer : path.join(layout, 'layer.tar')
+		if ('rootfs' in options) {
+			await execFileAsync('tar', ['-cf', layerFile, '--numeric-owner', '-C', options.rootfs, '.'], { signal: abortSignal })
+		}
+		const layer = await blobOf(layerFile, blobs, abortSignal, { copy: 'layer' in options })
 		const architecture = process.arch === 'arm64' ? 'arm64' : 'amd64'
 		const config = await jsonBlob(blobs, {
 			architecture,
 			os: 'linux',
-			config: { Env: options.environment, WorkingDir: options.workingDirectory },
+			config: {
+				Env: options.environment,
+				WorkingDir: options.workingDirectory,
+				...(options.user === undefined ? {} : { User: options.user }),
+			},
 			rootfs: { type: 'layers', diff_ids: [layer.digest] },
 		})
 		const manifest = await jsonBlob(blobs, {
@@ -79,13 +98,13 @@ interface Descriptor {
 	readonly size: number
 }
 
-/** Moves `file` into the layout's blobs, named by its digest. */
-async function blobOf(file: string, blobs: string, abortSignal: AbortSignal): Promise<Descriptor> {
+/** Moves `file` into the layout's blobs, named by its digest, or copies it there when it's someone else's to keep. */
+async function blobOf(file: string, blobs: string, abortSignal: AbortSignal, { copy = false } = {}): Promise<Descriptor> {
 	const hash = createHash('sha256')
 	await pipeline(createReadStream(file), hash, { signal: abortSignal })
 	const hex = hash.digest('hex')
 	const { size } = await stat(file)
-	await rename(file, path.join(blobs, hex))
+	await (copy ? copyFile(file, path.join(blobs, hex)) : rename(file, path.join(blobs, hex)))
 	return { digest: `sha256:${hex}`, size }
 }
 
