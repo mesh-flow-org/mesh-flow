@@ -68,6 +68,16 @@ export class RootfsCache {
 		return (await readImageInfo(rootfsDirectory(this.#images, image))) !== undefined
 	}
 
+	/** The built images unpacked here, by the name each was imported as. */
+	async built(): Promise<readonly string[]> {
+		if (!existsSync(this.#images)) return []
+		const entries = await readdir(this.#images, { withFileTypes: true })
+		const infos = await Promise.all(
+			entries.filter((entry) => entry.isDirectory()).map((entry) => readImageInfo(path.join(this.#images, entry.name))),
+		)
+		return infos.flatMap((info) => (info !== undefined && isBuiltImage(info.image) ? [info.image] : []))
+	}
+
 	/** Removes an unpacked image. Its marker goes first, so a removal cut short leaves nothing that looks finished. */
 	async remove(image: string): Promise<void> {
 		this.#pulls.delete(image)

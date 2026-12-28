@@ -218,6 +218,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// Act
 				await step('import the image', () => backend.importImage(archive, reference, timeout(duration.of('5m'))))
 				const imported = await backend.hasImage(reference, timeout())
+				const listed = await backend.builtImages(timeout())
 				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))
 				cleanUp(sandbox.id)
 				const result = await sandbox.exec(['cat', '/built-by-mesh-flow'], { abortSignal: timeout() })
@@ -226,8 +227,10 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 
 				// Assert
 				expect(imported).toBe(true)
+				expect(listed).toContain(reference)
 				expect(result.stdout).toBe('yes\n')
 				expect(await backend.hasImage(reference, timeout())).toBe(false)
+				expect(await backend.builtImages(timeout())).not.toContain(reference)
 				await expect(backend.create({ ...specification, image: reference }, timeout())).rejects.toThrow()
 			},
 			duration.of('10m').to('ms'),

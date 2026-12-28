@@ -37,6 +37,8 @@ export interface SandboxBackend {
 	importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void>
 	/** Whether an image built and imported here as `reference` is still here. */
 	hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean>
+	/** The images built by the engine and imported here, by the reference each was imported as. */
+	builtImages(abortSignal: AbortSignal): Promise<readonly string[]>
 	/**
 	 * Removes an imported image. Sandboxes and pauses made from it may stop working, so only remove
 	 * one nothing uses any more. Removing one that is already gone is fine.

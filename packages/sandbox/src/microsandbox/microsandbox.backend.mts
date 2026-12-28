@@ -97,6 +97,14 @@ export function microsandboxBackend(): SandboxBackend {
 
 		hasImage,
 
+		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
+			const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))
+			return images.flatMap((image) => {
+				const reference = builtReferenceOf(image.reference)
+				return reference === undefined ? [] : [reference]
+			})
+		},
+
 		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
 			if (!(await hasImage(reference, bound))) return
@@ -105,6 +113,14 @@ export function microsandboxBackend(): SandboxBackend {
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}
+}
+
+/** The built image the SDK's name for an image stands for, which it may write out with a registry in front. */
+function builtReferenceOf(listed: string): string | undefined {
+	const start = listed.indexOf('localhost/')
+	if (start === -1) return undefined
+	const reference = listed.slice(start)
+	return isBuiltImage(reference) ? reference : undefined
 }
 
 /** Whether the SDK's name for an image is `reference`, which it may write out in full, as `docker.io/library/…` for one on Docker Hub. */

@@ -160,6 +160,8 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 
 		hasImage: (reference: string, abortSignal: AbortSignal) => abortable(images.has(reference), lifetime.bind(abortSignal)),
 
+		builtImages: (abortSignal: AbortSignal) => abortable(images.built(), lifetime.bind(abortSignal)),
+
 		removeImage: (reference: string, abortSignal: AbortSignal) => abortable(images.remove(reference), lifetime.bind(abortSignal)),
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),

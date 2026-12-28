@@ -100,6 +100,8 @@ export function e2bBackend(options: E2bBackendOptions): SandboxBackend {
 
 		hasImage: () => Promise.resolve(false),
 
+		builtImages: () => Promise.resolve([]),
+
 		removeImage: () => Promise.resolve(),
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
