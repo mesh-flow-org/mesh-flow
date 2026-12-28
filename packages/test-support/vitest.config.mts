@@ -1,8 +1,3 @@
-import { defineConfig } from 'vitest/config'
+import { testConfig } from './src/_module/vitest-config.mts'
 
-export default defineConfig({
-	test: {
-		include: ['test/**/*.{test,spec}.mts'],
-		globalSetup: ['./src/_module/global-setup.mts'],
-	},
-})
+export default testConfig()
