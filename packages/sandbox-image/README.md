@@ -3,7 +3,7 @@
 Sandbox images from a Dockerfile in a mesh-flow app. An app whose sandbox is `dockerfile({ path })` (from `@mesh-flow/core`) has its image built by the engine, so no image has to be pushed to a registry first. This package holds what the build and the engine share about it:
 
 - `readDockerfile(text)` reads a Dockerfile into its base image and steps, or into its problems: every line outside the subset that every sandbox backend builds the same;
-- `contextFiles(directory, dockerfile, abortSignal)` finds the files of the build context that the `COPY` steps take, without what `.dockerignore` leaves out;
+- `contextFiles(directory, dockerfile, abortSignal)` finds the files of the build context that the `COPY` steps take, without what `.dockerignore` leaves out. Patterns match as Docker's do, names that start with a `.` too, and a symbolic link a `COPY` would take is refused, also a folder on its way. Only the context's own `.dockerignore` is read, not one named after the Dockerfile;
 - `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice.
 
 ## The Dockerfile subset
@@ -21,6 +21,7 @@ E2B builds a template from a Dockerfile with only some of its instructions, and 
 import { readFile } from 'node:fs/promises'
 import { contextFiles, imageSourceHash, readDockerfile } from '@mesh-flow/sandbox-image'
 
+const abortSignal = AbortSignal.timeout(60_000)
 const text = await readFile('sandbox/Dockerfile', 'utf8')
 const reading = readDockerfile(text)
 if (!reading.success) throw new Error(reading.problems.join('\n'))
