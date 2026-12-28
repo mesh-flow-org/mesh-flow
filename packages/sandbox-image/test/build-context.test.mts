@@ -23,7 +23,9 @@ function copying(...sources: string[]): Dockerfile {
 }
 
 describe('contextFiles', () => {
-	test('lists only what the COPY steps take, without what .dockerignore leaves out', async ({ abortSignal }) => {
+	test('lists only what the COPY steps take, without what .dockerignore leaves out, with modes as git keeps them', async ({
+		abortSignal,
+	}) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		await writeFiles(directory, {
@@ -33,7 +35,7 @@ describe('contextFiles', () => {
 			'tools/install.log': 'old output\n',
 			'workflows/develop.mts': 'export {}\n',
 		})
-		await chmod(path.join(directory, 'setup.sh'), 0o755)
+		await chmod(path.join(directory, 'setup.sh'), 0o700)
 
 		// Act
 		const reading = await contextFiles(directory, copying('/setup.sh', 'tools'), abortSignal)
@@ -42,7 +44,8 @@ describe('contextFiles', () => {
 		expect(reading).toEqual({
 			success: true,
 			files: [
-				{ relative: 'setup.sh', absolute: path.join(directory, 'setup.sh'), mode: 0o755 },
+				// Windows has no executable bit.
+				{ relative: 'setup.sh', absolute: path.join(directory, 'setup.sh'), mode: process.platform === 'win32' ? 0o644 : 0o755 },
 				{ relative: 'tools/install.sh', absolute: path.join(directory, 'tools', 'install.sh'), mode: 0o644 },
 			],
 		})
@@ -84,27 +87,42 @@ describe('contextFiles', () => {
 })
 
 describe('imageSourceHash', () => {
-	test('changes with the Dockerfile, a file and its permissions, and only then', async ({ abortSignal }) => {
+	test('changes with the Dockerfile and a file, and only then', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		await writeFiles(directory, { 'setup.sh': 'echo setup\n' })
-		const files = async () => {
-			const reading = await contextFiles(directory, copying('setup.sh'), abortSignal)
-			if (!reading.success) throw new Error(reading.problems.join('\n'))
-			return reading.files
-		}
-		const first = await imageSourceHash('FROM node:26-slim\n', await files(), abortSignal)
+		const first = await imageSourceHash('FROM node:26-slim\n', await filesOf(directory, abortSignal), abortSignal)
 
 		// Act
-		const again = await imageSourceHash('FROM node:26-slim\n', await files(), abortSignal)
-		const otherDockerfile = await imageSourceHash('FROM node:26-bookworm\n', await files(), abortSignal)
-		await chmod(path.join(directory, 'setup.sh'), 0o755)
-		const otherMode = await imageSourceHash('FROM node:26-slim\n', await files(), abortSignal)
+		const again = await imageSourceHash('FROM node:26-slim\n', await filesOf(directory, abortSignal), abortSignal)
+		const otherDockerfile = await imageSourceHash('FROM node:26-bookworm\n', await filesOf(directory, abortSignal), abortSignal)
 		await writeFile(path.join(directory, 'setup.sh'), 'echo changed\n')
-		const otherContent = await imageSourceHash('FROM node:26-slim\n', await files(), abortSignal)
+		const otherContent = await imageSourceHash('FROM node:26-slim\n', await filesOf(directory, abortSignal), abortSignal)
 
 		// Assert
 		expect(again).toBe(first)
-		expect(new Set([first, otherDockerfile, otherMode, otherContent]).size).toBe(4)
+		expect(new Set([first, otherDockerfile, otherContent]).size).toBe(3)
+	})
+
+	// Windows has no executable bit.
+	test.skipIf(process.platform === 'win32')('changes when a file becomes executable', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		await writeFiles(directory, { 'setup.sh': 'echo setup\n' })
+		const first = await imageSourceHash('FROM node:26-slim\n', await filesOf(directory, abortSignal), abortSignal)
+		await chmod(path.join(directory, 'setup.sh'), 0o700)
+
+		// Act
+		const executable = await imageSourceHash('FROM node:26-slim\n', await filesOf(directory, abortSignal), abortSignal)
+
+		// Assert
+		expect(executable).not.toBe(first)
 	})
 })
+
+/** The context files a Dockerfile that copies `setup.sh` takes. */
+async function filesOf(directory: string, abortSignal: AbortSignal) {
+	const reading = await contextFiles(directory, copying('setup.sh'), abortSignal)
+	if (!reading.success) throw new Error(reading.problems.join('\n'))
+	return reading.files
+}
