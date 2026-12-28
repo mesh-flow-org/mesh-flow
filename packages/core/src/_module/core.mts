@@ -10,6 +10,7 @@ export { prompt, type Prompt } from '../agent/prompt.mts'
 export { requestUserInput } from '../agent/request-user-input.mts'
 export { defineMeshFlow, type MeshFlowApp, type MeshFlowOptions } from '../app/define-mesh-flow.mts'
 export { describeApp } from '../app/describe-app.mts'
+export { dockerfile, type DockerfileOptions } from '../app/dockerfile.mts'
 export { image, type ImageOptions } from '../app/image.mts'
 export {
 	anthropicClaude,

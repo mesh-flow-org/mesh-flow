@@ -52,17 +52,41 @@ export const TriggerDescription = z.discriminatedUnion('kind', [
 ])
 export type TriggerDescription = z.infer<typeof TriggerDescription>
 
-/**
- * The sandbox every run of the app gets: an OCI image, its resources, and the package registries it
- * restores from. It has no network: package fetches go through the gateway. The engine checks it
- * again against what its backends take.
- */
-export const SandboxDescription = z.object({
-	image: z.string().min(1),
+/** What a sandbox gets, whatever its image is made from: its resources and the package registries it restores from. */
+const SandboxResources = {
 	cpus: z.int().positive(),
 	memoryMb: z.int().positive(),
 	registries: z.array(PackageRegistry).readonly().default([]),
+}
+
+/** A sandbox from an OCI image on a registry, such as `node:26-slim`. */
+export const ImageSandboxDescription = z.object({
+	image: z.string().min(1),
+	...SandboxResources,
 })
+export type ImageSandboxDescription = z.infer<typeof ImageSandboxDescription>
+
+/**
+ * A sandbox from a Dockerfile in the app's repository, which the engine builds into an image. Both
+ * paths are relative to the app's folder (where its `package.json` is), with `/` between folders.
+ */
+export const DockerfileSandboxDescription = z.object({
+	dockerfile: z.object({
+		/** The Dockerfile, such as `Dockerfile` or `sandbox/Dockerfile`. */
+		path: z.string().min(1),
+		/** The folder its `COPY` steps copy from: the build context. */
+		context: z.string().min(1),
+	}),
+	...SandboxResources,
+})
+export type DockerfileSandboxDescription = z.infer<typeof DockerfileSandboxDescription>
+
+/**
+ * The sandbox every run of the app gets: an OCI image, or a Dockerfile the engine builds one from,
+ * its resources, and the package registries it restores from. It has no network: package fetches
+ * go through the gateway. The engine checks it again against what its backends take.
+ */
+export const SandboxDescription = z.union([ImageSandboxDescription, DockerfileSandboxDescription])
 export type SandboxDescription = z.infer<typeof SandboxDescription>
 
 /** The highest TCP port there is. */
