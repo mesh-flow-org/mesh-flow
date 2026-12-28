@@ -1,5 +1,6 @@
 import { onChange } from './live-events.mts'
 import { forgetMissing } from './missing-settings.mts'
+import { pageLifetime } from './page-lifetime.mts'
 import { refresher } from './refresher.mts'
 
 const listeners = new Set<() => void>()
@@ -32,7 +33,6 @@ export function settingsChanged(): void {
 
 // An engine change makes what's missing read afresh too: this listener comes before any part of a
 // page, since this module loads before one mounts, and lives as long as the page.
-const pageLifetime = new AbortController().signal
 onChange((change) => {
 	if (change.kind !== 'run') forgetMissing()
 }, pageLifetime)

@@ -14,7 +14,6 @@ import {
 } from '@mesh-flow/engine'
 import { keyFile } from '@mesh-flow/gateway'
 import { connectorViews } from './connector-views.mts'
-import { importMapSource } from './import-map.mts'
 import { newSecret } from './ui-access.mts'
 import { assertBuilt, uiApp } from './ui-app.mts'
 
@@ -65,7 +64,6 @@ export async function serveUiFrom(assets: string, options: ServeUiFromOptions): 
 	const socketPath = controlSocketPath(home)
 	const token = newSecret()
 	const session = (await keyFile(path.join(home, uiSessionFileName)).read(abortSignal)).toString('base64url')
-	const allowedImportMap = await importMapSource(assets, abortSignal)
 	const connectors = openConnectorSettings(path.join(home, connectorSettingsFileName))
 	let listener: ReturnType<typeof getRequestListener> | undefined
 	const server = createServer((request, response) => {
@@ -83,7 +81,6 @@ export async function serveUiFrom(assets: string, options: ServeUiFromOptions): 
 		gatewayHome: (gatewayAbortSignal) => openEngineGatewayHome(home, gatewayAbortSignal, { keychain }),
 		connectors,
 		views: connectorViews({ connectors, from: connectorsFrom, assets }),
-		importMapSource: allowedImportMap,
 	})
 	listener = getRequestListener(app.fetch)
 	const closed = new Promise<void>((resolve) => {

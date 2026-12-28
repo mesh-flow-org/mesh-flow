@@ -114,7 +114,8 @@ Server (`@mesh-flow/ui/server`):
   settings.
 - Checks the package's peer ranges for `@rooted/*` and `zod` against the UI's own versions. A
   mismatch leaves that connector's view off and logs why.
-- `GET /api/connector-ui` lists the views it can serve: package and module URL.
+- `GET /api/connector-ui` lists each connector that ships views: its package and module URL, or the
+  problem that keeps them off.
 - Serves each `ui.mjs` under `/connector-ui/<package>/`, behind the same access middleware as `/api`.
 
 Page:
@@ -122,15 +123,17 @@ Page:
 - The Vite build has an entry for each package it shares (`@rooted/components`, `@rooted/store` and
   `zod`) next to the page's own, so the page and those entries use the same copies. The static
   import map points the bare names at the entries' files.
-- When the first run is opened the page reads `/api/connector-ui` and imports each module. A failed import, a module
-  that isn't a `connectorUi`, or two connectors claiming one tool name: logged and skipped (for a
-  claimed name, neither is used). Each view's `styles` goes into one style element in the head,
+- When the first run is opened the page reads `/api/connector-ui` and imports each module. A failed
+  import, a module that isn't a `connectorUi`, or two connectors claiming one tool name: logged and
+  skipped (for a claimed name, neither is used). What didn't load is tried again when the next run
+  is opened. Each view's `styles` goes into one style element in the head,
   once.
 - `Call` keeps its tool name and `display`. `StepBar` renders the view instead of the bar when the
   tool has one and `display` passes its schema, inside a `try`; otherwise, or when it throws,
   today's bar. rooted catches what a mount throws, so the UI runs the view's mount itself to see
   it. A failed call always gets the generic bar, so a view never hides an error. A view has no
-  frame around it and nothing to open or close: only the call's title and time show above it, as plain text.
+  frame around it and nothing to open or close: only the call's title and time show above it, as
+  plain text.
 
 ### 5. Atlassian
 
@@ -151,7 +154,7 @@ the UI's tokens through `var(--…)`. The first and only view in this step.
 - Core: `display` lands on the event; over the cap it is left out and marked; a throwing `display`
   leaves the call succeeded. No abort case: `display` is synchronous.
 - UI server: a connector with `./ui` is listed and served; without it, not listed; a rooted
-  version mismatch is not listed; the served file needs the access cookie.
+  version mismatch is listed with its problem and not served; the served file needs the access cookie.
 - Page (vitest + DOM, like `run-steps.test`): view renders for a valid `display`; generic body for
   a `display` failing the schema, for a throwing view, for a failed call, and for a tool without a
   view; styles added once for two cards.
@@ -166,7 +169,7 @@ the UI's tokens through `var(--…)`. The first and only view in this step.
 A stack, each PR on the previous branch:
 
 1. **core:** `display` on the event.
-2. **ui:** `@mesh-flow/ui/connector`, the shared vendor chunks and import map with its CSP hash,
+2. **ui:** `@mesh-flow/ui/connector`, the shared packages' entries and import map with its CSP hash,
    serving and listing connector views, `StepBar` with the fallback. Tested with a fixture
    connector.
 3. **atlassian:** `./ui` with `IssueCard`; `ui.md` and `decisions.md` updated.

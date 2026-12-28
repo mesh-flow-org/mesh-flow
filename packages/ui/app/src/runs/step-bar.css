@@ -3,14 +3,11 @@
 	margin-bottom: var(--space-s);
 }
 
-.header {
+.bar > summary {
 	display: flex;
 	gap: var(--space-s);
 	padding: var(--space-xs) var(--space-s);
 	background: var(--color-fill);
-}
-
-summary.header {
 	cursor: pointer;
 }
 
@@ -23,17 +20,6 @@ summary.header {
 }
 
 .meta {
-	color: var(--color-muted);
-}
-
-.view {
-	margin-bottom: var(--space-s);
-}
-
-.caption {
-	display: flex;
-	gap: var(--space-s);
-	margin-bottom: var(--space-xs);
 	color: var(--color-muted);
 }
 

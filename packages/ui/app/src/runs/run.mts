@@ -5,7 +5,8 @@ import { followStream } from '../_shared/follow-stream.mts'
 import { announce, withOwnStream } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { RunEvent, RunRecord, runPath } from '../_shared/runs.mts'
-import { toolViews } from '../connector-views/connector-views.mts'
+import { callViews } from '../connector-views/call-views.mts'
+import { toolViews } from '../connector-views/load-tool-views.mts'
 import { noToolViews } from '../connector-views/tool-views.mts'
 import { followBottom } from './follow-bottom.mts'
 import { isFinished, oneActionPerRun, runActions, type RunAction } from './run-actions.mts'
@@ -78,7 +79,7 @@ export const RunPage = component<RunPageOptions>({
 		})
 		append(heading, facts, buttons, status, input, steps, waiting, usage, tailButton)
 
-		let views = noToolViews
+		let views = callViews(noToolViews)
 		const opened = new Map<string, boolean>()
 		const open: OpenState = {
 			isOpen: (step, otherwise) => opened.get(step) ?? otherwise,
@@ -206,7 +207,7 @@ export const RunPage = component<RunPageOptions>({
 		}
 
 		const showViews = async () => {
-			views = await toolViews()
+			views = callViews(await toolViews())
 			draw()
 		}
 		void showViews()

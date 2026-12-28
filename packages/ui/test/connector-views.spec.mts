@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { describe, expect, test } from 'vitest'
 import { installConnectors, type FixtureConnector } from './support/fixture-connector.mts'
-import { send, servedUi } from './support/served-ui.mts'
+import { send, servedUi, testVersions } from './support/served-ui.mts'
 
 /** A built `./ui` module. The server only passes it on. */
 const ui = 'export const ui = {}'
 
-/** The peer versions the test page has. */
-const fittingPeers = { '@rooted/components': '1.0.0-beta.17', zod: '^4.6.7' }
+/** Peer ranges the test page's versions fit. */
+const fittingPeers = { ...testVersions, zod: `^${testVersions.zod}` }
 
 /** A UI whose home has `connectors`, and a way to ask it for a path with its cookie. */
 async function uiWith(connectors: readonly FixtureConnector[]) {
@@ -45,7 +47,10 @@ describe('connector views', () => {
 
 		// Assert
 		expect(JSON.parse(list.body)).toEqual([
-			{ package: '@mesh-flow/dice', problem: 'It needs @rooted/components 1.0.0-beta.16, and this UI has 1.0.0-beta.17.' },
+			{
+				package: '@mesh-flow/dice',
+				problem: `It needs @rooted/components 1.0.0-beta.16, and this UI has ${testVersions['@rooted/components']}.`,
+			},
 		])
 		expect(module.status).toBe(404)
 	})
@@ -87,5 +92,19 @@ describe('import map', () => {
 		// Assert
 		const hash = createHash('sha256').update(map).digest('base64')
 		expect(page.headers['content-security-policy']).toContain(`script-src 'self' 'sha256-${hash}';`)
+	})
+
+	test('may still run after a build under the running UI brought another', async () => {
+		// Arrange
+		const { url, cookie, assets } = await servedUi()
+		const map = '{"imports":{"zod":"/assets/zod-2.js"}}'
+
+		// Act
+		await writeFile(path.join(assets, 'index.html'), `<!doctype html><script type="importmap">${map}</script>`)
+		const page = await send(url, '/', { headers: { cookie } })
+
+		// Assert
+		const hash = createHash('sha256').update(map).digest('base64')
+		expect(page.headers['content-security-policy']).toContain(`'sha256-${hash}'`)
 	})
 })

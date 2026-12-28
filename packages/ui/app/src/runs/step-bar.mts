@@ -1,8 +1,7 @@
 import { choice, component, cssClass, type CssClass } from '@rooted/components'
 import { shownTime } from '../_shared/shown-time.mts'
-import { ConnectorView } from '../connector-views/connector-view.mts'
-import { shownViewOf, type ShownView } from '../connector-views/shown-view.mts'
-import type { ToolViews } from '../connector-views/tool-views.mts'
+import type { CallViews } from '../connector-views/call-views.mts'
+import { CaptionedView } from '../connector-views/captioned-view.mts'
 import { statusLabel } from './run-labels.mts'
 import type { Call, Step, StreamItem } from './run-steps.mts'
 import styles from './step-bar.css'
@@ -21,8 +20,8 @@ export interface StepBarOptions {
 	/** Open unless someone closed it: the latest step. Failed steps are open too. */
 	readonly latest: boolean
 	readonly open: OpenState
-	/** The views the installed connectors ship. */
-	readonly views: ToolViews
+	/** The views the installed connectors ship for calls. */
+	readonly views: CallViews
 }
 
 /**
@@ -31,8 +30,8 @@ export interface StepBarOptions {
  * group its own steps as bars. Closed but for the latest and failed ones, so a long run reads as a
  * list of what happened.
  *
- * A call its connector has a view for shows that instead of a bar, always in full, with only its title
- * and time above it.
+ * When a call's connector ships a view for it, that view shows instead of the bar, always in full,
+ * with only the call's title and time above it.
  */
 export const StepBar = component<StepBarOptions>({
 	name: 'step-bar',
@@ -48,42 +47,9 @@ export const StepBar = component<StepBarOptions>({
 						textContent: `${label}\n${typeof value === 'string' ? value : JSON.stringify(value, undefined, 2)}`,
 					})
 
-		const callDetails = (call: Call | undefined): HTMLElement[] => {
+		const callDetails = (call: Call | undefined) => {
 			if (call === undefined) return []
-			return [detail('Input', call.input), detail('Result', call.result), detail('Error', call.error)].filter(
-				(shown) => shown !== undefined,
-			)
-		}
-
-		/** A connector's view under its `caption` and followed by `after`, until it throws: then `instead` takes the place of it all. */
-		const connectorView = (
-			shown: ShownView,
-			{ caption, after = [], instead }: { caption: string[]; after?: HTMLElement[]; instead: () => HTMLElement },
-		) => {
-			const container = element('div', {
-				classes: styles.view,
-				children: [
-					element('div', {
-						classes: styles.caption,
-						children: caption.map((textContent, index) =>
-							element('span', {
-								classes: [cssClass(index === 0, styles.title)],
-								textContent,
-							}),
-						),
-					}),
-					create(ConnectorView, {
-						shown,
-						on: {
-							failed() {
-								container.replaceWith(instead())
-							},
-						},
-					}),
-					...after,
-				],
-			})
-			return container
+			return [detail('Input', call.input), detail('Result', call.result), detail('Error', call.error)]
 		}
 
 		const remembered = (id: string, otherwise: boolean, classes: CssClass[], children: (HTMLElement | undefined)[]) => {
@@ -113,12 +79,19 @@ export const StepBar = component<StepBarOptions>({
 						...callDetails(call),
 					],
 				)
-			const shown = shownViewOf(call, views)
+			const shown = views.viewOf(id, call)
 			if (shown === undefined) return genericChip()
-			return connectorView(shown, {
-				caption: [call.title],
-				instead: genericChip,
+			const view = create(CaptionedView, {
+				shown,
+				title: call.title,
+				on: {
+					failed() {
+						views.giveUp(id)
+						view.replaceWith(genericChip())
+					},
+				},
 			})
+			return view
 		}
 
 		const streamItem = (item: StreamItem, index: number) => {
@@ -154,7 +127,6 @@ export const StepBar = component<StepBarOptions>({
 				[styles.bar, cssClass(step.status === 'failed', styles.failed)],
 				[
 					element('summary', {
-						classes: styles.header,
 						children: [
 							element('span', {
 								classes: styles.title,
@@ -173,17 +145,27 @@ export const StepBar = component<StepBarOptions>({
 				],
 			)
 
-		const shown = step.call === undefined ? undefined : shownViewOf(step.call, views)
+		const shown = step.call === undefined ? undefined : views.viewOf(step.id, step.call)
 		if (shown === undefined) {
 			append(genericBar())
 			return
 		}
-		append(
-			connectorView(shown, {
-				caption: [step.title, shownTime(step.at)],
-				after: innerBars(),
-				instead: genericBar,
-			}),
-		)
+		const view = element('div', {
+			children: [
+				create(CaptionedView, {
+					shown,
+					title: step.title,
+					time: shownTime(step.at),
+					on: {
+						failed() {
+							views.giveUp(step.id)
+							view.replaceWith(genericBar())
+						},
+					},
+				}),
+				...innerBars(),
+			],
+		})
+		append(view)
 	},
 })

@@ -1,0 +1,14 @@
+.view {
+	margin-bottom: var(--space-s);
+}
+
+.caption {
+	display: flex;
+	gap: var(--space-s);
+	margin-bottom: var(--space-xs);
+	color: var(--color-muted);
+}
+
+.title {
+	flex: 1;
+}
