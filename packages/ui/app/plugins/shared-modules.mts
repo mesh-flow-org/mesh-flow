@@ -2,12 +2,10 @@ import { readFile } from 'node:fs/promises'
 import { findPackageJSON } from 'node:module'
 import type { Plugin } from 'vite'
 import { z } from 'zod'
+import { sharedVersionsFileName } from '../../src/server/shared-versions-file.mts'
 
 /** The packages the page shares with the views of connectors, so both use one copy. */
 export const sharedModules = ['@rooted/components', '@rooted/store', 'zod'] as const
-
-/** The file next to `index.html` that says which version of each shared package the page was built with. */
-const versionsFileName = 'shared-modules.json'
 
 /** A shared package's build entry: its name without what a file name can't have. */
 const entryOf = (name: string) => `shared-${name.replaceAll(/\W+/g, '-').replace(/^-/, '')}`
@@ -32,7 +30,7 @@ export function shareModules(): Plugin {
 		apply: 'build',
 		async generateBundle() {
 			const versions = await Promise.all(sharedModules.map(async (name) => [name, await versionOf(name)]))
-			this.emitFile({ type: 'asset', fileName: versionsFileName, source: JSON.stringify(Object.fromEntries(versions)) })
+			this.emitFile({ type: 'asset', fileName: sharedVersionsFileName, source: JSON.stringify(Object.fromEntries(versions)) })
 		},
 		transformIndexHtml: {
 			order: 'post',

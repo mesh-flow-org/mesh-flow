@@ -1,7 +1,7 @@
 import { connectorUi, type ConnectorUi, type ToolView } from '@mesh-flow/ui/connector'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { z } from 'zod'
-import { shownViewOf } from '../../app/src/connector-views/shown-view.mts'
+import { callViews } from '../../app/src/connector-views/call-views.mts'
 import { byTool } from '../../app/src/connector-views/tool-views.mts'
 import type { Call } from '../../app/src/runs/run-steps.mts'
 
@@ -11,7 +11,16 @@ const view = { name: 'die', onMount() {} } as unknown as ToolView['view']
 
 const dieView: ToolView = { display: z.object({ sides: z.number() }), styles: '.die {}', view }
 const ui: ConnectorUi = connectorUi({ rollDie: dieView })
-const views = byTool([{ package: '@mesh-flow/dice', ui }])
+const toolViews = byTool([{ package: '@mesh-flow/dice', ui }])
+
+/** Silences the console's warnings for one test, and counts them. */
+function silencedWarnings() {
+	const warned = vi.spyOn(console, 'warn').mockReturnValue()
+	onTestFinished(() => {
+		warned.mockRestore()
+	})
+	return warned
+}
 
 const succeeded: Call = {
 	tool: 'rollDie',
@@ -40,10 +49,7 @@ describe('connectorUi', () => {
 describe('byTool', () => {
 	test('uses neither view for a tool that two connectors have one for', () => {
 		// Arrange
-		const warned = vi.spyOn(console, 'warn').mockReturnValue()
-		onTestFinished(() => {
-			warned.mockRestore()
-		})
+		const warned = silencedWarnings()
 
 		// Act
 		const both = byTool([
@@ -57,10 +63,10 @@ describe('byTool', () => {
 	})
 })
 
-describe('shownViewOf', () => {
+describe('callViews', () => {
 	test("gives the view of the call's tool, with what it shows", () => {
 		// Act
-		const shown = shownViewOf(succeeded, views)
+		const shown = callViews(toolViews).viewOf('1-1', succeeded)
 
 		// Assert
 		expect(shown).toEqual({ view, display: { sides: 6 } })
@@ -68,15 +74,43 @@ describe('shownViewOf', () => {
 
 	test.each<{ call: string; fields: Partial<Call> }>([
 		{ call: 'a tool without a view', fields: { tool: 'other' } },
-		{ call: 'a display that does not fit', fields: { display: { sides: 'six' } } },
-		{ call: 'no display', fields: { display: undefined } },
 		{ call: 'a failed call', fields: { status: 'failed', error: 'It rolled off the table.' } },
 		{ call: 'a call that goes on', fields: { status: 'running' } },
 	])('gives none for $call', ({ fields }) => {
 		// Act
-		const shown = shownViewOf({ ...succeeded, ...fields }, views)
+		const shown = callViews(toolViews).viewOf('1-1', { ...succeeded, ...fields })
 
 		// Assert
 		expect(shown).toBeUndefined()
+	})
+
+	test.each([
+		{ call: 'a display that does not fit', schema: dieView.display, display: { sides: 'six' } },
+		{ call: 'no display', schema: dieView.display, display: undefined },
+		{ call: 'a schema that throws', schema: z.string().transform((address) => new URL(address).href), display: 'not a url' },
+	])('gives none for $call, and says why once', ({ schema, display }) => {
+		// Arrange
+		const warned = silencedWarnings()
+		const views = callViews(new Map([['rollDie', { ...dieView, display: schema }]]))
+		const call = { ...succeeded, display }
+
+		// Act
+		const shown = [views.viewOf('1-1', call), views.viewOf('1-1', call)]
+
+		// Assert
+		expect(shown).toEqual([undefined, undefined])
+		expect(warned).toHaveBeenCalledOnce()
+	})
+
+	test('gives none any more for a call whose view failed, and still one for another call', () => {
+		// Arrange
+		const views = callViews(toolViews)
+
+		// Act
+		views.giveUp('1-1')
+
+		// Assert
+		expect(views.viewOf('1-1', succeeded)).toBeUndefined()
+		expect(views.viewOf('1-2', succeeded)).toBeDefined()
 	})
 })

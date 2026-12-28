@@ -80,19 +80,33 @@ const display = z.object({ sides: z.number() })
 const DieCard = component({
 	name: 'die-card',
 	onMount({ append, element, create, options }) {
-		append(element('p', { className: 'dice-die-card', textContent: 'A die with ' + options.display.sides + ' sides' }), create(DieFooter))
+		append(
+			element('p', {
+				classes: 'dice-die-card',
+				textContent: 'A die with ' + options.display.sides + ' sides',
+			}),
+			create(DieFooter),
+		)
 	},
 })
 const DieFooter = component({
 	name: 'die-footer',
 	onMount({ append, element }) {
-		append(element('small', { textContent: 'Fair.' }))
+		append(
+			element('small', {
+				textContent: 'Fair.',
+			}),
+		)
 	},
 })
 const Broken = component({
 	name: 'broken-card',
 	onMount({ append, element }) {
-		append(element('p', { textContent: 'Half a card' }))
+		append(
+			element('p', {
+				textContent: 'Half a card',
+			}),
+		)
 		throw new Error('This card is broken.')
 	},
 })
@@ -102,6 +116,9 @@ export const ui = {
 	loseDie: { display, styles, view: Broken },
 }
 `
+
+/** An installed connector with {@link diceUi}, for any rooted the page may have. */
+const dice = { name: '@mesh-flow/dice', ui: diceUi, peerDependencies: { '@rooted/components': '>=1.0.0-beta.1', zod: '^4.0.0' } }
 
 const eventAt = '2026-11-23T08:00:00.000Z'
 
@@ -313,8 +330,8 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 
 	test("shows a call through its connector's view, and the generic bar when the view can't", async ({ browser }) => {
 		// Arrange
-		const { page, url } = await openUi(browser, {
-			installed: [{ name: '@mesh-flow/dice', ui: diceUi, peerDependencies: { '@rooted/components': '>=1.0.0-beta.1', zod: '^4.0.0' } }],
+		const { page, url, engine } = await openUi(browser, {
+			installed: [dice],
 			runs: [
 				{
 					status: 'succeeded',
@@ -337,6 +354,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.goto(new URL(`/runs/${standInRunId(1)}/`, url).href)
 		await page.getByText('A die with 6 sides').waitFor()
 		await takeScreenshot(page, 'run-connector-view')
+		// Draws every step again, which doesn't try the broken view again.
+		engine.setStatus(standInRunId(1), 'stopped')
+		await page.getByText('stopped', { exact: true }).waitFor()
 		const cards = await page.locator('.dice-die-card').allTextContents()
 		const weight = await page.evaluate<string>("getComputedStyle(document.querySelector('.dice-die-card')).fontWeight")
 		const captions = await page.getByText('Called rollDie').count()
@@ -408,6 +428,28 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(cards).toBe(2)
 		expect(titles).toBe(2)
 		expect(links).toBe(1)
+	})
+
+	test("loads the connectors' views again for the next run when they didn't load for the first", async ({ browser }) => {
+		// Arrange
+		const { page, url } = await openUi(browser, {
+			installed: [dice],
+			runs: [{ status: 'succeeded', events: callEvents(1, 'rollDie', { sides: 6 }) }],
+		})
+		await page.route('**/api/connector-ui', (route) => route.abort(), { times: 1 })
+		const run = page.locator(`a[href*="${standInRunId(1)}"]`).first()
+
+		// Act
+		await page.goto(url)
+		await run.click()
+		await page.getByText('Called rollDie').waitFor()
+		const cardsAtFirst = await page.locator('.dice-die-card').count()
+		await page.goBack()
+		await run.click()
+		await page.getByText('A die with 6 sides').waitFor()
+
+		// Assert
+		expect(cardsAtFirst).toBe(0)
 	})
 
 	test('turns New run on once what was missing is set from elsewhere and the tab is back in view', async ({ browser }) => {

@@ -6,7 +6,7 @@ import type { GatewayHome } from '@mesh-flow/gateway'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import { connectorViewsPath, type ConnectorViews } from './connector-views.mts'
+import { connectorViewsPath, viewsFileName, type ConnectorViews } from './connector-views.mts'
 import { pageHeaders } from './page-headers.mts'
 import { runsApi } from './runs-api.mts'
 import { settingsApi } from './settings-api.mts'
@@ -27,26 +27,24 @@ export interface UiAppOptions {
 	readonly gatewayHome: (abortSignal: AbortSignal) => Promise<GatewayHome>
 	readonly connectors: ConnectorSettings
 	readonly views: ConnectorViews
-	/** What allows the page's import map: see {@link pageHeaders}. */
-	readonly importMapSource: string | undefined
 }
 
 /**
  * The UI as one Hono app: access first, then `/api/engine` (runs, the app and sign-ins, from the
- * running engine), `/api/settings` (on the home's files), the views connectors ship and the page itself,
- * with every other path answered by `index.html` so the page's own router picks it up. `serveUiFrom` checks
- * that `assets` holds a built page first ({@link assertBuilt}).
+ * running engine), `/api/settings` (on the home's files), the views connectors ship and the page
+ * itself, with every other path answered by `index.html` so the page's own router picks it up.
+ * `serveUiFrom` checks that `assets` holds a built page first ({@link assertBuilt}).
  */
 export function uiApp(options: UiAppOptions): Hono {
 	const app = new Hono()
-	app.use(pageHeaders(options.importMapSource))
+	app.use(pageHeaders(options.assets))
 	app.use(uiAccess({ token: options.token, session: options.session, host: options.host }))
 	app.get('/api/engine/status', async (context) => context.json({ running: await engineAnswers(options.socketPath) }))
 	app.route('/api/engine', runsApi(options.client))
 	app.route('/api/settings', settingsApi(options))
 	app.get('/api/connector-ui', async (context) => context.json(await options.views.list(context.req.raw.signal)))
 	app.all('/api/*', (context) => context.json({ error: `There is no ${context.req.method} ${context.req.path}.` }, 404))
-	app.get(`${connectorViewsPath}/:scope/:name/ui.mjs`, async (context) => {
+	app.get(`${connectorViewsPath}/:scope/:name/${viewsFileName}`, async (context) => {
 		const { scope, name } = context.req.param()
 		const module = await options.views.module(`${scope}/${name}`, context.req.raw.signal)
 		if (module === undefined) return context.notFound()
