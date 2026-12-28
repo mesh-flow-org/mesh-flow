@@ -337,6 +337,26 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(signedOut).toContain('Sign-in needed')
 	})
 
+	test('says so while a deploy builds the sandbox image, and stops once it is built', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const banner = page.getByRole('status').filter({ hasText: 'Building the sandbox image' })
+
+		// Act
+		await page.goto(url)
+		await page.getByRole('navigation').waitFor()
+		const shownBefore = await banner.isVisible()
+		engine.setBuilding(true)
+		await banner.waitFor()
+		await takeScreenshot(page, 'building-sandbox-image')
+		engine.setBuilding(false)
+		await banner.waitFor({ state: 'hidden' })
+
+		// Assert
+		expect(shownBefore).toBe(false)
+		expect(await banner.isVisible()).toBe(false)
+	})
+
 	test('adds, replaces and removes a credential, each value in a light box that closes once it is sent', async ({ browser }) => {
 		// Arrange
 		const { page, url } = await openUi(browser)

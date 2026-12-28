@@ -138,6 +138,8 @@ export interface StandInEngine {
 	readonly setSession: (name: string, session: ShownSession) => void
 	/** Replaces the sign-ins under way, as a sign-in that hands out a code or ends would, and tells the UI. */
 	readonly setSignIns: (signIns: readonly StandInSignIn[]) => void
+	/** Starts or ends a sandbox image build, as a deploy would, and tells the UI. */
+	readonly setBuilding: (building: boolean) => void
 	/** Stores a credential as the command line would, which tells the UI nothing. */
 	readonly setCredential: (name: string, value: string) => Promise<void>
 }
@@ -188,6 +190,8 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 	const connectors = (options.connectors ?? []).map((connector) => ({ ...connector }))
 	const sessionListeners = new Set<(connector: string) => void>()
 	const signInListeners = new Set<(connector: string) => void>()
+	const buildingListeners = new Set<(value: undefined) => void>()
+	let building: { readonly since: string } | null = null
 	let signIns: readonly StandInSignIn[] = []
 	const changed = (run: StandInRun) => {
 		run.updatedAt = new Date().toISOString()
@@ -227,6 +231,7 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 
 	const api = new Hono()
 	api.get('/app', (context) => context.json(app))
+	api.get('/app/building', (context) => context.json(building))
 	api.get('/app/missing', async (context) => {
 		const gatewayHome = await openEngineGatewayHome(home, context.req.raw.signal, { keychain: false })
 		const names = await gatewayHome.credentials.names(context.req.raw.signal)
@@ -332,6 +337,7 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 			onRunChange,
 			onSignInChange: listenUntilAborted(signInListeners),
 			onSessionChange: listenUntilAborted(sessionListeners),
+			onBuildingChange: listenUntilAborted(buildingListeners),
 		}),
 	)
 	const followRun = runEventStream({
@@ -368,6 +374,10 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 			if (connector === undefined) throw new Error(`The stand-in engine loaded no connector ${name}.`)
 			connector.session = session
 			for (const sessionListener of sessionListeners) sessionListener(name)
+		},
+		setBuilding: (underWay) => {
+			building = underWay ? { since: new Date().toISOString() } : null
+			for (const buildingListener of buildingListeners) buildingListener(undefined)
 		},
 		setCredential: async (name, value) => {
 			const abortSignal = AbortSignal.timeout(stepTimeout.to('ms'))
