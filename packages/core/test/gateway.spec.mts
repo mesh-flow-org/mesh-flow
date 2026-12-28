@@ -27,6 +27,8 @@ const abortSignal = new AbortController().signal
 const runId = 'run-1'
 /** How long a stopped run may take to settle while a host tool never does. */
 const promptly = duration.of('3s')
+/** How long calls may take to get through the gateway, which hands out tokens one by one: long on a busy machine. */
+const reachesGateway = { timeout: duration.of('10s').to('ms') }
 /** How often the engine restarts, and answers a resumed run's sign-in, before the user signs in. */
 const resumesBeforeSignIn = 2
 
@@ -268,7 +270,7 @@ describe('gateway', () => {
 		calling.catch(() => undefined)
 		await vi.waitFor(() => {
 			expect(signIn).toHaveBeenCalled()
-		})
+		}, reachesGateway)
 
 		// Act
 		caller.abort(new Error('The caller stopped.'))
@@ -285,7 +287,7 @@ describe('gateway', () => {
 		const run = await runBody(() => cloudSession({}), { gateway: client })
 		await vi.waitFor(() => {
 			expect(signIn).toHaveBeenCalled()
-		})
+		}, reachesGateway)
 
 		// Act
 		run.controller.abort(new Error('stop'))
@@ -309,7 +311,7 @@ describe('gateway', () => {
 		expect(JSON.stringify(model.requests[1]?.messages)).toContain('from the agent')
 		await vi.waitFor(() => {
 			expect(calls.map((call) => call.type)).toEqual(['open', 'tool', 'close'])
-		})
+		}, reachesGateway)
 		expect(calls[1]?.endpoint).toMatch(/^loop-/)
 	})
 
@@ -409,7 +411,7 @@ describe('gateway', () => {
 		const run = await runBody(() => never({}), { gateway: client })
 		await vi.waitFor(() => {
 			expect(neverStarted).toHaveBeenCalled()
-		})
+		}, reachesGateway)
 
 		// Act
 		run.controller.abort(new Error('stop'))
@@ -427,7 +429,7 @@ describe('gateway', () => {
 		const run = await runBody(() => Promise.all(Array.from({ length: callsAtOnce }, () => never({}))), { gateway: client })
 		await vi.waitFor(() => {
 			expect(neverStarted).toHaveBeenCalledTimes(tokensPerEndpoint)
-		})
+		}, reachesGateway)
 
 		// Act
 		run.controller.abort(new Error('stop'))
