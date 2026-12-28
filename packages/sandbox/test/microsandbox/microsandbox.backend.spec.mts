@@ -1,5 +1,6 @@
 import { duration } from '@mesh-flow/duration'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { builtImageReference } from '../../src/built-image.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
 
 interface FakeVm {
@@ -21,10 +22,18 @@ const sdk = vi.hoisted(() => {
 				state.resolveCreate = resolve
 			}),
 	}
+	class ImageNotFoundError extends Error {}
 	return {
 		state,
 		remove: vi.fn((_name: string) => Promise.resolve()),
 		Sandbox: { builder: () => builder },
+		ImageNotFoundError,
+		Image: {
+			list: () => Promise.resolve([]),
+			// An import the SDK never finishes.
+			load: () => new Promise<void>(() => undefined),
+			remove: vi.fn((_reference: string) => Promise.reject(new ImageNotFoundError('gone'))),
+		},
 	}
 })
 
@@ -32,6 +41,8 @@ vi.mock('microsandbox', () => ({
 	Sandbox: { builder: sdk.Sandbox.builder, remove: sdk.remove },
 	Snapshot: { list: () => Promise.resolve([]) },
 	NetworkPolicy: { none: () => ({}) },
+	Image: sdk.Image,
+	ImageNotFoundError: sdk.ImageNotFoundError,
 }))
 
 const { microsandboxBackend } = await import('../../src/microsandbox/microsandbox.backend.mts')
@@ -94,5 +105,31 @@ describe('microsandbox backend, on a fake SDK', () => {
 		// Assert
 		await expect(closing).resolves.toBeUndefined()
 		await expect(creating).rejects.toThrow('closed')
+	})
+
+	test('close settles when the SDK never finishes an import, once its signal aborts', async () => {
+		// Arrange
+		const backend = microsandboxBackend()
+		const importing = backend.importImage('/images/built.tar', builtImageReference('a'.repeat(64)), new AbortController().signal)
+		importing.catch(() => undefined)
+
+		// Act
+		const closing = backend.close(duration.of('100ms').toAbortSignal())
+
+		// Assert
+		await expect(closing).resolves.toBeUndefined()
+		await expect(importing).rejects.toThrow('closed')
+	})
+
+	test('removing an image that a removal at the same time took away is fine', async () => {
+		// Arrange
+		const backend = microsandboxBackend()
+
+		// Act
+		const removing = backend.removeImage(builtImageReference('a'.repeat(64)), duration.of('1s').toAbortSignal())
+
+		// Assert
+		await expect(removing).resolves.toBeUndefined()
+		expect(sdk.Image.remove).toHaveBeenCalledOnce()
 	})
 })

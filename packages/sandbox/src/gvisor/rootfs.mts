@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { abortable } from '../abortable.mts'
 import type { BackendLifetime } from '../backend-lifetime.mts'
 import { isBuiltImage } from '../built-image.mts'
+import { hasErrorCode } from '../has-error-code.mts'
 import { blob, download, openRepository, parseImage, platformManifest } from './docker-hub.mts'
 import { applyLayer } from './layer.mts'
 import { unpackOciArchive } from './oci-archive.mts'
@@ -45,35 +46,63 @@ export class RootfsCache {
 	}
 
 	get(image: string, abortSignal: AbortSignal): Promise<Rootfs> {
-		let pull = this.#pulls.get(image)
-		if (pull === undefined) {
-			const swept = this.#sweep()
-			const prepare = isBuiltImage(image) ? importedRootfs : prepareRootfs
-			pull = this.#lifetime.keep(swept.then(() => prepare(this.#images, image, this.#lifetime.closing)))
-			this.#pulls.set(image, pull)
-			pull.catch(() => this.#pulls.delete(image))
-		}
+		const prepare = isBuiltImage(image) ? existingBuiltRootfs : prepareRootfs
+		const pull = this.#pulls.get(image) ?? this.#start(image, () => prepare(this.#images, image, this.#lifetime.closing))
 		return abortable(pull, abortSignal)
 	}
 
-	/** Unpacks the image in an OCI archive as `image`, in place of one by that name. */
+	/**
+	 * Unpacks the image in an OCI archive as the built image `image`, unless it's here already. A
+	 * built image is named by the hash of what it was built from, so one by that name is always the
+	 * same image, and never replaced under a sandbox that runs on it. One import per image at a time,
+	 * shared by every caller and stopped only by close, as a pull is.
+	 */
 	async import(archive: string, image: string, abortSignal: AbortSignal): Promise<void> {
-		await this.#sweep()
-		this.#pulls.delete(image)
-		await abortable(this.#lifetime.keep(importRootfs(this.#images, archive, image, this.#lifetime.closing)), abortSignal)
+		if (!isBuiltImage(image)) throw new Error(`Only an image the engine built is imported, not ${image}.`)
+		const inFlight = this.#pulls.get(image)
+		if (inFlight !== undefined) {
+			const leftIt = await abortable(inFlight, abortSignal).then(
+				() => true,
+				() => false,
+			)
+			abortSignal.throwIfAborted()
+			if (leftIt) return
+		}
+		const importing = this.#pulls.get(image) ?? this.#start(image, () => importRootfs(this.#images, archive, image, this.#lifetime.closing))
+		await abortable(importing, abortSignal)
 	}
 
 	/** Whether `image` is unpacked here. */
-	async has(image: string): Promise<boolean> {
+	async has(image: string, abortSignal: AbortSignal): Promise<boolean> {
+		abortSignal.throwIfAborted()
 		return (await readImageInfo(rootfsDirectory(this.#images, image))) !== undefined
 	}
 
-	/** Removes an unpacked image. Its marker goes first, so a removal cut short leaves nothing that looks finished. */
-	async remove(image: string): Promise<void> {
+	/**
+	 * Removes an unpacked image, after a pull or import of it that is still going. It's renamed away
+	 * first, so a removal cut short leaves only what the sweep removes, never an image that looks finished.
+	 */
+	async remove(image: string, abortSignal: AbortSignal): Promise<void> {
+		await this.#pulls.get(image)?.catch(() => undefined)
 		this.#pulls.delete(image)
+		abortSignal.throwIfAborted()
 		const target = rootfsDirectory(this.#images, image)
-		await rm(path.join(target, imageMarker), { force: true })
-		await rm(target, { recursive: true, force: true })
+		const removing = `${target}.partial-removing-${randomBytes(4).toString('hex')}`
+		try {
+			await rename(target, removing)
+		} catch (error) {
+			if (hasErrorCode(error, 'ENOENT')) return
+			throw error
+		}
+		await rm(removing, { recursive: true, force: true })
+	}
+
+	/** Starts the pull or import of `image` after the sweep, kept for close, and shared until it fails. */
+	#start(image: string, prepare: () => Promise<Rootfs>): Promise<Rootfs> {
+		const pull = this.#lifetime.keep(this.#sweep().then(prepare))
+		this.#pulls.set(image, pull)
+		pull.catch(() => this.#pulls.delete(image))
+		return pull
 	}
 
 	#sweep(): Promise<void> {
@@ -83,16 +112,18 @@ export class RootfsCache {
 }
 
 /** An image the engine built: there because it was imported, never pulled. */
-async function importedRootfs(images: string, image: string): Promise<Rootfs> {
+async function existingBuiltRootfs(images: string, image: string): Promise<Rootfs> {
 	const target = rootfsDirectory(images, image)
 	const existing = await readImageInfo(target)
 	if (existing === undefined) throw new Error(`The image ${image} was never imported here, or it was removed: deploy the app again.`)
 	return rootfsOf(target, existing)
 }
 
-/** Unpacks an OCI archive next to the target and renames it at the end, as a pull does. */
-async function importRootfs(images: string, archive: string, image: string, abortSignal: AbortSignal): Promise<void> {
+/** Unpacks an OCI archive next to the target and renames it at the end, as a pull does, unless it's there already. */
+async function importRootfs(images: string, archive: string, image: string, abortSignal: AbortSignal): Promise<Rootfs> {
 	const target = rootfsDirectory(images, image)
+	const existing = await readImageInfo(target)
+	if (existing !== undefined) return rootfsOf(target, existing)
 	const partial = `${target}.partial-${randomBytes(4).toString('hex')}`
 	try {
 		await mkdir(partial, { recursive: true })
@@ -101,6 +132,7 @@ async function importRootfs(images: string, archive: string, image: string, abor
 		await writeFile(path.join(partial, imageMarker), JSON.stringify(info))
 		await rm(target, { recursive: true, force: true })
 		await rename(partial, target)
+		return rootfsOf(target, info)
 	} finally {
 		await rm(partial, { recursive: true, force: true })
 	}

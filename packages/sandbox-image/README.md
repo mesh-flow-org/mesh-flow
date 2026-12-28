@@ -4,7 +4,8 @@ Sandbox images from a Dockerfile in a mesh-flow app. An app whose sandbox is `do
 
 - `readDockerfile(text)` reads a Dockerfile into its base image and steps, or into its problems: every line outside the subset that every sandbox backend builds the same;
 - `contextFiles(directory, dockerfile, abortSignal)` finds the files of the build context that the `COPY` steps take, without what `.dockerignore` leaves out. Patterns match as Docker's do, names that start with a `.` too, and a symbolic link a `COPY` would take is refused, also a folder on its way. Only the context's own `.dockerignore` is read, not one named after the Dockerfile;
-- `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice.
+- `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice;
+- `writeOciArchive(options)` packs a built root filesystem as an OCI archive with one layer, what every sandbox backend imports. `ociMediaTypes` names the media types it writes.
 
 ## The Dockerfile subset
 
@@ -30,4 +31,20 @@ const files = await contextFiles('sandbox', reading.dockerfile, abortSignal)
 if (!files.success) throw new Error(files.problems.join('\n'))
 
 const hash = await imageSourceHash(text, files.files, abortSignal)
+```
+
+## Pack a built image
+
+A builder that ends with a root filesystem in a folder packs it for the sandbox backends. It needs GNU tar, which keeps owners, modes and special files:
+
+```ts
+import { writeOciArchive } from '@mesh-flow/sandbox-image'
+
+await writeOciArchive({
+	rootfs: '/var/lib/mesh-flow/build/rootfs',
+	environment: ['PATH=/usr/local/bin:/usr/bin:/bin'],
+	workingDirectory: '/',
+	archive: '/var/lib/mesh-flow/build/image.tar',
+	abortSignal: AbortSignal.timeout(600_000),
+})
 ```

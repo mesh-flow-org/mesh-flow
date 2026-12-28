@@ -1,0 +1,115 @@
+import { execFile } from 'node:child_process'
+import { readFile, stat } from 'node:fs/promises'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import { duration } from '@mesh-flow/duration'
+import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
+import { describe, expect } from 'vitest'
+import { BackendLifetime } from '../../src/backend-lifetime.mts'
+import { builtImageReference } from '../../src/built-image.mts'
+import { RootfsCache } from '../../src/gvisor/rootfs.mts'
+import { archiveOf, archiveStart } from '../support/oci-archives.mts'
+
+const run = promisify(execFile)
+
+/** How soon a cache has to close with an import that never ends. */
+const promptly = duration.of('5s')
+
+/** A cache in a folder of its own. */
+async function newCache(lifetime = new BackendLifetime()): Promise<RootfsCache> {
+	return new RootfsCache(path.join(await temporaryDirectory(), 'images'), lifetime)
+}
+
+describe.skipIf(process.platform !== 'linux')('RootfsCache with built images', () => {
+	test('imports a built image, finds it, and removes it again', async ({ abortSignal }) => {
+		// Arrange
+		const cache = await newCache()
+		const reference = builtImageReference('b'.repeat(64))
+		const archive = await archiveOf({ marker: 'built\n' }, abortSignal)
+
+		// Act
+		await cache.import(archive, reference, abortSignal)
+		const rootfs = await cache.get(reference, abortSignal)
+		const marker = await readFile(path.join(rootfs.path, 'marker'), 'utf8')
+		const imported = await cache.has(reference, abortSignal)
+		await cache.remove(reference, abortSignal)
+
+		// Assert
+		expect(marker).toBe('built\n')
+		expect(rootfs).toMatchObject(archiveStart)
+		expect(imported).toBe(true)
+		expect(await cache.has(reference, abortSignal)).toBe(false)
+	})
+
+	test('never pulls a built image it does not have', async ({ abortSignal }) => {
+		// Arrange
+		const cache = await newCache()
+		const reference = builtImageReference('c'.repeat(64))
+
+		// Act
+		const getting = cache.get(reference, abortSignal)
+
+		// Assert
+		await expect(getting).rejects.toThrow(`The image ${reference} was never imported here, or it was removed: deploy the app again.`)
+	})
+
+	test('imports an image once when several callers import it at the same time', async ({ abortSignal }) => {
+		// Arrange
+		const cache = await newCache()
+		const reference = builtImageReference('d'.repeat(64))
+		const archive = await archiveOf({ marker: 'built\n' }, abortSignal)
+
+		// Act
+		const imports = await Promise.allSettled(Array.from({ length: 6 }, () => cache.import(archive, reference, abortSignal)))
+
+		// Assert
+		expect(imports.map((settled) => settled.status)).toEqual(Array.from({ length: 6 }, () => 'fulfilled'))
+		expect(await cache.has(reference, abortSignal)).toBe(true)
+	})
+
+	test('leaves an image that is already there as it is, for the sandboxes that run on it', async ({ abortSignal }) => {
+		// Arrange
+		const cache = await newCache()
+		const reference = builtImageReference('e'.repeat(64))
+		const archive = await archiveOf({ marker: 'built\n' }, abortSignal)
+		await cache.import(archive, reference, abortSignal)
+		const before = await stat((await cache.get(reference, abortSignal)).path)
+
+		// Act
+		await cache.import(archive, reference, abortSignal)
+
+		// Assert
+		expect((await stat((await cache.get(reference, abortSignal)).path)).ino).toBe(before.ino)
+	})
+
+	test('refuses to import an image under a name it could pull', async ({ abortSignal }) => {
+		// Arrange
+		const cache = await newCache()
+		const archive = await archiveOf({ marker: 'built\n' }, abortSignal)
+
+		// Act
+		const importing = cache.import(archive, 'node:26-slim', abortSignal)
+
+		// Assert
+		await expect(importing).rejects.toThrow('Only an image the engine built is imported, not node:26-slim.')
+	})
+
+	test('closes promptly while an import never ends', async () => {
+		// Arrange
+		const lifetime = new BackendLifetime()
+		const cache = await newCache(lifetime)
+		// A named pipe nothing writes to: tar waits on it for ever.
+		const archive = path.join(await temporaryDirectory(), 'never.tar')
+		await run('mkfifo', [archive])
+		const importing = cache.import(archive, builtImageReference('f'.repeat(64)), new AbortController().signal)
+		importing.catch(() => undefined)
+
+		// Act
+		// Given a minute, so only a close that stops the import settles in time.
+		const closing = lifetime.close(duration.of('1m').toAbortSignal())
+
+		// Assert
+		await expect(settlesWithin(closing, promptly)).resolves.toBeUndefined()
+		await expect(importing).rejects.toThrow()
+	})
+})

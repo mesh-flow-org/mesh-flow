@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { ociArchitecture } from '../oci-architecture.mts'
 import { z } from 'zod'
 
 const registry = 'https://registry-1.docker.io'
@@ -60,7 +61,7 @@ export async function openRepository(name: string, abortSignal: AbortSignal): Pr
 
 /** The manifest for this machine's architecture, also when the reference names an index. */
 export async function platformManifest(repository: Repository, reference: string, abortSignal: AbortSignal): Promise<Manifest> {
-	const architecture = process.arch === 'arm64' ? 'arm64' : 'amd64'
+	const architecture = ociArchitecture()
 	const manifestUrl = (manifestReference: string) => `${registry}/v2/${repository.name}/manifests/${manifestReference}`
 	let body: unknown = await (await get(repository, manifestUrl(reference), abortSignal, manifestMediaTypes)).json()
 	const index = Index.safeParse(body)

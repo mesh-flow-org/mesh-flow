@@ -155,12 +155,18 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 			lifetime.untrack(id)
 		},
 
-		importImage: (archive: string, reference: string, abortSignal: AbortSignal) =>
-			images.import(archive, reference, lifetime.bind(abortSignal)),
+		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
+			await images.import(archive, reference, lifetime.bind(abortSignal))
+		},
 
-		hasImage: (reference: string, abortSignal: AbortSignal) => abortable(images.has(reference), lifetime.bind(abortSignal)),
+		async hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean> {
+			return await images.has(reference, lifetime.bind(abortSignal))
+		},
 
-		removeImage: (reference: string, abortSignal: AbortSignal) => abortable(images.remove(reference), lifetime.bind(abortSignal)),
+		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
+			const bound = lifetime.bind(abortSignal)
+			await abortable(lifetime.keep(images.remove(reference, lifetime.closing)), bound)
+		},
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}
