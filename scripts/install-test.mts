@@ -28,6 +28,8 @@ const exampleDirectory = path.join(repositoryRoot, 'examples', 'big-repo')
 const keepWorkingDirectory = process.argv.includes('--keep')
 
 const uiPackage = '@mesh-flow/ui'
+/** Where a connector exports its views, which the UI loads in the browser: Node has no page to make them in. */
+const browserSubpath = './ui'
 /** Where the UI package keeps its built app, as its server looks for it. */
 const uiAppIndex = path.join('dist', 'app', 'index.html')
 
@@ -186,9 +188,6 @@ function isPublishedSubpath(target: unknown): boolean {
 function isModuleSubpath(subpath: string, target: unknown): boolean {
 	return !subpath.endsWith('.json') && subpath !== browserSubpath && hasModule(target)
 }
-
-/** Where a connector exports its views, which the UI loads in the browser: Node has no page to make them in. */
-const browserSubpath = './ui'
 
 /** Whether an exports target leads to a module, not only to types. */
 function hasModule(target: unknown): boolean {

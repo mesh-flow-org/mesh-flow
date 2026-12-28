@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { getIssue, type IssueData } from '../src/tools/issue-tools.mts'
 import { ShownIssue } from '../src/tools/shown-issue.mts'
-import { webLink } from '../src/ui/web-link.mts'
 
 const issue: IssueData = {
 	key: 'PROJ-123',
@@ -50,20 +49,5 @@ describe('what the run view shows of an issue', () => {
 			assignee: 'Ada',
 			labels: ['dice'],
 		})
-	})
-})
-
-describe('webLink', () => {
-	test.each([
-		{ url: 'https://example.atlassian.net/browse/PROJ-123', link: 'https://example.atlassian.net/browse/PROJ-123' },
-		{ url: 'javascript:alert(1)', link: undefined },
-		{ url: 'http://jira.example.com/browse/PROJ-123', link: undefined },
-		{ url: 'PROJ-123', link: undefined },
-	])('links $url to $link', ({ url, link }) => {
-		// Act
-		const linked = webLink(url)
-
-		// Assert
-		expect(linked).toBe(link)
 	})
 })

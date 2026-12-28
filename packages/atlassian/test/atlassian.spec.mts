@@ -109,6 +109,7 @@ describe.each(deployments)(
 			// Assert
 			expect(result.rendered).toBe(path.join(started.workspace, 'jira', 'PROJ-7.md'))
 			expect(result.story.url).toBe(`${jiraUrl}/browse/PROJ-7`)
+			expect(result.story.statusCategory).toBe('to-do')
 			expect(frontmatterOf(result.markdown)).toMatchObject({
 				key: 'PROJ-7',
 				summary: 'Login fails on Safari',
