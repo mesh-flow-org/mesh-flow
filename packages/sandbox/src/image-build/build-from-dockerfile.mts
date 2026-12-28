@@ -130,7 +130,7 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 		environment: [...environment].map(([name, value]) => `${name}=${value}`),
 		workingDirectory,
 		...(user === undefined ? {} : { user: user.text }),
-		out: options.out,
+		archive: options.out,
 		abortSignal,
 	})
 }

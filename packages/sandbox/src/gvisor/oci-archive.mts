@@ -1,11 +1,13 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { ociArchitecture } from '../oci-architecture.mts'
+import { ImageConfig, type ImageStart } from './image-config.mts'
 import { applyLayer } from './layer.mts'
 
 const execFileAsync = promisify(execFile)
@@ -17,18 +19,11 @@ const Descriptor = z.object({
 })
 const Index = z.object({ manifests: z.array(Descriptor).min(1) })
 const Manifest = z.object({ config: Descriptor, layers: z.array(Descriptor) })
-const ImageConfig = z.object({
-	config: z.object({ Env: z.array(z.string()).nullish(), WorkingDir: z.string().nullish() }).nullish(),
-})
-
+/** What a list of manifests is called, by OCI and by Docker, so an index in an index is followed. */
 const indexMediaTypes = new Set(['application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json'])
 
-/** What a process in an unpacked image starts with, from its config. */
-export interface ImageStart {
-	/** `KEY=value` entries, `PATH` among them. */
-	readonly environment: readonly string[]
-	readonly workingDirectory: string
-}
+/** How deep indexes in indexes go before an archive is taken to loop: `docker save` writes two. */
+const maximumIndexDepth = 4
 
 /**
  * Unpacks the image in an OCI archive, a tar of an OCI image layout as `podman save --format
@@ -42,29 +37,26 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 	await mkdir(layout, { recursive: true })
 	try {
 		await execFileAsync('tar', ['-xf', archive, '-C', layout], { signal: abortSignal })
-		const blob = (digest: string) => path.join(layout, 'blobs', 'sha256', digest.slice('sha256:'.length))
-		const readJson = async (file: string, what: string): Promise<unknown> => {
+		const readJson = async (file: string, description: string): Promise<unknown> => {
 			try {
-				return JSON.parse(await readFile(file, { encoding: 'utf8', signal: abortSignal }))
+				return JSON.parse(await readFile(await regularFile(layout, file), { encoding: 'utf8', signal: abortSignal }))
 			} catch (error) {
-				throw new Error(`The image archive ${archive} has no readable ${what}.`, { cause: error })
+				throw new Error(`The image archive ${archive} has no readable ${description}.`, { cause: error })
 			}
 		}
-		let descriptor = pickManifest(Index.parse(await readJson(path.join(layout, 'index.json'), 'index.json')), archive)
-		while (descriptor.mediaType !== undefined && indexMediaTypes.has(descriptor.mediaType)) {
-			descriptor = pickManifest(Index.parse(await readJson(blob(descriptor.digest), 'image index')), archive)
+		let descriptor = pickManifest(Index.parse(await readJson('index.json', 'index.json')), archive)
+		for (let depth = 0; descriptor.mediaType !== undefined && indexMediaTypes.has(descriptor.mediaType); depth++) {
+			if (depth === maximumIndexDepth)
+				throw new Error(`The image archive ${archive} nests its indexes deeper than ${String(maximumIndexDepth)}.`)
+			descriptor = pickManifest(Index.parse(await readJson(blobPath(descriptor.digest), 'image index')), archive)
 		}
-		const manifest = Manifest.parse(await readJson(blob(descriptor.digest), 'manifest'))
+		const manifest = Manifest.parse(await readJson(blobPath(descriptor.digest), 'manifest'))
 		for (const layer of manifest.layers) {
-			await assertDigest(blob(layer.digest), layer.digest, abortSignal)
-			await applyLayer(blob(layer.digest), rootfs, abortSignal)
+			const file = await regularFile(layout, blobPath(layer.digest))
+			await assertDigest(file, layer.digest, abortSignal)
+			await applyLayer(file, rootfs, abortSignal)
 		}
-		const { config } = ImageConfig.parse(await readJson(blob(manifest.config.digest), 'image config'))
-		const workingDirectory = config?.WorkingDir
-		return {
-			environment: config?.Env ?? [],
-			workingDirectory: workingDirectory === undefined || workingDirectory === null || workingDirectory === '' ? '/' : workingDirectory,
-		}
+		return ImageConfig.parse(await readJson(blobPath(manifest.config.digest), 'image config'))
 	} finally {
 		await rm(layout, { recursive: true, force: true })
 	}
@@ -72,14 +64,35 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 
 /** The manifest for this machine's architecture, or the only one when the archive names no platform. */
 function pickManifest(index: z.infer<typeof Index>, archive: string): z.infer<typeof Descriptor> {
-	const architecture = process.arch === 'arm64' ? 'arm64' : 'amd64'
-	const platformed = index.manifests.filter((manifest) => manifest.platform !== undefined)
-	if (platformed.length === 0 && index.manifests.length === 1 && index.manifests[0] !== undefined) return index.manifests[0]
-	const match = platformed.find((manifest) => manifest.platform?.os === 'linux' && manifest.platform.architecture === architecture)
+	const architecture = ociArchitecture()
+	const withPlatform = index.manifests.filter((manifest) => manifest.platform !== undefined)
+	if (withPlatform.length === 0 && index.manifests.length === 1 && index.manifests[0] !== undefined) return index.manifests[0]
+	const match = withPlatform.find((manifest) => manifest.platform?.os === 'linux' && manifest.platform.architecture === architecture)
 	if (match === undefined) throw new Error(`The image archive ${archive} has no linux/${architecture} image.`)
 	return match
 }
 
+/** Where a blob is in an image layout, from the layout's root. */
+function blobPath(digest: string): string {
+	return path.join('blobs', 'sha256', digest.slice('sha256:'.length))
+}
+
+/**
+ * The file `relative` in the unpacked layout, refused when it is a symbolic link or anything else
+ * but a file, or a link on its way leads out of the layout: a link in an archive could otherwise
+ * read any file on the machine.
+ */
+async function regularFile(layout: string, relative: string): Promise<string> {
+	const file = path.join(layout, relative)
+	const [status, real, realLayout] = await Promise.all([lstat(file), realpath(file), realpath(layout)])
+	const fromLayout = path.relative(realLayout, real)
+	const inLayout = fromLayout !== '..' && !fromLayout.startsWith(`..${path.sep}`) && !path.isAbsolute(fromLayout)
+	if (!inLayout) throw new Error(`${relative} in the image archive leads out of it.`)
+	if (!status.isFile()) throw new Error(`${relative} in the image archive isn't a file.`)
+	return file
+}
+
+/** Checks that `file` has the SHA-256 `digest`, as a layer has to. */
 async function assertDigest(file: string, digest: string, abortSignal: AbortSignal): Promise<void> {
 	const hash = createHash('sha256')
 	await pipeline(createReadStream(file), hash, { signal: abortSignal })

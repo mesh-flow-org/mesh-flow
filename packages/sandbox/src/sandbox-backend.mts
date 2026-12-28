@@ -47,8 +47,8 @@ export interface SandboxBackend {
 	/**
 	 * Makes the image in an OCI archive, a tar of an OCI image layout as `podman save --format
 	 * oci-archive` or `docker save` write it, known here as `reference`, which
-	 * `builtImageReference` names. A sandbox can then be created from it with no registry. Importing
-	 * the same reference again replaces it.
+	 * `builtImageReference` names. A sandbox can then be created from it with no registry. A built
+	 * image's reference says what it holds, so importing one that is already here does nothing.
 	 */
 	importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void>
 	/** Whether an image built and imported here as `reference` is still here. */

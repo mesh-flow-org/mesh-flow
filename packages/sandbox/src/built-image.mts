@@ -1,6 +1,7 @@
 /** What every image the engine built for a sandbox is named, before its tag. */
 const builtImageRepository = 'localhost/mesh-flow-sandbox'
 
+/** A built image's tag: a hash in hex, of at least 16 digits so no two sources share one, at most a whole SHA-256. */
 const builtImageTag = /^[0-9a-f]{16,64}$/
 
 /**
