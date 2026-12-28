@@ -15,6 +15,9 @@ export type ImageBuild = (options: {
 	readonly dockerfile: string
 	readonly context: string
 	readonly out: string
+	/** What the app's sandbox gets, for a build that runs in one. */
+	readonly cpus: number
+	readonly memoryMb: number
 	readonly log: (line: string) => void
 	readonly abortSignal: AbortSignal
 }) => Promise<void>
@@ -63,20 +66,24 @@ export interface SandboxImagesOptions {
 	readonly scratch: string
 	readonly log: (message: string) => void
 	/**
-	 * How an image is built here, or nothing when it can't be. Default: Docker or Podman, whichever
-	 * answers, looked up at each build.
+	 * How an image is built here. Default: Docker or Podman, whichever answers, looked up at each
+	 * build, and the backend's own builder when neither does.
 	 */
-	readonly findBuild?: (abortSignal: AbortSignal) => Promise<ImageBuild | undefined>
+	readonly findBuild?: (abortSignal: AbortSignal) => Promise<ImageBuild>
 	/** How a base image's current digest is looked up. Default: its registry. */
 	readonly baseDigest?: (image: string, abortSignal: AbortSignal) => Promise<BaseImageDigest>
 	/** The clock. Default: the system's. */
 	readonly now?: () => Date
 }
 
-/** Docker or Podman, whichever answers here. */
-async function cliBuild(abortSignal: AbortSignal): Promise<ImageBuild | undefined> {
-	const tool = await findImageBuilder(abortSignal)
-	return tool === undefined ? undefined : (options) => buildImageWith({ ...options, tool })
+/** Docker or Podman, whichever answers here, and otherwise the backend's own builder. */
+function defaultBuild(backend: SandboxBackend, log: (message: string) => void) {
+	return async (abortSignal: AbortSignal): Promise<ImageBuild> => {
+		const tool = await findImageBuilder(abortSignal)
+		if (tool !== undefined) return (options) => buildImageWith({ ...options, tool })
+		log(`There is no Docker or Podman here, so the ${backend.name} backend builds the image itself.`)
+		return (options) => backend.buildImage(options)
+	}
 }
 
 /**
@@ -87,7 +94,7 @@ async function cliBuild(abortSignal: AbortSignal): Promise<ImageBuild | undefine
  */
 export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	const { backend, log } = options
-	const findBuild = options.findBuild ?? cliBuild
+	const findBuild = options.findBuild ?? defaultBuild(backend, log)
 	const lookUpDigest = options.baseDigest ?? baseImageDigest
 	const now = options.now ?? (() => new Date())
 	const changes = fanOut<undefined>()
@@ -115,9 +122,6 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 			const specification: SandboxSpecification = { image: builtImageReference(key), ...resources }
 			if (prepareOptions.rebuild !== true && (await backend.hasImage(specification.image, abortSignal))) return specification
 			const build = await findBuild(abortSignal)
-			if (build === undefined) {
-				throw new EngineError('unavailable', 'Building the sandbox image needs Docker or Podman on the machine the engine runs on.')
-			}
 			building = { since: now().toISOString() }
 			changes.announce(undefined)
 			try {
@@ -127,7 +131,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 				await mkdir(contextFolder, { recursive: true })
 				// A tool that ignores the abort doesn't hold up a shutdown: it's left to finish on its own.
 				await abortable(
-					build({ dockerfile: path.join(work, appImageDockerfile), context: contextFolder, out: archive, log, abortSignal }),
+					build({ dockerfile: path.join(work, appImageDockerfile), context: contextFolder, out: archive, ...resources, log, abortSignal }),
 					abortSignal,
 				)
 				await backend.importImage(archive, specification.image, abortSignal)

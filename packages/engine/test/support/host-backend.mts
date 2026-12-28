@@ -155,6 +155,10 @@ export function hostBackend(root: string): SandboxBackend & { readonly root: str
 			images.add(reference)
 		},
 		hasImage: (reference) => Promise.resolve(images.has(reference)),
+		async buildImage({ out, abortSignal }) {
+			abortSignal.throwIfAborted()
+			await writeFile(out, '')
+		},
 		builtImages: () => Promise.resolve([...images]),
 		async removeImage(reference) {
 			images.delete(reference)

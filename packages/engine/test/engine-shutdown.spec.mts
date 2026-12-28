@@ -48,6 +48,7 @@ function stubBackend(parts: {
 		remove: () => Promise.resolve(),
 		importImage: () => Promise.resolve(),
 		hasImage: () => Promise.resolve(false),
+		buildImage: () => Promise.reject(new Error('Not in this test.')),
 		builtImages: () => Promise.resolve([]),
 		removeImage: () => Promise.resolve(),
 		close,

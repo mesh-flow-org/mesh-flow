@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { isBuiltImage, type SandboxBackend } from '@mesh-flow/sandbox'
-import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
+import { findImageBuilder, type BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, vi } from 'vitest'
 import { sandboxImages } from '../src/app/sandbox-images.mts'
@@ -10,6 +10,11 @@ import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { hostBackend } from './support/host-backend.mts'
 import { countingBuild, dockerfileApp, manifestOf } from './support/dockerfile-app.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
+
+vi.mock(import('@mesh-flow/sandbox-image'), async (importOriginal) => ({
+	...(await importOriginal()),
+	findImageBuilder: vi.fn<typeof findImageBuilder>().mockResolvedValue('docker'),
+}))
 
 const hello = { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) }
 const digest = `sha256:${'1'.repeat(64)}`
@@ -131,13 +136,16 @@ describe('sandboxImages', () => {
 		)
 	})
 
-	test('needs Docker or Podman to build', async ({ abortSignal }) => {
+	test("builds with the backend's own builder when there is no Docker or Podman", async ({ abortSignal }) => {
 		// Arrange
+		vi.mocked(findImageBuilder).mockResolvedValueOnce(undefined)
+		const backend = hostBackend(await temporaryDirectory())
+		const buildImage = vi.spyOn(backend, 'buildImage')
+		const log = vi.fn<(message: string) => void>()
 		const images = sandboxImages({
-			backend: hostBackend(await temporaryDirectory()),
+			backend,
 			scratch: await temporaryDirectory(),
-			log: () => undefined,
-			findBuild: () => Promise.resolve(undefined),
+			log,
 			baseDigest: () => Promise.resolve({ success: true, digest }),
 		})
 		const folder = await dockerfileApp(hello)
@@ -150,7 +158,10 @@ describe('sandboxImages', () => {
 		)
 
 		// Assert
-		await expect(preparing).rejects.toThrow('Building the sandbox image needs Docker or Podman on the machine the engine runs on.')
+		const sandbox = await preparing
+		expect(await backend.hasImage(sandbox.image, abortSignal)).toBe(true)
+		expect(buildImage).toHaveBeenCalledWith(expect.objectContaining({ cpus: 1, memoryMb: 512 }))
+		expect(log).toHaveBeenCalledWith('There is no Docker or Podman here, so the gvisor backend builds the image itself.')
 	})
 
 	test('refuses an image whose Node.js is too old, and removes it again', async ({ abortSignal }) => {
