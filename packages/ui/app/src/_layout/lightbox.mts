@@ -6,8 +6,8 @@ import styles from './lightbox.css'
 export interface LightboxContent {
 	/** Its title, which also names the dialog. */
 	readonly heading: string
-	/** What it shows under its title. */
-	readonly children: readonly (Node | string)[]
+	/** What it shows under its title; `undefined`, as `optional` gives, shows nothing. */
+	readonly children: readonly (Node | string | undefined)[]
 }
 
 /** What a light box tells whoever shows it, as an element's `on` does. */

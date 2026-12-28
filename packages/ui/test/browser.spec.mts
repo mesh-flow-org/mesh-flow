@@ -7,6 +7,7 @@ import { serveUiFrom } from '../src/_module/server.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { builtConnector, installConnectors, type FixtureConnector } from './support/fixture-connector.mts'
 import { takeScreenshot } from './support/screenshot.mts'
+import { serveSignInPage } from './support/sign-in-page.mts'
 import {
 	inputTokensPerRequest,
 	standInEngine,
@@ -123,6 +124,23 @@ const besideTheBox = { x: 5, y: 5 }
 
 /** The code an AWS device sign-in hands out, and where to enter it. */
 const awsPrompt = { url: 'https://device.sso.example.com/', code: 'ABCD-EFGH', expiresAt: '2026-11-23T08:10:00.000Z' }
+
+/** A connector that signs in, and has to. */
+const awsConnector = { name: 'aws', package: '@mesh-flow/aws', signsIn: true, session: { status: 'sign-in-needed' } } as const
+
+/** Counts the windows `page` opens from now on. */
+function countWindowsOpened(page: Page): { readonly windowsOpened: number } {
+	const counted = { windowsOpened: 0 }
+	page.on('popup', () => {
+		counted.windowsOpened++
+	})
+	return counted
+}
+
+/** The Sign in button of the aws connector's row on the connectors page. */
+function signInButton(page: Page) {
+	return page.getByRole('row', { name: /aws/ }).getByRole('button', { name: 'Sign in', exact: true })
+}
 
 /** As `follow-bottom.mts` has it: how close to the bottom counts as at the bottom. */
 const bottomSlackPx = 48
@@ -761,6 +779,216 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 
 		// Assert
 		expect(shown).not.toContain(awsPrompt.code)
+	})
+
+	test('opens the sign-in page in a window, shows that same window again on a second click, and closes it once the sign-in is over', async ({
+		browser,
+	}) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const openPage = dialog.getByRole('button', { name: 'Open the sign-in page' })
+		const prompt = { ...awsPrompt, url: await serveSignInPage() }
+		const counted = countWindowsOpened(page)
+
+		// Act
+		await page.goto(url)
+		await page.getByRole('button', { name: 'New run' }).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		const [signInWindow] = await Promise.all([page.waitForEvent('popup'), openPage.click()])
+		await signInWindow.waitForURL(prompt.url)
+		await openPage.click()
+		const closed = signInWindow.waitForEvent('close')
+		engine.setSignIns([])
+		await closed
+		await dialog.waitFor({ state: 'detached' })
+
+		// Assert
+		expect(counted.windowsOpened).toBe(1)
+		expect(signInWindow.isClosed()).toBe(true)
+	})
+
+	test("shows the new code's sign-in page in the same window once the sign-in hands out another code", async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const signInPageUrl = await serveSignInPage()
+		const firstPrompt = { ...awsPrompt, url: `${signInPageUrl}?code=first` }
+		const nextPrompt = { ...awsPrompt, code: 'WXYZ-1234', url: `${signInPageUrl}?code=next` }
+		const counted = countWindowsOpened(page)
+
+		// Act
+		await page.goto(url)
+		await page.getByRole('button', { name: 'New run' }).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt: firstPrompt }])
+		const [signInWindow] = await Promise.all([
+			page.waitForEvent('popup'),
+			dialog.getByRole('button', { name: 'Open the sign-in page' }).click(),
+		])
+		await signInWindow.waitForURL(firstPrompt.url)
+		engine.setSignIns([{ connector: 'aws', prompt: nextPrompt }])
+		await dialog.getByText(nextPrompt.code).waitFor()
+		await signInWindow.waitForURL(nextPrompt.url)
+
+		// Assert
+		expect(signInWindow.isClosed()).toBe(false)
+		expect(counted.windowsOpened).toBe(1)
+	})
+
+	test('says so when the browser blocks the sign-in window', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		await page.addInitScript('window.open = () => null')
+
+		// Act
+		await page.goto(url)
+		await page.getByRole('button', { name: 'New run' }).waitFor()
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
+		await dialog.getByRole('button', { name: 'Open the sign-in page' }).click()
+		const alert = await dialog.getByRole('alert').textContent()
+
+		// Assert
+		expect(alert).toBe('The browser blocked the sign-in window: open the link instead.')
+	})
+
+	test('opens the sign-in window on Sign in, and shows the sign-in page in it once the code is there', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			connectors: [awsConnector],
+		})
+		const prompt = { ...awsPrompt, url: await serveSignInPage() }
+
+		// Act
+		// Opening the UI's own address first signs the page in.
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		const [signInWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		const openedAt = signInWindow.url()
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		await signInWindow.waitForURL(prompt.url)
+		const closed = signInWindow.waitForEvent('close')
+		engine.setSignIns([])
+		await closed
+		await page.getByText('Signed in to aws.').waitFor()
+
+		// Assert
+		expect(openedAt).toBe('about:blank')
+		expect(signInWindow.isClosed()).toBe(true)
+	})
+
+	test('offers the button again once the window Sign in opened was closed before the code came', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			connectors: [awsConnector],
+		})
+		const openPage = page.getByRole('dialog', { name: 'Sign in to aws' }).getByRole('button', { name: 'Open the sign-in page' })
+		const counted = countWindowsOpened(page)
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		const [signInWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		await signInWindow.close()
+		engine.setSignIns([{ connector: 'aws', prompt: awsPrompt }])
+		await openPage.waitFor()
+
+		// Assert
+		expect(await openPage.isVisible()).toBe(true)
+		expect(counted.windowsOpened).toBe(1)
+	})
+
+	test('shows the box again on a second Sign in, after it was closed by hand, and its page in the new window', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			connectors: [awsConnector],
+		})
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const prompt = { ...awsPrompt, url: await serveSignInPage() }
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		const [firstWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		await firstWindow.waitForURL(prompt.url)
+		await dialog.getByRole('button', { name: 'Close' }).click()
+		await dialog.waitFor({ state: 'detached' })
+		await firstWindow.close()
+		const [secondWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		await secondWindow.waitForURL(prompt.url)
+		const shown = await dialog.textContent()
+
+		// Assert
+		expect(shown).toContain(prompt.code)
+	})
+
+	test('shows the box again on a second Sign in while its window is still open, and leaves the page there as it is', async ({
+		browser,
+	}) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			connectors: [awsConnector],
+		})
+		const dialog = page.getByRole('dialog', { name: 'Sign in to aws' })
+		const prompt = { ...awsPrompt, url: await serveSignInPage() }
+		const counted = countWindowsOpened(page)
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		const [signInWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		await signInWindow.waitForURL(prompt.url)
+		// Progress on the sign-in page, which a reload would lose.
+		await signInWindow.evaluate("document.body.dataset.progress = 'typed'")
+		await dialog.getByRole('button', { name: 'Close' }).click()
+		await dialog.waitFor({ state: 'detached' })
+		await signInButton(page).click()
+		const shown = await dialog.textContent()
+		const progress = await signInWindow.evaluate('document.body.dataset.progress')
+
+		// Assert
+		expect(shown).toContain(prompt.code)
+		expect(progress).toBe('typed')
+		expect(counted.windowsOpened).toBe(1)
+	})
+
+	test('closes the window Sign in opened once the code comes with no sign-in page to show', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			connectors: [awsConnector],
+		})
+		const prompt = { ...awsPrompt, url: 'the app on your phone' }
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		const [signInWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		const closed = signInWindow.waitForEvent('close')
+		engine.setSignIns([{ connector: 'aws', prompt }])
+		await closed
+
+		// Assert
+		expect(signInWindow.isClosed()).toBe(true)
+	})
+
+	test('closes the window Sign in opened once the page goes away before the code came', async ({ browser }) => {
+		// Arrange
+		const { page, url } = await openUi(browser, {
+			connectors: [awsConnector],
+		})
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		const [signInWindow] = await Promise.all([page.waitForEvent('popup'), signInButton(page).click()])
+		const closed = signInWindow.waitForEvent('close')
+		await page.goto(new URL('/settings/credentials/', url).href)
+		await closed
+
+		// Assert
+		expect(signInWindow.isClosed()).toBe(true)
 	})
 
 	test('gives focus back once a light box closes, and stays open after a drag that lets go beside it', async ({ browser }) => {

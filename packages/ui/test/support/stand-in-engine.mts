@@ -199,6 +199,7 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 	const connectors = (options.connectors ?? []).map((connector) => ({ ...connector }))
 	const sessionListeners = new Set<(connector: string) => void>()
 	const signInListeners = new Set<(connector: string) => void>()
+	const onSignInChange = listenUntilAborted(signInListeners)
 	let signIns: readonly StandInSignIn[] = []
 	const changed = (run: StandInRun) => {
 		run.updatedAt = new Date().toISOString()
@@ -335,13 +336,39 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		return context.json(record(run))
 	})
 	api.get('/sign-ins', (context) => context.json(signIns))
+	// As the engine does: answers once the connector's sign-in handed out a code and is over.
+	api.post('/sign-ins/:connector', async (context) => {
+		const connector = context.req.param('connector')
+		const { promise: over, resolve } = Promise.withResolvers<undefined>()
+		const untilOver = new AbortController()
+		let wasUnderWay = false
+		onSignInChange(
+			(changedConnector) => {
+				if (changedConnector !== connector) return
+				const isUnderWay = signIns.some((signIn) => signIn.connector === connector)
+				if (isUnderWay) wasUnderWay = true
+				else if (wasUnderWay) resolve(undefined)
+			},
+			AbortSignal.any([context.req.raw.signal, untilOver.signal]),
+		)
+		context.req.raw.signal.addEventListener(
+			'abort',
+			() => {
+				resolve(undefined)
+			},
+			{ once: true, signal: untilOver.signal },
+		)
+		await over
+		untilOver.abort()
+		return context.json({ signedIn: connector })
+	})
 	api.get('/connectors', (context) => context.json(connectors))
 	const onRunChange = listenUntilAborted(listeners)
 	api.get(
 		'/events',
 		engineEventStream({
 			onRunChange,
-			onSignInChange: listenUntilAborted(signInListeners),
+			onSignInChange,
 			onSessionChange: listenUntilAborted(sessionListeners),
 		}),
 	)
@@ -352,7 +379,7 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		},
 		events: (id) => Promise.resolve(found(id).events),
 		onRunChange,
-		onSignInChange: listenUntilAborted(signInListeners),
+		onSignInChange,
 	})
 	const listener = getRequestListener(api.fetch)
 	const server: Server = createServer((incoming, outgoing) => {

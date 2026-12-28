@@ -361,9 +361,6 @@ importers:
       glob-to-regexp:
         specifier: ^0.4.1
         version: 0.4.1
-      micromark:
-        specifier: ^4.0.3
-        version: 4.0.3
       node-forge:
         specifier: ^1.4.3
         version: 1.4.3

@@ -125,6 +125,13 @@ Full sketches of all three exist; option C was chosen.
   with the same problem: `*a*a*a*b` and the like block the thread for seconds. `glob-to-regexp` writes
   one RE2 can run; it costs negation and groups such as `+(a|b)`.
 - **`rg` or `grep` for `.search`.** Not every sandbox image has them.
+- **An index for the text of `.search`.** A trigram index would only narrow down which lines to scan,
+  adds much of the files' size to the app, and doesn't work for short queries or loose patterns.
+  Scanning 90 MB takes just over a second. The headings of Markdown are indexed, by the build: finding
+  them means parsing whole files, which can take seconds. Reopen for ranked search, which needs
+  word counts over all files.
+- **Reading small files whole and streaming only large ones for `.search`.** It saves about 0.1 ms a
+  file, for two ways of reading that have to find exactly the same lines.
 - **Paths computed at runtime.** The build has to find every mount to pack and hash it, so `mount`
   only takes a string literal.
 

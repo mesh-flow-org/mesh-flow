@@ -51,7 +51,6 @@
 		"@mesh-flow/duration": "workspace:^",
 		"@mesh-flow/protocol": "workspace:^",
 		"glob-to-regexp": "^0.4.1",
-		"micromark": "^4.0.3",
 		"node-forge": "^1.4.3",
 		"re2js": "^2.13.1",
 		"zod": "^4.6.7"
