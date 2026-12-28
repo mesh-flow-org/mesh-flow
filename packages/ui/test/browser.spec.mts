@@ -366,10 +366,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const banner = page.getByRole('status').filter({ hasText: 'Building the sandbox image' })
 		await page.goto(url)
 		await page.getByRole('navigation').waitFor()
-		let releaseFirst: (() => void) | undefined
-		const firstHeld = new Promise<void>((resolve) => {
-			releaseFirst = resolve
-		})
+		const { promise: firstHeld, resolve: releaseFirst } = Promise.withResolvers<undefined>()
 		let reads = 0
 		await page.route('**/engine/app/building', async (route) => {
 			reads += 1
@@ -384,7 +381,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const newer = page.waitForResponse('**/engine/app/building')
 		engine.setBuilding(false)
 		await newer
-		releaseFirst?.()
+		releaseFirst(undefined)
 		await page.waitForTimeout(promptlyForThePage.to('ms'))
 
 		// Assert

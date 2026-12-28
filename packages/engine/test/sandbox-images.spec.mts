@@ -370,7 +370,6 @@ describe('sandboxImages', () => {
 			baseDigest: () => Promise.resolve({ success: true, digest }),
 		})
 		const folder = await dockerfileApp()
-
 		const manifest = await manifestOf(folder)
 
 		// Act
@@ -415,7 +414,7 @@ describe('sandboxImages', () => {
 		)
 
 		// Assert
-		await expect(preparing).rejects.toThrow()
+		await expect(preparing).rejects.toThrow(builtImagesFile)
 		expect(importedImage).toHaveBeenCalledOnce()
 		expect(await backend.hasImage(importedImage.mock.calls[0]?.[1] ?? '', abortSignal)).toBe(false)
 	})
