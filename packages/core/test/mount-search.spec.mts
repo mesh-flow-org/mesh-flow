@@ -396,6 +396,36 @@ describe("a mounted file's search", () => {
 		expect(next(1)).toBe('# Guide')
 	})
 
+	test.for([
+		['emphasis', '*a_ '],
+		['links', '[a]('],
+		['a table', '| [x] | [ ] | text |\n'],
+		['nested quotes', '>'],
+		['nested lists', '- '],
+	] as const)('lets other work go on while it reads Markdown full of %s', async ([name, part], { abortSignal }) => {
+		// Arrange
+		const file = `/mesh-flow/app/mounts/0123456789ab/${name}.md`
+		const markdown = part.repeat(Math.floor(maxMarkdownLength / part.length))
+		const start = performance.now()
+
+		// Act
+		await mountedHeadings(file, markdown, abortSignal)
+
+		// Assert
+		expect(performance.now() - start).toBeLessThan(promptly.to('ms'))
+	})
+
+	test('keeps the headings of Markdown with long rules in it', async ({ abortSignal }) => {
+		// Arrange
+		const guide = await mountedGuide(`# Guide\n\n${'-'.repeat(200)}\n\n${'*'.repeat(200)}\n\nneedle`)
+
+		// Act
+		const found = await guide.search({ query: 'needle' }, { abortSignal })
+
+		// Assert
+		expect(found.hits[0]?.heading).toBe('# Guide')
+	})
+
 	test('reads the headings of a file once, for every search', async ({ abortSignal }) => {
 		// Arrange
 		const file = '/mesh-flow/app/mounts/0123456789ab/once.md'

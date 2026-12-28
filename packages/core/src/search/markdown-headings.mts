@@ -16,9 +16,36 @@ export type HeadingFinder = (line: number) => string | undefined
 
 /**
  * The most characters of Markdown whose headings are read. With many short lists, the time that
- * takes grows with the square of the length: seconds at this limit, and minutes at ten times as much.
+ * takes grows with the square of the length: up to twenty seconds at this limit, and far more above it.
  */
 export const maxMarkdownLength = 100_000
+
+/**
+ * A line that opens a hundred quotes or lists in each other. No one writes that, and it's the one line
+ * whose own parsing takes seconds, which nothing can interrupt.
+ */
+const deeplyNested = /^(?:[ \t]*(?:>|(?:[*+-]|\d{1,9}[.)])[ \t])){100}/mu
+
+/**
+ * Leaves what's inside a paragraph unread, such as links and emphasis: headings don't need it, and it
+ * takes quadratic time in one step that can't be interrupted.
+ */
+const blocksOnly = {
+	disable: {
+		null: [
+			'attention',
+			'autolink',
+			'characterEscape',
+			'characterReference',
+			'codeText',
+			'hardBreakEscape',
+			'htmlText',
+			'labelEnd',
+			'labelStartImage',
+			'labelStartLink',
+		],
+	},
+}
 
 /** Splits a text after each line break, and keeps the breaks. */
 const lineEnd = /(?<=\r\n|\n|\r(?!\n))/u
@@ -34,7 +61,7 @@ const finders = new Map<string, HeadingFinder>()
 /**
  * The headings of a mounted Markdown file, read once per run: parsing takes nearly all the time of a
  * search. A mount's path holds a hash of its content, so what's kept never goes stale. A search
- * that's aborted while it reads them keeps nothing.
+ * that's aborted while it reads them keeps nothing, so searches at the same time may each read them.
  */
 export async function mountedHeadings(file: string, markdown: string, abortSignal: AbortSignal): Promise<HeadingFinder> {
 	const known = finders.get(file)
@@ -45,7 +72,7 @@ export async function mountedHeadings(file: string, markdown: string, abortSigna
 }
 
 async function headingFinder(markdown: string, abortSignal: AbortSignal): Promise<HeadingFinder> {
-	if (markdown.length > maxMarkdownLength) return () => undefined
+	if (markdown.length > maxMarkdownLength || deeplyNested.test(markdown)) return () => undefined
 	const headings = await headingsIn(markdown, abortSignal)
 	/** The headings by line, from each heading to the next. */
 	const byLine: string[] = []
@@ -64,7 +91,7 @@ async function headingFinder(markdown: string, abortSignal: AbortSignal): Promis
 async function headingsIn(markdown: string, abortSignal: AbortSignal): Promise<readonly Heading[]> {
 	// Blanked, not cut, so the lines keep their numbers.
 	const body = markdown.replace(frontMatter, (matter) => matter.replaceAll(/[^\r\n]/gu, ' '))
-	const document = parse().document()
+	const document = parse({ extensions: [blocksOnly] }).document()
 	const chunksOf = preprocess()
 	const nextTurn = takingTurns(abortSignal)
 	// Line by line, so an abort gets a turn in between.
