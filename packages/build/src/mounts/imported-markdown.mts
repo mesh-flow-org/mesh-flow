@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { markdownLinks, relativeDestination } from './markdown-links.mts'
 import { findMountSource, hashOfText, type MountContext, type MountSource } from './mount-source.mts'
-import { packedFiles, packedPath, packedUrl, type PackedFile } from './packed-mounts.mts'
+import { packedFiles, packedPath, packedLocation, type PackedFile } from './packed-mounts.mts'
 
 /** An imported Markdown file: the module that stands for it, and what it packs. */
 export interface ImportedMarkdown {
@@ -37,11 +37,7 @@ export async function importedMarkdown(file: string, context: MountContext): Pro
 		// The file's own hash depends on this text, so `_` stands in for it: only the depth counts.
 		const fromPacked = path.posix.relative(path.posix.dirname(packedPath('_', own.relative)), packedPath(target.hash, target.relative))
 		packedText.push(before, `${encodeSegments(fromPacked)}${folderEnd}${destination.suffix}`)
-		content.push(
-			JSON.stringify(before),
-			`new URL(${JSON.stringify(packedUrl(target))}, import.meta.url)`,
-			JSON.stringify(destination.suffix),
-		)
+		content.push(JSON.stringify(before), packedLocation(target), JSON.stringify(destination.suffix))
 		at = link.end
 	}
 	packedText.push(markdown.slice(at))
@@ -52,7 +48,7 @@ export async function importedMarkdown(file: string, context: MountContext): Pro
 	const code = `import { mount } from '@mesh-flow/core'
 export default mount(${JSON.stringify(own.relative)}, {
 	kind: 'file',
-	location: new URL(${JSON.stringify(packedUrl(mounted))}, import.meta.url),
+	location: ${packedLocation(mounted)},
 	source: ${JSON.stringify(own.relative)},
 	content: [${content.join(', ')}],
 })
