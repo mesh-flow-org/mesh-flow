@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, symlink, truncate, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { duration } from '@mesh-flow/duration'
@@ -11,7 +11,7 @@ import { builtMount, type MountedFile, type MountedPath } from '../src/mount/mou
 import { renderValue } from '../src/render/to-prompt.mts'
 import { maxLineLength } from '../src/search/cut-line.mts'
 import { maxMarkdownLength, mountedHeadings } from '../src/search/markdown-headings.mts'
-import { maxFileBytes, maxTurnMs, searchFiles } from '../src/search/search-files.mts'
+import { longestTurn, maxFileBytes, searchFiles } from '../src/search/search-files.mts'
 import { maxHits } from '../src/search/search-result.mts'
 import { searchToolName } from '../src/search/search-tool.mts'
 import { ToolInputError } from '../src/tool/tool.mts'
@@ -89,7 +89,6 @@ describe("a mounted folder's search", () => {
 		['.github/*', ['.github/build.yml']],
 		['?.sql', ['a.sql', 'nested/b.sql', 'nested/deep/c.sql']],
 		['nested?b.sql', []],
-		['[?a].sql', ['a.sql']],
 	] as const)('takes the files of %s', async ([files, expected], { abortSignal }) => {
 		// Arrange
 		const { mounted, folder } = await mountedFolder({ 'a.sql': '', 'nested/b.sql': '', 'nested/deep/c.sql': '', '.github/build.yml': '' })
@@ -193,7 +192,8 @@ describe("a mounted folder's search", () => {
 
 	test.for([
 		['neither a query nor files', {}, /Give a query, files, or both/u],
-		['a bad regular expression', { query: '(', regex: true }, /Not an RE2 regular expression/u],
+		['a bad regular expression', { query: '(', regex: true }, /Not a usable RE2 regular expression/u],
+		['a regular expression that is too large', { query: String.raw`\w{900}`.repeat(3), regex: true }, /repeats too much/u],
 		['a glob that leaves the mount', { files: '../**' }, /has to stay inside the folder/u],
 		['an absolute glob', { files: '/etc/*' }, /has to stay inside the folder/u],
 		['a query of more than one line', { query: 'a\nb' }, /has to be a single line/u],
@@ -201,8 +201,9 @@ describe("a mounted folder's search", () => {
 		['a glob with a group', { files: '+(a|b)*.sql' }, /no way to leave files out/u],
 		['a glob with ** inside a name', { files: '{nested/**,a.sql}' }, /\*\* between slashes/u],
 		['a glob with a range', { files: '{1..3}.sql' }, /It takes \*/u],
+		['a glob with a wildcard in brackets', { files: '[?a].sql' }, /no wildcards in \[\]/u],
 		['a glob with an escape', { files: String.raw`\d.sql` }, /no escapes/u],
-		['an unfinished glob', { files: '{a' }, /files/u],
+		['an unfinished glob', { files: '{a' }, /all closed/u],
 		['a glob of unusual length', { files: '*'.repeat(100_000) }, /Too big/u],
 	] as const)('refuses %s, which an agent gets back to fix', async ([, input, message], { abortSignal }) => {
 		// Arrange
@@ -245,6 +246,24 @@ describe("a mounted folder's search", () => {
 		expect(result).toHaveProperty('full', expect.stringContaining(`${matchCount}: match ${matchCount}`))
 	})
 
+	test('leaves no partial file when the full result cannot be written', async () => {
+		// Arrange
+		const { mounted } = await mountedFolder({ 'log.txt': 'match\n'.repeat(maxHits + 1) })
+
+		// Act
+		const run = await runBody(async () => {
+			const { fullResult = '' } = await mounted.search({ query: 'match' })
+			// A folder where the file goes, so moving it into place fails.
+			await rm(fullResult)
+			await mkdir(path.join(fullResult, 'taken'), { recursive: true })
+			const [again] = await Promise.allSettled([mounted.search({ query: 'match' })])
+			return { status: again.status, kept: await readdir(path.dirname(fullResult)) }
+		})
+
+		// Assert
+		await expect(run.result).resolves.toMatchObject({ status: 'rejected', kept: { length: 1 } })
+	})
+
 	test('stops promptly when the run stops in the middle of a big folder', async () => {
 		// Arrange
 		const files = Object.fromEntries(Array.from({ length: manyFiles }, (_, index) => [`${index}.txt`, 'needle\n'.repeat(100)]))
@@ -263,7 +282,7 @@ describe("a mounted folder's search", () => {
 		await expect(run.result).rejects.toThrow('Stopped.')
 	})
 
-	test('stops within a few lines once aborted, however long a line takes', async () => {
+	test('stops after the line being matched once aborted, however long it takes', async () => {
 		// Arrange
 		const { folder } = await mountedFolder({ 'long.txt': 'line\n'.repeat(100) })
 		const controller = new AbortController()
@@ -272,7 +291,7 @@ describe("a mounted folder's search", () => {
 			matched += 1
 			controller.abort(new Error('Stopped.'))
 			const start = performance.now()
-			while (performance.now() - start <= maxTurnMs);
+			while (performance.now() - start <= longestTurn.to('ms'));
 			return undefined
 		}
 
@@ -430,7 +449,7 @@ describe('search in a loop', () => {
 		await run.result
 
 		// Assert
-		expect(textOf(model.requests[1])).toContain('Not an RE2 regular expression')
+		expect(textOf(model.requests[1])).toContain('Not a usable RE2 regular expression')
 	})
 
 	test('starts the loop over when the mounted content changed, though the prompt reads the same', async () => {

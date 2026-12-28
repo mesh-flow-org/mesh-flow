@@ -250,7 +250,7 @@ await developer.loop`
 `
 ```
 
-- `query` is plain text, matched line by line without looking at case. `regex: true` reads it as a regular expression, `caseSensitive: true` looks at case. Regular expressions run on [RE2](https://github.com/le0pard/re2js), where time grows with the length of the line and no faster, so no pattern an agent writes can hang the run. An abort waits at most for the line being matched. RE2 has no lookaround or backreferences.
+- `query` is plain text, matched line by line without looking at case. `regex: true` reads it as a regular expression, `caseSensitive: true` looks at case. Regular expressions run on [RE2](https://github.com/le0pard/re2js), which takes time linear in the length of the line, and very large patterns are refused, so no pattern an agent writes can hang the run. RE2 has no lookaround or backreferences.
 - `files` is a glob relative to the mounted folder: `*`, `**` between slashes, `?`, `{a,b}` and `[abc]`. Without a slash it matches in subfolders too (`./*.sql` doesn't), and hidden files count. A mounted file and imported Markdown don't take it.
 - A result has `total`, `hits` (path, line number, text, the lines before and after, and the `heading` in Markdown) and `files`. An agent gets it as text, the way `grep` prints it. Nothing found is a result, not an error. Markdown over a million characters is searched without headings, and a file over 100 MB isn't searched but named in `skipped`.
 - A long result is cut to the first 50 lines or 200 files, or less when those are long. Every match is then in a workspace file, `fullResult`. A line over 300 characters is cut to the part around the match, there too.

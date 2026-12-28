@@ -152,7 +152,8 @@ function refuseBadRegex(input: { readonly query?: string | undefined; readonly r
 	const { query, regex } = input
 	if (!regex || query === undefined) return
 	const problem = problemOf(() => lineMatcher({ query, regex, caseSensitive: true }))
-	if (problem !== undefined) context.addIssue({ code: 'custom', path: ['query'], message: `Not an RE2 regular expression: ${problem}` })
+	if (problem !== undefined)
+		context.addIssue({ code: 'custom', path: ['query'], message: `Not a usable RE2 regular expression: ${problem}` })
 }
 
 /** Why a pattern can't be read, or nothing when it can. */
@@ -166,8 +167,9 @@ function problemOf(read: () => unknown): string | undefined {
 }
 
 /**
- * Makes the function that keeps a search's full text in the run's workspace, under a name of its own,
- * so a rerun writes the same file. It's moved into place, so an agent never reads one half written by another loop.
+ * Makes the function that keeps a search's full text in the run's workspace, under a name of its
+ * own, so a rerun writes the same file. It's moved into place, so an agent never reads one half
+ * written by another loop.
  */
 function fullResultWriter(toolName: string, search: unknown): (text: string) => Promise<string | undefined> {
 	return async (text) => {

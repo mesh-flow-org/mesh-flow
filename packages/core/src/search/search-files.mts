@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { setImmediate } from 'node:timers/promises'
+import { duration } from '@mesh-flow/duration'
 import { toPosix } from '../run/to-posix.mts'
 import { cutLine } from './cut-line.mts'
 import type { FileFilter } from './file-filter.mts'
@@ -37,7 +38,7 @@ const contextLines = 1
  * How long lines are matched before other work, such as an abort, gets a turn. Time, not a number of
  * lines, because a line takes some patterns a thousand times longer than others.
  */
-export const maxTurnMs = 20
+export const longestTurn = duration.of('20ms')
 
 /** The largest file that's searched. A file is read whole, and Node can't hold every size as text. */
 export const maxFileBytes = 100_000_000
@@ -91,7 +92,7 @@ async function* hitsIn(file: string, text: string, match: LineMatcher, abortSign
 	if (lines.at(-1) === '') lines.pop()
 	let turnStart = performance.now()
 	for (const [index, line] of lines.entries()) {
-		if (performance.now() - turnStart > maxTurnMs) {
+		if (performance.now() - turnStart > longestTurn.to('ms')) {
 			await setImmediate(undefined, { signal: abortSignal })
 			turnStart = performance.now()
 		}
