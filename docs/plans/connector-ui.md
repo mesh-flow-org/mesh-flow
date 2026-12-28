@@ -86,8 +86,8 @@ export const ui = connectorUi({
   call's title (its `describe` line) and time above it.
 - `styles` is the view's CSS as a string; the UI adds each one once, however many cards show. Its
   rules sit under one root class named after the connector, and the classes inside it get names of
-  their own too, since the page's `.summary` would reach into the card
-  (`.atlassian-issue-card { .issue-summary { … } }`). That is CSS nesting, which the UI's minimum
+  their own too, since the page's `.title` would reach into the card
+  (`.atlassian-issue-card { .issue-title { … } }`). That is CSS nesting, which the UI's minimum
   browsers support; not `@scope`, which Firefox only added after the UI's minimum of 119.
 - `connectorUi` checks the shape and returns it frozen; it is small and bundled into the
   connector's `ui.mjs`.
