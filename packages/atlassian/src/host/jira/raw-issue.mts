@@ -1,6 +1,8 @@
 import { z } from 'zod'
 
 const Named = z.object({ name: z.string() }).nullish()
+/** An issue's status, with the group Jira puts it in: `new`, `indeterminate`, `done`, or `undefined` for none. */
+const RawStatus = z.object({ name: z.string(), statusCategory: z.object({ key: z.string() }).nullish() }).nullish()
 const RawPerson = z.object({ displayName: z.string() }).nullish()
 
 /** A time Jira gave: Cloud's client hands it over as a `Date`, Data Center's as Jira's text. Text either way. */
@@ -39,7 +41,7 @@ export const RawIssue = z.object({
 	fields: z.object({
 		summary: z.string().default(''),
 		issuetype: Named,
-		status: Named,
+		status: RawStatus,
 		priority: Named,
 		assignee: RawPerson,
 		reporter: RawPerson,

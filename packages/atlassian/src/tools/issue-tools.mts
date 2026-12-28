@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { IssueKey } from './issue-key.mts'
-import type { ShownIssue } from './shown-issue.mts'
+import { StatusCategory, type ShownIssue } from './shown-issue.mts'
 
 /** Another issue in passing: a parent, a subtask or a linked issue. */
 export const RelatedIssue = z.object({
@@ -45,6 +45,8 @@ export const IssueData = z.object({
 	summary: z.string(),
 	type: z.string(),
 	status: z.string(),
+	/** The group its status is in; `null` when Jira didn't say. */
+	statusCategory: StatusCategory.nullable(),
 	priority: z.string().nullable(),
 	assignee: z.string().nullable(),
 	reporter: z.string().nullable(),
@@ -67,11 +69,13 @@ export const getIssue = {
 	description: 'Reads a Jira issue with its comments, links and subtasks',
 	input: z.object({ key: IssueKey }),
 	output: IssueData,
-	display: (_input: unknown, { key, url, type, status, summary, assignee, labels }: IssueData): ShownIssue => ({
+	display: (_input: unknown, { key, url, type, status, statusCategory, priority, summary, assignee, labels }: IssueData): ShownIssue => ({
 		key,
 		url,
 		type,
 		status,
+		statusCategory,
+		priority,
 		summary,
 		assignee,
 		labels,

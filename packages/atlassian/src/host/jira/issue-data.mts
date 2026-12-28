@@ -1,8 +1,16 @@
 import type { IssueAttachment, IssueData, IssueLink, RelatedIssue } from '../../tools/issue-tools.mts'
+import type { StatusCategory } from '../../tools/shown-issue.mts'
 import { htmlToMarkdown, type RichTextOptions } from '../html-to-markdown.mts'
 import type { Person } from '../mention.mts'
 import { attachmentIdOf } from './attachments.mts'
 import type { NestedIssue, RawIssue } from './raw-issue.mts'
+
+/** Our names for the groups of statuses, by the key Jira has for each. */
+const statusCategories: ReadonlyMap<string, StatusCategory> = new Map([
+	['new', 'to-do'],
+	['indeterminate', 'in-progress'],
+	['done', 'done'],
+])
 
 /** What an issue's data takes besides Jira's answer: what the host read of its attachments and mentions. */
 export interface IssueDataOptions {
@@ -36,6 +44,7 @@ export function issueData(raw: RawIssue, siteUrl: string, { attachments, people 
 		summary: fields.summary,
 		type: fields.issuetype?.name ?? '',
 		status: fields.status?.name ?? '',
+		statusCategory: statusCategories.get(fields.status?.statusCategory?.key ?? '') ?? null,
 		priority: fields.priority?.name ?? null,
 		assignee: fields.assignee?.displayName ?? null,
 		reporter: fields.reporter?.displayName ?? null,

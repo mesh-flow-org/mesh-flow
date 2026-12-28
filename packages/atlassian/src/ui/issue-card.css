@@ -1,35 +1,158 @@
+/* Jira's own colours, since the page's tokens only have greys. The rest comes from the tokens. */
 .atlassian-issue-card {
+	--issue-surface: #ffffff;
+	--issue-border: #dfe1e6;
+	--issue-hover: #f4f5f7;
+	--issue-text: #172b4d;
+	--issue-subtle: #5e6c84;
+	--issue-neutral-bg: #dfe1e6;
+	--issue-neutral-fg: #42526e;
+	--issue-progress-bg: #deebff;
+	--issue-progress-fg: #0747a6;
+	--issue-done-bg: #e3fcef;
+	--issue-done-fg: #006644;
+
+	@media (prefers-color-scheme: dark) {
+		--issue-surface: #22272b;
+		--issue-border: #38414a;
+		--issue-hover: #2c333a;
+		--issue-text: #dee4ea;
+		--issue-subtle: #9fadbc;
+		--issue-neutral-bg: #454f59;
+		--issue-neutral-fg: #dee4ea;
+		--issue-progress-bg: #09326c;
+		--issue-progress-fg: #cce0ff;
+		--issue-done-bg: #164b35;
+		--issue-done-fg: #baf3db;
+	}
+
 	display: flex;
-	flex-wrap: wrap;
-	gap: var(--space-xs) var(--space-s);
-	max-width: var(--form-width);
-	padding: var(--space-s) var(--space-m);
-	border: var(--line);
-	color: var(--color-fg);
+	flex-direction: column;
+	gap: var(--space-s);
+	padding: 0.75rem var(--space-m);
+	border: 1px solid var(--issue-border);
+	border-radius: 4px;
+	background: var(--issue-surface);
+	box-shadow: 0 1px 2px rgb(9 30 66 / 25%);
+	color: var(--issue-text);
 	text-decoration: none;
 
 	&:any-link:hover {
-		background: var(--color-fill);
+		background: var(--issue-hover);
 	}
 
-	.issue-facts,
-	.issue-summary {
-		flex-basis: 100%;
+	.issue-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-xs) var(--space-s);
 	}
 
-	.issue-facts,
-	.issue-assignee {
-		color: var(--color-muted);
+	.issue-header,
+	.issue-footer {
+		color: var(--issue-subtle);
 		font-size: var(--font-size-small);
 	}
 
-	.issue-summary {
+	.issue-key {
 		font-weight: 600;
+	}
+
+	/* At the right end of their row. */
+	.issue-status,
+	.issue-people {
+		margin-left: auto;
+	}
+
+	.issue-status {
+		padding: 0 var(--space-xs);
+		border-radius: 3px;
+		background: var(--issue-neutral-bg);
+		color: var(--issue-neutral-fg);
+		font-weight: 700;
+		text-transform: uppercase;
+	}
+
+	.issue-status-in-progress {
+		background: var(--issue-progress-bg);
+		color: var(--issue-progress-fg);
+	}
+
+	.issue-status-done {
+		background: var(--issue-done-bg);
+		color: var(--issue-done-fg);
+	}
+
+	.issue-summary {
+		overflow-wrap: anywhere;
 	}
 
 	.issue-label {
 		padding: 0 var(--space-xs);
-		border: var(--line);
-		font-size: var(--font-size-small);
+		border-radius: 3px;
+		background: var(--issue-neutral-bg);
+		color: var(--issue-neutral-fg);
+	}
+
+	.issue-avatar {
+		width: 1.5rem;
+		border-radius: 50%;
+		background: #0052cc;
+		color: #ffffff;
+		font-size: 0.7rem;
+		font-weight: 600;
+		line-height: 1.5rem;
+		text-align: center;
+	}
+
+	.issue-icon {
+		width: 1rem;
+		height: 1rem;
+		border-radius: 3px;
+	}
+
+	.issue-type-bug {
+		background: #e5493a
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='4' fill='white'/%3E%3C/svg%3E");
+	}
+
+	.issue-type-epic {
+		background: #904ee2
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9 2.5 4 9h3.5L7 13.5 12 7H8.5z' fill='white'/%3E%3C/svg%3E");
+	}
+
+	.issue-type-story {
+		background: #63ba3c
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 3.5h6v9L8 9.7l-3 2.8z' fill='white'/%3E%3C/svg%3E");
+	}
+
+	.issue-type-subtask {
+		background: #4bade8
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 3.5h6v6h-6z' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M7 7h5.5v5.5H7z' fill='white'/%3E%3C/svg%3E");
+	}
+
+	.issue-type-task {
+		background: #4bade8
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4.5 8.3 2.4 2.4 4.6-5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+
+	.issue-priority-highest {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 8 5-4 5 4M3 13l5-4 5 4' fill='none' stroke='%23cd1317' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+
+	.issue-priority-high {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 10.5 5-4 5 4' fill='none' stroke='%23e9494a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+
+	.issue-priority-medium {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6h10M3 10.5h10' fill='none' stroke='%23e97f33' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+
+	.issue-priority-low {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 4 5-4' fill='none' stroke='%232684ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+
+	.issue-priority-lowest {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 3.5 5 4 5-4M3 8.5l5 4 5-4' fill='none' stroke='%230065ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 	}
 }

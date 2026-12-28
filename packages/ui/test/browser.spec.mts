@@ -347,8 +347,10 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 			url: 'https://example.atlassian.net/browse/PROJ-123',
 			type: 'Bug',
 			status: 'In Progress',
+			statusCategory: 'in-progress',
+			priority: 'High',
 			summary: 'The dice roll a 7',
-			assignee: 'Ada',
+			assignee: 'Ada Vermeer',
 			labels: ['dice', 'web'],
 		}
 		const { page, url } = await openUi(browser, {
@@ -374,7 +376,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		const links = await page.locator('a.atlassian-issue-card').count()
 
 		// Assert
-		for (const shown of ['PROJ-123 · Bug · In Progress', 'The dice roll a 7', 'Assigned to Ada', 'dice', 'web'])
+		for (const shown of ['PROJ-123', 'Bug', 'In Progress', 'The dice roll a 7', 'High', 'Ada Vermeer', 'dice', 'web'])
 			expect(text).toContain(shown)
 		expect([href, target, relationship]).toEqual([issue.url, '_blank', 'noopener noreferrer'])
 		expect(cards).toBe(2)

@@ -56,8 +56,9 @@ its view. It lands on the call's `-succeeded` event as `display`, next to `resul
   sandbox on the checked output, so the host side doesn't change.
 - Without `display`, nothing changes. Calls from agents get it too (their chips).
 
-For `jiraIssue`, `display` returns `{ key, type, status, summary, assignee, labels, url }`, all
-already in its output.
+For `jiraIssue`, `display` returns `{ key, type, status, statusCategory, priority, summary, assignee,
+labels, url }`, all in its output. `statusCategory` (to do, in progress, done) is new there: Jira
+colours a status by it, and a site names its statuses itself.
 
 ### 2. The contract (`@mesh-flow/ui/connector`)
 
@@ -135,8 +136,8 @@ Page:
 
 ### 5. Atlassian
 
-`ShownIssue`, `display` on `getIssue`, and `IssueCard` with its CSS in the wireframe look, using
-the UI's tokens through `var(--…)`. The first and only view in this step.
+`ShownIssue`, `display` on `getIssue`, and `IssueCard` with its CSS in the look of Jira's
+own cards, light and dark: spacing from the UI's tokens through `var(--…)`, Jira's colours its own. The first and only view in this step.
 
 ## Not in this step
 
