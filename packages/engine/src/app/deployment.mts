@@ -140,7 +140,7 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 	const deploysEnded = fanOut<undefined>()
 	let writing: Promise<unknown> = Promise.resolve()
 	let closed = false
-	/** Stops an image removal under way, which waits for nothing else to finish. */
+	/** Stops an image removal under way, which waits for nothing else to finish, and a look for an image after one. */
 	const closing = new AbortController()
 	/** The image removal under way, if one is. */
 	let removal: Promise<void> | undefined
@@ -253,6 +253,7 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 			}).catch(() => undefined)
 		},
 		afterImageRemoval: async (use, abortSignal) => {
+			if (closed) throw new EngineError('conflict', 'The engine is shutting down.')
 			const bound = AbortSignal.any([abortSignal, closing.signal])
 			await abortable(removal ?? Promise.resolve(), bound)
 			return use(bound)

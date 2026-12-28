@@ -586,7 +586,7 @@ export class Engine {
 	async #assertImageThere(id: string, image: string, action: ArchivedRunAction, abortSignal: AbortSignal): Promise<void> {
 		if (!isBuiltImage(image)) return
 		const there = await this.#deployment.afterImageRemoval(
-			(removedAbortSignal) => abortable(this.#backend.hasImage(image, removedAbortSignal), removedAbortSignal),
+			(lookAbortSignal) => abortable(this.#backend.hasImage(image, lookAbortSignal), lookAbortSignal),
 			abortSignal,
 		)
 		if (there) return
