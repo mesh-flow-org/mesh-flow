@@ -31,8 +31,9 @@ export interface ToolSpecification {
 /** What a tool call returned, and what the run view shows of it: a line from the tool's `describe`, and data from its `display`. */
 export interface ToolOutcome<Output> {
 	readonly output: Output
+	/** The line the tool's `describe` gave, if any. */
 	readonly title: string | undefined
-	/** What the call's own view in the run view shows, when the tool gives a `display`. */
+	/** The data the tool's `display` gave, if any. */
 	readonly display?: unknown
 }
 
@@ -104,10 +105,11 @@ export function tool<Input extends z.ZodType, Output>(
 		 */
 		readonly describe?: (input: z.output<Input>, output: Output) => string
 		/**
-		 * The few fields of a call that its own view in the run view shows, as a small JSON value, for
-		 * a connector that ships one (`@mesh-flow/ui/connector`). The event keeps it whole, unlike the
-		 * result, so it's left out when it's longer than 4000 characters. Without it, or when it
-		 * throws, the run view shows the call's input and result.
+		 * The few fields of a call for a connector's own view of it in the run view
+		 * (`@mesh-flow/ui/connector`), as a small JSON value. The event keeps it whole, unlike the
+		 * result, so it's left out when it's longer than 4000 characters. Without it, or when it throws
+		 * or gives a promise, the run view shows the call's input and result. The caller gets the same
+		 * `output`, so don't change it here, such as by sorting a list in place.
 		 */
 		readonly display?: (input: z.output<Input>, output: Output) => unknown
 	},
