@@ -82,8 +82,8 @@ export const ui = connectorUi({
   this step builds only `jiraIssue`'s. A connector test checks every key is one of its host tools'
   names, so a renamed tool fails there and not silently in the run view.
 - `display` is a zod schema for the event's `display`. `view` is a rooted component that gets
-  `{ display }`, checked, and renders the bar's body. The header and status stay the
-  UI's.
+  `{ display }`, checked, and takes the place of the whole bar, at full width. The UI only adds the
+  time above it.
 - `styles` is the view's CSS as a string; the UI adds each one once, however many cards show. Its
   rules sit under one root class named after the connector (`.atlassian-issue-card { .summary { …
   } }`, CSS nesting, which the UI's minimum browsers support; not `@scope`, which Firefox only
@@ -127,11 +127,11 @@ Page:
   import, a module that isn't a `connectorUi`, or two connectors claiming one tool name: logged and skipped (for a
   claimed name, neither is used). Each view's `styles` goes into one style element in the head,
   once.
-- `Call` keeps its tool name and `display`. `StepBar` renders the view as the body when the tool
-  has one and `display` passes its schema, inside a `try`; otherwise, or when it throws, today's
-  Input/Result. rooted catches what a mount throws, so the UI runs the view's mount itself to see
-  it. A failed call always gets the generic body, so a view never hides an error. A bar with a view
-  has nothing to open or close, since the card is all there is to see.
+- `Call` keeps its tool name and `display`. `StepBar` renders the view instead of the bar when the
+  tool has one and `display` passes its schema, inside a `try`; otherwise, or when it throws,
+  today's bar. rooted catches what a mount throws, so the UI runs the view's mount itself to see
+  it. A failed call always gets the generic bar, so a view never hides an error. A view has no
+  frame around it and nothing to open or close: only the time shows above it, as plain text.
 
 ### 5. Atlassian
 

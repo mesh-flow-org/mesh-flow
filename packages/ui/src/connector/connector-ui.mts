@@ -16,7 +16,7 @@ export interface ToolView<Display extends z.ZodType = z.ZodType> {
 	 * named after the connector and the view, such as `.atlassian-issue-card`.
 	 */
 	readonly styles: string
-	/** The rooted component that shows a call, in place of its input and result. */
+	/** The rooted component that shows a call, in place of its bar. It gets the full width. */
 	readonly view: Component<ToolViewOptions<z.output<Display>>>
 }
 

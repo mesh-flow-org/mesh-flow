@@ -26,6 +26,15 @@ summary.header {
 	color: var(--color-muted);
 }
 
+.view {
+	margin-bottom: var(--space-s);
+}
+
+.time {
+	color: var(--color-muted);
+	text-align: right;
+}
+
 .body {
 	padding: var(--space-s);
 }
