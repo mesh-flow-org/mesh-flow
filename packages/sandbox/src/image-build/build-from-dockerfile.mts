@@ -1,13 +1,13 @@
 import path from 'node:path'
 import {
 	copySourcePath,
-	type Dockerfile,
-	type DockerfileStep,
-	type ImageStart,
 	isCopyPattern,
 	leavesBuildContext,
 	messageOf,
 	writeOciArchive,
+	type Dockerfile,
+	type DockerfileStep,
+	type ImageStart,
 } from '@mesh-flow/sandbox-image'
 import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
