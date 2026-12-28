@@ -1,11 +1,7 @@
 # The sandbox image of the big-repo app: Node.js 26 for the app, git for checkouts, and the .NET 10
 # SDK for the toolchain. Node-based, since the gVisor backend's egress forwarder runs on the image's
-# node. Build it and push it to Docker Hub, which is where every sandbox backend pulls from:
-#
-#   docker build -t <account>/mesh-flow-big-repo:dotnet10 .
-#   docker push <account>/mesh-flow-big-repo:dotnet10
-#
-# then name it in main.mts.
+# node. main.mts names it with `dockerfile({ path: 'Dockerfile' })`, and the engine builds it when
+# the app is deployed: nothing to build or push by hand.
 FROM node:26-bookworm
 
 # The SDK needs ICU, which bookworm has as libicu72.
