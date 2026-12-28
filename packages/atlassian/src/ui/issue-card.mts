@@ -19,10 +19,10 @@ export const IssueCard = component<ToolViewOptions<ShownIssue>>({
 			})
 
 		const children = [
-			text('facts', `${key} · ${type} · ${status}`),
-			text('summary', summary),
-			text('assignee', assignee === null ? 'Unassigned' : `Assigned to ${assignee}`),
-			...labels.map((label) => text('label', label)),
+			text('issue-facts', `${key} · ${type} · ${status}`),
+			text('issue-summary', summary),
+			text('issue-assignee', assignee === null ? 'Unassigned' : `Assigned to ${assignee}`),
+			...labels.map((label) => text('issue-label', label)),
 		]
 		const href = webLink(url)
 		if (href === undefined) {

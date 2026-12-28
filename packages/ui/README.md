@@ -141,7 +141,7 @@ export const ui = connectorUi({
 })
 ```
 
-- The page adds each view's CSS once, for the whole page: keep it under one class named after the connector and the view.
+- The page adds each view's CSS once, for the whole page: keep it under one class named after the connector and the view. Give the classes inside it names of their own too, such as `issue-summary`: the page's `.summary` would reach into the card.
 - What a run shows was written in its sandbox and can carry injected text: set it as `textContent`, never as HTML, and check the scheme of a link.
 - Build `./ui` for the browser as one file, with `@rooted/components`, `@rooted/store` and `zod` external: the page shares its own copies through an import map. Declare those as dependencies or peers. When the page has a version outside the range, the views stay off. Any other dependency goes into the file.
 - The generic bar shows whenever the view can't: the call failed, its `display` doesn't fit the schema, the view throws, or another connector has a view for the same tool. The browser's console says why.

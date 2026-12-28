@@ -180,11 +180,15 @@ function isPublishedSubpath(target: unknown): boolean {
 
 /**
  * Whether a plain `import` loads the subpath: not a JSON file such as `./package.json`, which needs
- * an import attribute, and not one with only types, such as `@mesh-flow/core/markdown`.
+ * an import attribute, not one with only types, such as `@mesh-flow/core/markdown`, and not one for
+ * the browser.
  */
 function isModuleSubpath(subpath: string, target: unknown): boolean {
-	return !subpath.endsWith('.json') && hasModule(target)
+	return !subpath.endsWith('.json') && subpath !== browserSubpath && hasModule(target)
 }
+
+/** Where a connector exports its views, which the UI loads in the browser: Node has no page to make them in. */
+const browserSubpath = './ui'
 
 /** Whether an exports target leads to a module, not only to types. */
 function hasModule(target: unknown): boolean {

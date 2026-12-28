@@ -12,22 +12,22 @@
 		background: var(--color-fill);
 	}
 
-	.facts,
-	.summary {
+	.issue-facts,
+	.issue-summary {
 		flex-basis: 100%;
 	}
 
-	.facts,
-	.assignee {
+	.issue-facts,
+	.issue-assignee {
 		color: var(--color-muted);
 		font-size: var(--font-size-small);
 	}
 
-	.summary {
+	.issue-summary {
 		font-weight: 600;
 	}
 
-	.label {
+	.issue-label {
 		padding: 0 var(--space-xs);
 		border: var(--line);
 		font-size: var(--font-size-small);
