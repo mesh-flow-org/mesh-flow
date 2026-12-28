@@ -35,7 +35,7 @@ Done when:
   mounted by the UI's own `create()`, so it has to be the UI's copy of rooted. The import map only
   names the UI's own modules, never a connector, so it is static and written into `index.html` at
   build time, its hash added to the CSP's `script-src`.
-- **CSS as one style element per connector, not rooted's `cssLoader`.** `cssLoader` is a Vite
+- **CSS as one style element per view, not rooted's `cssLoader`.** `cssLoader` is a Vite
   plugin (it needs `configResolved` and writes `config.base` into each stylesheet's `href`), so
   tsdown can't run it. The CSP already allows inline styles (`style-src 'unsafe-inline'`), which
   covers a style element. The connector keeps its CSS in a `.css` file, imported as a string with
@@ -70,22 +70,24 @@ import { IssueCard } from './issue-card.mts'
 import { ShownIssue } from './shown-issue.mts'
 
 export const ui = connectorUi({
-	styles,
-	tools: {
-		jiraIssue: {
-			display: ShownIssue,
-			view: IssueCard,
-		},
+	jiraIssue: {
+		display: ShownIssue,
+		styles,
+		view: IssueCard,
 	},
 })
 ```
 
+- A key is a tool's name, as its events record it in `tool`. A connector can have a view per tool;
+  this step builds only `jiraIssue`'s. A connector test checks every key is one of its host tools'
+  names, so a renamed tool fails there and not silently in the run view.
 - `display` is a zod schema for the event's `display`. `view` is a rooted component that gets
   `{ input, display }` (both checked) and renders the bar's body. The header and status stay the
   UI's.
-- `styles` is the connector's CSS as a string. Its rules sit under one root class named after the
-  connector (`.atlassian-issue-card { .summary { … } }`, CSS nesting, which the UI's minimum
-  browsers support; not `@scope`, which Firefox only added after the UI's minimum of 119).
+- `styles` is the view's CSS as a string; the UI adds each one once, however many cards show. Its
+  rules sit under one root class named after the connector (`.atlassian-issue-card { .summary { …
+  } }`, CSS nesting, which the UI's minimum browsers support; not `@scope`, which Firefox only
+  added after the UI's minimum of 119).
 - `connectorUi` checks the shape and returns it frozen; it is small and bundled into the
   connector's `ui.mjs`.
 - Tool calls only, from code (bars) and from agents (chips). Nothing else in the run view.
@@ -120,8 +122,8 @@ Page:
   app and every connector view share one rooted and one zod.
 - At startup the page reads `/api/connector-ui` and imports each module. A failed import, a module
   that isn't a `connectorUi`, or two connectors claiming one tool name: logged and skipped (for a
-  claimed name, neither is used). Each loaded connector's `styles` goes into one style element in
-  the head, once.
+  claimed name, neither is used). Each view's `styles` goes into one style element in the head,
+  once.
 - `Call` keeps its tool name and `display`. `StepBar` renders the view as the body when the tool
   has one and `display` passes its schema, inside a `try`; otherwise, or when it throws, today's
   Input/Result. A failed call always gets the generic body, so a view never hides an error. A bar
