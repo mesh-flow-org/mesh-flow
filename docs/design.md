@@ -312,6 +312,22 @@ export default defineMeshFlow({
   parameters as JSON Schema, and the triggers. CI builds the app and deploys it to the engine. The
   sandbox has nothing to set up and only runs `node`, and the engine never runs app code to learn
   what it declares.
+- **A sandbox image can come from a Dockerfile in the app's repo.** `dockerfile({ path })` in
+  place of `image({ name })` names a Dockerfile relative to the app root. It takes a subset of
+  what E2B builds a template from: one stage, `RUN`, `COPY` from the build context, `WORKDIR`,
+  `USER`, `ENV`, and `ARG`, which keeps its default since no build arguments are passed in. There
+  are no build secrets either, since a Dockerfile only installs software and credentials stay
+  outside the sandbox. E2B doesn't take a Dockerfile app yet.
+- **The engine builds that image on deploy.** `mesh-flow build` checks the Dockerfile and packs it
+  with the files its `COPY` steps take into the tarball. The engine builds it with Docker (25 or
+  newer) or Podman, or without either on the sandbox backend itself, and imports it into the
+  backend, so no registry is involved. An image without Node.js 26 or newer fails the deploy.
+  While it builds, runs don't start or continue: a webhook delivery is answered 503 with
+  `Retry-After`, and a schedule's tick is skipped.
+- **A built image is rebuilt and removed by rules.** It is known by the hash of its source and the
+  digest its base tag points at now, so it is built again when either changes, or on
+  `deploy --rebuild`. It is removed once neither the current version nor a run that isn't
+  archived uses it, and an archived run whose image is gone can't be brought back.
 - **An engine runs one app.** One workflow repo, with one `defineMeshFlow` entry, per engine:
   no app names in routes, secrets or run records. A deploy of another app replaces the current
   version; runs keep the version they started on.

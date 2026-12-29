@@ -434,7 +434,7 @@ A trigger listed twice, in the app or across its bundles, is an error.
 
 ### Packages
 
-The sandbox has no network. Package managers in it still restore from the registries the app's `image` lists, with their own config and no changes to a repository. A registry is one of these:
+The sandbox has no network. Package managers in it still restore from the registries the app's sandbox lists, with their own config and no changes to a repository. A registry is one of these:
 
 - A public one, which the package of its ecosystem defines, such as `nugetOrg` from [`@mesh-flow/toolchain-dotnet`](../toolchain-dotnet/README.md) and `npmRegistry` from [`@mesh-flow/toolchain-node`](../toolchain-node/README.md).
 - A connector's own, such as `codeArtifact(...)` from [`@mesh-flow/aws`](../aws/README.md).

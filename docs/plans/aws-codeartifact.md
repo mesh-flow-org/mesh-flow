@@ -153,18 +153,20 @@ package sources stay reachable directly" in the [gateway plan](gateway-tool-call
   CodeArtifact's setup, as the repository's config names it.
 
 The app declares where it restores from, since it's non-secret team config that belongs in git.
-`registries` takes a public registry's name or a CodeArtifact repository:
+`registries` takes a public registry or a CodeArtifact repository:
 
 ```ts
 import { codeArtifact } from '@mesh-flow/aws'
-import { defineMeshFlow, image, userTrigger } from '@mesh-flow/core'
+import { defineMeshFlow, dockerfile, userTrigger } from '@mesh-flow/core'
+import { nugetOrg } from '@mesh-flow/toolchain-dotnet'
+import { develop } from './workflows/develop.mts'
 
 export default defineMeshFlow({
-	sandbox: image({
-		name: sandboxImage,
+	sandbox: dockerfile({
+		path: './Dockerfile',
 		memoryMb: 4096,
 		registries: [
-			'nuget',
+			nugetOrg,
 			codeArtifact({ domain: 'example', owner: '123456789012', region: 'eu-west-1', repository: 'packages' }),
 		],
 	}),
@@ -209,8 +211,9 @@ Stacked PRs, each on the previous one's branch:
    refused, a run's commands finding the proxy in their environment; the backends' conformance
    suite checks there is no network but loopback, and the engine's real-backend CI jobs run
    `npm install` through the proxy in a gVisor and a microsandbox sandbox. `dotnet restore` runs
-   through the proxy on the Linux CI host, which has the SDK; inside a real backend it waits for an
-   image with Node and the .NET SDK (inline Dockerfiles, issue #36).
+   through the proxy on the Linux CI host, which has the SDK; inside a real backend it needs an
+   image with Node and the .NET SDK, which big-repo's Dockerfile now builds on deploy (issue #36).
+   It hasn't run there yet.
 2. `@mesh-flow/aws` host half (built): device flow, session in the credential store,
    `mesh-flow login aws`, role credentials and the CodeArtifact token. Tests against a fake
    SSO/OIDC endpoint; one manual check against your real Identity Center.
