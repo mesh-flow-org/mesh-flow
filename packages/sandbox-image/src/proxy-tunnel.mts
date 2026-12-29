@@ -58,7 +58,7 @@ export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, c
 		if (hasLeft()) return
 		if ('problem' in named) {
 			context.refuse(`Refused a connection to port ${String(target.port)}: ${named.problem}`)
-			refuse(badRequest, named.problem)
+			client.destroy()
 			return
 		}
 		const decision = await context.decide(named.name, target.port)
@@ -74,7 +74,11 @@ export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, c
 		if (upstream === undefined) return
 		// An upstream that fails closes too, which drops the client.
 		upstream.on('error', () => undefined)
-		upstream.once('close', () => client.destroy())
+		upstream.once('close', () => {
+			// One that ended may have left bytes the client is still to read.
+			if (upstream.readableEnded) client.end(drop)
+			else drop()
+		})
 		if (!toAddress) client.write(tunnelOpened)
 		if (named.firstBytes.length > 0) upstream.write(named.firstBytes)
 		upstream.pipe(client)

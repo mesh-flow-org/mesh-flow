@@ -11,8 +11,8 @@ const refusalReasons: Record<BuildNetworkRefusal, (host: string) => string> = {
 
 /**
  * What a build of a sandbox with the network `rules` may reach by name: a host they allow and
- * don't deny. The proxy asks it before it looks the name up, and then refuses this machine and
- * its local networks whatever the name.
+ * don't deny. The proxy asks it before it looks the name up, and then refuses the engine's machine
+ * and its local networks whatever the name.
  */
 export function buildNetworkCheck(rules: readonly BuildNetworkRule[]): CheckHost {
 	return (host) => {

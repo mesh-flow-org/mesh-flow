@@ -26,7 +26,7 @@ E2B builds a template from a Dockerfile with only some of its instructions, and 
 - one `FROM` with an image, without flags, a stage name or variables: no multi-stage builds;
 - `RUN`, as a shell command or a JSON array, without flags such as `--mount` and without heredocs;
 - `COPY` of paths or patterns in the build context, without flags, heredocs, quotes, escapes or variables. It copies files, not empty folders, and a source that `.dockerignore` leaves no file of is refused;
-- `WORKDIR`, `USER`, `ENV` and `ARG`, with variables as `$NAME`, `${NAME}`, `${NAME:-word}` and `${NAME:+word}` (or `-` and `+` without the `:`). Other forms, such as `${NAME%%.*}`, are refused; a `RUN` can use whatever its shell knows.
+- `WORKDIR`, `USER`, `ENV` and `ARG`, with variables as `$NAME`, `${NAME}`, `${NAME:-word}` and `${NAME:+word}` (or `-` and `+` without the `:`). Other forms, such as `${NAME%%.*}`, are refused; a `RUN` can use whatever its shell knows. Give each `ARG` without a default a line of its own.
 
 `ADD`, `CMD`, `ENTRYPOINT`, `EXPOSE`, `VOLUME`, `HEALTHCHECK`, `LABEL`, `SHELL` and the rest are refused, each with why, and so are parser directives such as `# syntax=` and a line that ends in two backslashes. No build arguments are passed in, but an `ARG` without a default that names a platform argument of BuildKit's, such as `ARG TARGETARCH`, gets its value. There are no build secrets: whatever needs a credential goes through the gateway when a run needs it.
 
@@ -67,7 +67,7 @@ console.log(`Building on ${pinned}`)
 
 A build reaches the network only through a build proxy, which the engine starts for each build. It asks `checkHost` about a host's name first, so a name it refuses is never looked up, then resolves the name itself, asks `checkDestination` about the addresses, connects to the address it checked, and logs what it reached and what it refused. A refusal answers 403, and a destination it can't look up or reach, or a check that fails, 502.
 
-The engine's host check is the network of the app's `dockerfile({ build: { network } })` (see [`@mesh-flow/core`](../core/README.md)); `anyHost` leaves every name to the destination check. `internetOnly` refuses this machine and its local networks, such as the cloud's metadata address.
+The engine's host check is the network of the app's `dockerfile({ build: { network } })` (see [`@mesh-flow/core`](../core/README.md)); `anyHost` leaves every name to the destination check. `internetOnly` refuses the engine's machine and its local networks, such as the cloud's metadata address.
 
 A `CONNECT` to an address, as a backend that resolves names itself sends, is answered first and then goes by the name the client sends in it, in its TLS ClientHello or its HTTP `Host`: one that names no host that way, or stops sending before it does, is dropped. A plain HTTP request goes to the first checked address that answers, on a connection of its own, and a body sent in chunks goes on in chunks. A backend gets its endpoints: a Unix socket (a named pipe on Windows), which the forwarder in a build sandbox forwards `127.0.0.1:3128` to, and a loopback address for a backend that proxies a sandbox's connections itself.
 

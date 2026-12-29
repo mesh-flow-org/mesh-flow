@@ -59,7 +59,7 @@ describe('internetOnly', () => {
 		const checked = await internetOnly(destination, abortSignal)
 
 		// Assert
-		expect(checked).toEqual({ allowed: false, reason: 'registry.example is 127.0.0.1, on this machine or a local network.' })
+		expect(checked).toEqual({ allowed: false, reason: "registry.example is 127.0.0.1, on the engine's machine or a local network." })
 	})
 
 	test('lets a host on the internet through', async ({ abortSignal }) => {

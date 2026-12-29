@@ -15,7 +15,7 @@ import { maximumRecordLength, recordHeaderLength } from '../src/server-name-in.m
 /** How soon the proxy has to have stopped, or dropped a connection. */
 const promptly = duration.of('2s')
 
-/** How long a check that settles late gets to open something, if it wrongly could. */
+/** How long a check that settles late gets to open something, if it wrongly could, and how long a slow client waits. */
 const settleTime = duration.of('500ms')
 
 /** A port nothing is expected to listen on, for a target the check refuses anyway. */
@@ -26,6 +26,15 @@ const ok = 200
 
 /** A body length longer than the part a destination that breaks off sends. */
 const promisedLength = 100
+
+/** An HTTP answer's status for an upload the server won't take. */
+const contentTooLarge = 413
+
+/** More than the sockets between a client and a server hold, so an upload that isn't read stops. */
+const largeUploadLength = 30_000_000
+
+/** Downloads around what the sockets of a tunnel hold, some of which end while a slow client still has bytes to read. */
+const slowDownloadLengths = Array.from({ length: 100 }, (_, index) => 8 * 1024 * (index + 1))
 
 /** A documentation address, which nothing listens on: a tunnel to it only uses the name sent in it. */
 const unreachableAddress = '192.0.2.1'
@@ -102,6 +111,23 @@ async function httpServer(handler: RequestListener, { everyInterface = false } =
 	return { port: portOf(server) }
 }
 
+/** A TCP server on loopback that handles each connection with `handler`, for what an HTTP server wouldn't send or show. */
+async function rawServer(handler: (socket: Socket) => void): Promise<{ readonly port: number }> {
+	const server = createServer((socket) => {
+		socket.on('error', () => undefined)
+		onTestFinished(() => {
+			socket.destroy()
+		})
+		handler(socket)
+	})
+	server.listen(0)
+	await once(server, 'listening')
+	onTestFinished(() => {
+		server.close()
+	})
+	return { port: portOf(server) }
+}
+
 /** An HTTP server on loopback that answers with the `Host` it was sent and the path it was asked for. */
 async function echoingHttpServer(): Promise<{ readonly port: number }> {
 	return await httpServer((incoming, response) => response.end(`${incoming.headers.host ?? ''} ${incoming.url ?? ''}`))
@@ -128,7 +154,9 @@ async function openTunnel(socket: string, target: string): Promise<OpenedTunnel>
 	const connecting = request({ socketPath: socket, method: 'CONNECT', path: target })
 	connecting.end()
 	const { promise, resolve } = Promise.withResolvers<OpenedTunnel>()
-	connecting.once('connect', (response: IncomingMessage, tunnelSocket: Socket) => {
+	connecting.once('connect', (response: IncomingMessage, tunnelSocket: Socket, head: Buffer) => {
+		// What the destination sent right away came with the answer.
+		tunnelSocket.unshift(head)
 		onTestFinished(() => {
 			tunnelSocket.destroy()
 		})
@@ -233,6 +261,97 @@ describe('startBuildProxy', () => {
 		// Assert
 		expect(answer).toContain('answered')
 		expect(asked).toEqual(['GET /'])
+	})
+
+	test("sends a body's length on when Connection names it, so the body is no request of its own", async ({ abortSignal }) => {
+		// Arrange
+		let received = ''
+		const server = await rawServer((socket) => {
+			socket.on('data', (data) => {
+				received += data.toString('utf8')
+				if (received.includes(smuggled)) socket.end('HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n')
+			})
+		})
+		const proxy = await testProxy({ abortSignal })
+		const smuggled = 'GET /secret HTTP/1.1\r\nHost: other.example\r\n\r\n'
+		const client = connectThroughLoopback(proxy.address)
+
+		// Act
+		client.write(
+			[
+				`GET http://127.0.0.1:${String(server.port)}/ HTTP/1.1`,
+				'Host: proxy.example',
+				`Content-Length: ${String(smuggled.length)}`,
+				'Connection: close, content-length',
+				'',
+				smuggled,
+			].join('\r\n'),
+		)
+		await client.toArray()
+
+		// Assert
+		expect(received).toContain(`content-length: ${String(smuggled.length)}\r\n`)
+	})
+
+	test("answers 502 for an answer that can't be passed on, and goes on", async ({ abortSignal }) => {
+		// Arrange
+		const proxy = await testProxy({ abortSignal })
+		const servers = await Promise.all(
+			['099 Low', '000 None', '101 Switching Protocols'].map((status) =>
+				rawServer((socket) => socket.once('data', () => socket.end(`HTTP/1.1 ${status}\r\n\r\n`))),
+			),
+		)
+
+		// Act
+		const answers = await Promise.all(
+			servers.map(({ port }) => settlesWithin(throughLoopback(proxy.address, `http://127.0.0.1:${String(port)}/`), promptly)),
+		)
+
+		// Assert
+		expect(answers.map(({ status }) => status)).toEqual([badGateway, badGateway, badGateway])
+	})
+
+	test("takes the rest of an upload the destination doesn't wait for", async ({ abortSignal }) => {
+		// Arrange
+		const server = await rawServer((socket) =>
+			socket.once('data', () => {
+				socket.pause()
+				socket.write(`HTTP/1.1 ${String(contentTooLarge)} Content Too Large\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+			}),
+		)
+		const proxy = await testProxy({ abortSignal })
+		const [host, port] = proxy.address.split(':')
+		const uploading = request({ host, port: Number(port), method: 'POST', path: `http://127.0.0.1:${String(server.port)}/` })
+		const { promise: answered, resolve } = Promise.withResolvers<IncomingMessage>()
+		uploading.once('response', resolve)
+		const uploaded = once(uploading, 'finish')
+
+		// Act
+		uploading.end(Buffer.alloc(largeUploadLength))
+
+		// Assert
+		await expect(settlesWithin(uploaded, promptly)).resolves.toBeDefined()
+		const answer = await settlesWithin(answered, promptly)
+		expect(answer.resume().statusCode).toBe(contentTooLarge)
+	})
+
+	test('gives a client that reads slowly all a tunnel brought before its other end closed', async ({ abortSignal }) => {
+		// Arrange
+		const proxy = await testProxy({ abortSignal })
+		const tunnels = await Promise.all(
+			slowDownloadLengths.map(async (length) => {
+				const { port } = await rawServer((socket) => socket.end(Buffer.alloc(length)))
+				return (await openTunnel(proxy.socket, `localhost:${String(port)}`)).socket
+			}),
+		)
+
+		// Act
+		for (const socket of tunnels) socket.pause()
+		await setTimeout(settleTime.to('ms'))
+		const received = await Promise.all(tunnels.map(async (socket) => Buffer.concat(await socket.toArray()).length))
+
+		// Assert
+		expect(received).toEqual(slowDownloadLengths)
 	})
 
 	test('refuses what its check refuses, with the reason, and logs it', async ({ abortSignal }) => {

@@ -322,10 +322,10 @@ export default defineMeshFlow({
   with the files its `COPY` steps take into the tarball. The engine builds it on the sandbox backend
   itself, the same on every machine, and imports it into the backend, so no registry is involved.
   Docker and Podman aren't used (see [decisions](decisions.md#sandboxes)): the backend pulls the
-  base image itself, without the registry logins of the engine's machine, so it has to be pullable without
-  credentials, and on gVisor it has to come from Docker Hub. An image without Node.js 26 or newer
-  fails the deploy. While the image builds, runs don't start or continue: a webhook delivery is
-  answered 503 with `Retry-After`, and a schedule's tick is skipped.
+  base image itself, without the registry logins of the engine's machine, so it has to be pullable
+  without credentials, and on gVisor it has to come from Docker Hub. An image without Node.js 26 or
+  newer fails the deploy. While the image builds, runs don't start or continue: a webhook delivery
+  is answered 503 with `Retry-After`, and a schedule's tick is skipped.
 - **A build reaches the network only through the engine's build proxy.** The build sandbox has no
   network of its own: the engine runs a proxy per build, which checks every host by name before it
   resolves it, then checks the addresses and refuses the engine's machine and its local networks,

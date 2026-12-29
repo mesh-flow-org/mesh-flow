@@ -283,9 +283,9 @@ interface ImportCheckedOptions {
 }
 
 /**
- * Imports the image in `archive`, checks it as {@link checkSandboxImage} does, and remembers it. An image that fails the
- * check, or whose import, check or record doesn't finish, is removed again, so it's never taken for
- * one that passed, nor left behind with nothing that names it.
+ * Imports the image in `archive`, checks it as {@link checkSandboxImage} does, and remembers it. An
+ * image that fails the check, or whose import, check or record doesn't finish, is removed again, so
+ * it's never taken for one that passed, nor left behind with nothing that names it.
  */
 async function importChecked({ backend, archive, specification, remember, layout, abortSignal }: ImportCheckedOptions): Promise<void> {
 	try {

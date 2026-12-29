@@ -26,7 +26,7 @@ export const anyHost: CheckHost = () => ({ allowed: true })
 export type CheckDestination = (destination: BuildDestination, abortSignal: AbortSignal) => Promise<DestinationDecision>
 
 /**
- * Subnets that aren't the internet: this machine, its local networks, link-local, shared and
+ * Subnets that aren't the internet: the engine's machine, its local networks, link-local, shared and
  * benchmarking address space, IETF protocol assignments, multicast, the unspecified address, the
  * IPv6 forms that hold an IPv4 address (`::/96`, which also takes the unspecified address and
  * loopback, and `::ffff:0:0:0/96`), those that reach IPv4 through a gateway (NAT64, 6to4, its relay
@@ -71,8 +71,8 @@ function blockListOf(subnets: typeof localSubnets): BlockList {
 const ipv4MappedIpv6 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i
 
 /**
- * Whether `address` is on this machine or a local network rather than on the internet. Text that
- * isn't an IP address counts as local, so nothing unchecked gets through.
+ * Whether `address` is on the engine's machine or a local network rather than on the internet. Text
+ * that isn't an IP address counts as local, so nothing unchecked gets through.
  */
 export function isLocalAddress(address: string): boolean {
 	const family = isIP(address)
@@ -83,7 +83,7 @@ export function isLocalAddress(address: string): boolean {
 }
 
 /**
- * The default check: a build reaches the internet, and nothing on this machine or its local
+ * The default check: a build reaches the internet, and nothing on the engine's machine or its local
  * networks. Blocklists of known-bad hosts and addresses go in a check of their own, in front of it.
  */
 export const internetOnly: CheckDestination = (destination) => {
@@ -91,6 +91,6 @@ export const internetOnly: CheckDestination = (destination) => {
 	return Promise.resolve(
 		local === undefined
 			? { allowed: true }
-			: { allowed: false, reason: `${destination.host} is ${local}, on this machine or a local network.` },
+			: { allowed: false, reason: `${destination.host} is ${local}, on the engine's machine or a local network.` },
 	)
 }

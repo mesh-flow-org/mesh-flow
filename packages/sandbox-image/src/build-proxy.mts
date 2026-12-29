@@ -9,7 +9,7 @@ import { destinationDecider } from './proxy-decision.mts'
 import { forwardRequest } from './proxy-forward.mts'
 import { tunnel } from './proxy-tunnel.mts'
 
-/** What a {@link startBuildProxy} serves, and how it decides. */
+/** How {@link startBuildProxy} decides what a build may reach, where it logs that, and what stops it. */
 export interface BuildProxyOptions {
 	/** Whether a build step may reach a host by its name, asked before the name is looked up. */
 	readonly checkHost: CheckHost
