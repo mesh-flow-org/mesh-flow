@@ -29,8 +29,8 @@ export interface WatchAppOptions {
  * aborts. Changes while a call is going lead to one more call after it, however many there were;
  * a call that fails doesn't stop the next. `node_modules`, `.git` and `.mesh-flow` aren't watched
  * at all, so a large dependency tree costs no watches. What fails goes to `log`; when the watch
- * itself fails, watching stops and `stopped` is called. Gives a function that calls `changed` as a
- * change would, for the first build, and waits until there is nothing more to build.
+ * itself fails, watching stops and `stopped` is called. Returns a function that calls `changed` right
+ * away, for the first build, or once more after a call that is going already.
  */
 export async function watchApp(options: WatchAppOptions): Promise<() => Promise<void>> {
 	const { directory, changed, log, abortSignal } = options
@@ -40,7 +40,7 @@ export async function watchApp(options: WatchAppOptions): Promise<() => Promise<
 	let again = false
 
 	const changedMeanwhile = () => again
-	const run = async () => {
+	const callNow = async () => {
 		if (running) {
 			again = true
 			return
@@ -60,7 +60,7 @@ export async function watchApp(options: WatchAppOptions): Promise<() => Promise<
 	}
 	const settle = () => {
 		clearTimeout(timer)
-		timer = setTimeout(() => void run(), settleTime.to('ms'))
+		timer = setTimeout(() => void callNow(), settleTime.to('ms'))
 	}
 	const stop = () => {
 		clearTimeout(timer)
@@ -105,5 +105,5 @@ export async function watchApp(options: WatchAppOptions): Promise<() => Promise<
 	for (const entry of await readdir(directory, { withFileTypes: true })) if (entry.isDirectory()) watchFolder(entry.name)
 	if (abortSignal.aborted) stop()
 	else abortSignal.addEventListener('abort', stop, { once: true })
-	return run
+	return callNow
 }

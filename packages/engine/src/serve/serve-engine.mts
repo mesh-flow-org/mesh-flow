@@ -146,6 +146,20 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 		void api(request, response)
 	}
 
+	/**
+	 * Closes both at once: a deploy may be importing an image, which only the backend's close stops,
+	 * and waiting for it first would take the time that running runs have to pause.
+	 */
+	const closeDeploymentAndEngine = async (deadlines: CloseDeadlines) => {
+		const deploymentClosed = settleWithin(deployment.close(), deadlines.backend)
+		try {
+			await engine.close(deadlines)
+		} finally {
+			// A deploy that was under way when the servers closed ends before the home is let go.
+			await deploymentClosed
+		}
+	}
+
 	let webhooks: { server: Server; url: string } | undefined
 	if (options.webhooks) {
 		const secrets = openWebhookSecrets(gatewayHome.credentials)
@@ -158,8 +172,7 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 		} catch (error) {
 			scheduler.close()
 			await closeServer(server)
-			await deployment.close()
-			await engine.close({ pause: closeStep.toAbortSignal(), backend: closeStep.toAbortSignal() })
+			await closeDeploymentAndEngine({ pause: closeStep.toAbortSignal(), backend: closeStep.toAbortSignal() })
 			await unlock()
 			throw error
 		}
@@ -170,15 +183,7 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 		try {
 			await Promise.all([closeServer(server), webhooks ? closeServer(webhooks.server) : undefined])
 			scheduler.close()
-			// Both at once: a deploy may be importing an image, which only the backend's close stops, and
-			// waiting for it first would take the time that running runs have to pause.
-			const deploymentClosed = settleWithin(deployment.close(), deadlines.backend)
-			try {
-				await engine.close(deadlines)
-			} finally {
-				// A deploy that was under way when the servers closed ends before the home is let go.
-				await deploymentClosed
-			}
+			await closeDeploymentAndEngine(deadlines)
 		} finally {
 			// Reported, not thrown: an error closing the engine is the one to see.
 			await unlock().catch((error: unknown) => {

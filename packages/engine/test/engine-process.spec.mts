@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import type { SandboxBackend } from '@mesh-flow/sandbox'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { controlClient } from '../src/control/control-client.mts'
@@ -15,6 +15,9 @@ import { hostBackend, hostSandboxLayout, isAlive, pidsOf } from './support/host-
 import { deployThroughApi, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal
+
+/** How soon an engine with a run to pause has to close: well within its deadlines. */
+const promptly = duration.of('5s')
 
 const ask = runtimeScript(`
 mailbox.send({ type: 'request', request: { kind: 'input', id: 'story', question: 'Which story?', fields: {} } })
@@ -125,7 +128,7 @@ describe.skipIf(process.platform !== 'linux')('the engine as a process', () => {
 		await importing.promise
 
 		// Act
-		await served.close(closeDeadlines())
+		await settlesWithin(served.close(closeDeadlines()), promptly)
 
 		// Assert
 		expect(served.engine.get(run.id).status).toBe('paused')
