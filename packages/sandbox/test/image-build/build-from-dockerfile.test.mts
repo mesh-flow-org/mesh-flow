@@ -176,6 +176,21 @@ describe('buildFromDockerfile', () => {
 		expect(await configOf(archive, abortSignal)).toMatchObject({ config: { Env: ['PATH=/usr/bin', 'BASE=yes', 'A=after', 'B=before'] } })
 	})
 
+	test('keeps a quoted or escaped $ in an ENV value, as a Docker build does', async ({ abortSignal }) => {
+		// Arrange
+		const dockerfile = dockerfileOf(`FROM node:26-slim\nENV A='$BASE' B=\\$BASE C="$BASE x"\n`)
+		const { sandbox } = await recordingSandbox()
+		const archive = path.join(await temporaryDirectory(), 'image.tar')
+
+		// Act
+		await buildFromDockerfile({ dockerfile, sandbox, archive, log: () => undefined, abortSignal })
+
+		// Assert
+		expect(await configOf(archive, abortSignal)).toMatchObject({
+			config: { Env: ['PATH=/usr/bin', 'BASE=yes', 'A=$BASE', 'B=$BASE', 'C=yes x'] },
+		})
+	})
+
 	test('refuses a COPY source that leaves the build context', async ({ abortSignal }) => {
 		// Arrange
 		const dockerfile = dockerfileOf('FROM node:26-slim\nCOPY ../../etc/passwd /copied\n')
@@ -233,5 +248,30 @@ describe('expandVariables', () => {
 
 		// Assert
 		expect(expanded).toBe('/root/bin:/usr/bin::$LITERAL')
+	})
+
+	test('keeps what single quotes hold, expands in double quotes, and takes the quotes and escapes out', () => {
+		// Arrange
+		const variables = { NAME: 'world' }
+		const values = [`'$NAME'`, '"$NAME and \\$NAME"', 'a\\ b', '"a\\b"', `"it's"`, `'say "hi"'`]
+
+		// Act
+		const expanded = values.map((value) => expandVariables(value, variables))
+
+		// Assert
+		expect(expanded).toEqual(['$NAME', 'world and $NAME', 'a b', 'a\\b', "it's", 'say "hi"'])
+	})
+
+	test('takes a default for a variable that is not set or empty, and an alternative for one that is', () => {
+		// Arrange
+		const variables = { SET: 'yes', EMPTY: '' }
+
+		// Act
+		const expanded = ['${SET:-no}', '${EMPTY:-no}', '${MISSING:-no}', '${SET:+on}', '${EMPTY:+on}'].map((value) =>
+			expandVariables(value, variables),
+		)
+
+		// Assert
+		expect(expanded).toEqual(['yes', 'no', 'no', 'on', ''])
 	})
 })

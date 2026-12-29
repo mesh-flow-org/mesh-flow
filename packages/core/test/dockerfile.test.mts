@@ -44,4 +44,15 @@ describe('dockerfile', () => {
 		// Assert
 		for (const refusal of refusals) expect(refusal).toThrow(/has to be in the app's folder/)
 	})
+
+	test('refuses an empty path or context', () => {
+		// Arrange
+		const empty = [{ path: '' }, { path: 'Dockerfile', context: ' ' }]
+
+		// Act
+		const refusals = empty.map((options) => () => dockerfile(options))
+
+		// Assert
+		for (const refusal of refusals) expect(refusal).toThrow(/is empty: name a path in the app's folder/)
+	})
 })

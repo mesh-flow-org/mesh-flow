@@ -15,7 +15,7 @@ E2B builds a template from a Dockerfile with only some of its instructions, and 
 
 - one `FROM` with an image, without flags, a stage name or variables: no multi-stage builds;
 - `RUN`, as a shell command or a JSON array, without flags such as `--mount` and without heredocs;
-- `COPY` of paths or patterns in the build context, without flags, heredocs, quotes or variables;
+- `COPY` of paths or patterns in the build context, without flags, heredocs, quotes or variables. It copies files, not empty folders, and a source that `.dockerignore` leaves no file of is refused;
 - `WORKDIR`, `USER`, `ENV` and `ARG`.
 
 `ADD`, `CMD`, `ENTRYPOINT`, `EXPOSE`, `VOLUME`, `HEALTHCHECK`, `LABEL`, `SHELL` and the rest are refused, each with why, and so are parser directives such as `# syntax=`. There are no build arguments and no build secrets: whatever needs a credential goes through the gateway when a run needs it.
@@ -26,14 +26,14 @@ import { duration } from '@mesh-flow/duration'
 import { contextFiles, imageSourceHash, readDockerfile } from '@mesh-flow/sandbox-image'
 
 const abortSignal = duration.of('1m').toAbortSignal()
-const text = await readFile('sandbox/Dockerfile', 'utf8')
-const reading = readDockerfile(text)
+const dockerfileText = await readFile('sandbox/Dockerfile', 'utf8')
+const reading = readDockerfile(dockerfileText)
 if (!reading.success) throw new Error(reading.problems.join('\n'))
 
-const files = await contextFiles('sandbox', reading.dockerfile, abortSignal)
-if (!files.success) throw new Error(files.problems.join('\n'))
+const reached = await contextFiles('sandbox', reading.dockerfile, abortSignal)
+if (!reached.success) throw new Error(reached.problems.join('\n'))
 
-const hash = await imageSourceHash(text, files.files, abortSignal)
+const hash = await imageSourceHash(dockerfileText, reached.files, abortSignal)
 ```
 
 ## Building the image

@@ -1,5 +1,6 @@
 import { Arg, Copy, DockerfileParser, Env, ModifiableInstruction, Run, type Instruction } from 'dockerfile-ast'
 import type { Dockerfile, DockerfileStep } from './dockerfile.mts'
+import { dockerfileLines, joinContinuations, textIn, type DockerfileRange } from './dockerfile-text.mts'
 
 /** What {@link readDockerfile} makes of a Dockerfile: the file, or each line it can't take. */
 export type DockerfileReading =
@@ -47,6 +48,7 @@ const leftOut: Readonly<Record<string, string>> = {
  */
 export function readDockerfile(text: string): DockerfileReading {
 	const parsed = DockerfileParser.parse(text)
+	const lines = dockerfileLines(text)
 	const problems: string[] = parsed.getDirectives().map((directive) => {
 		const line = directive.getRange().start.line + 1
 		return `line ${String(line)}: parser directives such as # ${directive.getName()}= aren't supported.`
@@ -77,9 +79,9 @@ export function readDockerfile(text: string): DockerfileReading {
 			addProblem(`${keyword} comes before FROM.`)
 			continue
 		}
-		const step = stepOf(instruction, keyword, line)
-		if ('problem' in step) addProblem(step.problem)
-		else steps.push(step)
+		const made = stepsOf(instruction, keyword, line, lines)
+		if ('problem' in made) addProblem(made.problem)
+		else steps.push(...made)
 	}
 	if (!sawFrom) problems.push('there is no FROM.')
 	if (base === undefined || problems.length > 0) return { success: false, problems }
@@ -101,9 +103,25 @@ function fromImage(instruction: Instruction): string | Problem {
 	return image
 }
 
-/** The step an instruction after `FROM` makes, or why it's outside the subset. */
-function stepOf(instruction: Instruction, keyword: string, line: number): DockerfileStep | Problem {
-	const content = instruction.getArgumentsContent() ?? ''
+/**
+ * The steps an instruction after `FROM` makes, or why it's outside the subset. Values are as
+ * written, with their quotes and escapes, which the build reads as it expands their variables.
+ */
+function stepsOf(instruction: Instruction, keyword: string, line: number, lines: readonly string[]): readonly DockerfileStep[] | Problem {
+	const step = stepOf(instruction, keyword, line, lines)
+	if ('problem' in step) return step
+	return 'kind' in step ? [step] : step
+}
+
+/** The step, or steps, an instruction after `FROM` makes, or why it's outside the subset. */
+function stepOf(
+	instruction: Instruction,
+	keyword: string,
+	line: number,
+	lines: readonly string[],
+): DockerfileStep | readonly DockerfileStep[] | Problem {
+	const content = argumentsText(instruction, lines)
+	const raw = (range: DockerfileRange | null) => (range === null ? '' : joinContinuations(textIn(lines, range)))
 	switch (keyword) {
 		case 'RUN': {
 			const [flag] = flagNames(instruction)
@@ -133,13 +151,21 @@ function stepOf(instruction: Instruction, keyword: string, line: number): Docker
 		case 'ENV': {
 			const variables: Record<string, string> = {}
 			const properties = instruction instanceof Env ? instruction.getProperties() : []
-			for (const property of properties) variables[property.getName()] = property.getValue() ?? ''
+			for (const property of properties) {
+				const valueRange = property.getValueRange()
+				if (valueRange === null)
+					return { problem: `ENV gives each variable a value: ${property.getName()} has none, such as ${property.getName()}=value.` }
+				variables[property.getName()] = raw(valueRange)
+			}
 			return Object.keys(variables).length === 0 ? { problem: 'ENV sets no variable.' } : { kind: 'env', variables, line }
 		}
 		case 'ARG': {
-			const property = instruction instanceof Arg ? instruction.getProperty() : null
-			if (property === null) return { problem: 'ARG names no variable.' }
-			return { kind: 'arg', name: property.getName(), defaultValue: property.getValue() ?? undefined, line }
+			const properties = instruction instanceof Arg ? instruction.getProperties() : []
+			if (properties.length === 0) return { problem: 'ARG names no variable.' }
+			return properties.map((property) => {
+				const valueRange = property.getValueRange()
+				return { kind: 'arg', name: property.getName(), defaultValue: valueRange === null ? undefined : raw(valueRange), line }
+			})
 		}
 		default:
 			return { problem: `${keyword} isn't an instruction mesh-flow knows.` }
@@ -166,12 +192,22 @@ function execForm(content: string): string | readonly string[] | undefined {
 	}
 }
 
-/** The names of an instruction's `--` flags, without the dashes. */
+/**
+ * An instruction's arguments as one line, as a Docker build reads them: after its keyword and
+ * flags, its continued lines joined, without the comment lines between them.
+ */
+function argumentsText(instruction: Instruction, lines: readonly string[]): string {
+	const flags = instruction instanceof ModifiableInstruction ? instruction.getFlags() : []
+	const start = flags.at(-1)?.getRange().end ?? instruction.getInstructionRange().end
+	return joinContinuations(textIn(lines, { start, end: instruction.getRange().end })).trim()
+}
+
+/** The names of an instruction's flags, such as `mount` for `--mount`, without the dashes. */
 function flagNames(instruction: Instruction): readonly string[] {
 	return instruction instanceof ModifiableInstruction ? instruction.getFlags().map((flag) => flag.getName()) : []
 }
 
-/** Whether a `RUN` or `COPY` has a heredoc (`<<EOF`). */
+/** Whether a `RUN` or `COPY` has a heredoc, such as `<<EOF`. */
 function hasHeredoc(instruction: Instruction): boolean {
 	return (instruction instanceof Run || instruction instanceof Copy) && instruction.getHeredocs().length > 0
 }
