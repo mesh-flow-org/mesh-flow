@@ -35,32 +35,32 @@ interface Rule {
 
 /** The `.dockerignore` of the build context in `directory`, which leaves out nothing when it isn't there. */
 export async function readDockerignore(directory: string, abortSignal: AbortSignal): Promise<DockerignoreReading> {
-	const text = await textIfThere(path.join(directory, dockerignoreFile))
+	const content = await contentIfThere(path.join(directory, dockerignoreFile))
 	abortSignal.throwIfAborted()
-	return parseDockerignore(text)
+	return parseDockerignore(content)
 }
 
 /**
- * What the text `content` of a `.dockerignore` leaves out, as Docker reads it on Linux: the last rule that
+ * What the `content` of a `.dockerignore` leaves out, as Docker reads it on Linux: the last rule that
  * matches a path, or a folder it's in, decides, and an exception only takes back what an earlier rule
  * leaves out. So `!config` after `*.env` takes back nothing in `config`, which isn't left out itself.
  */
 export function parseDockerignore(content: string): DockerignoreReading {
 	const problems: string[] = []
 	const rules: Rule[] = []
-	for (const [index, text] of content
+	for (const [index, line] of content
 		.replace(/^\uFEFF/, '')
 		.split(/\r?\n/)
 		.entries()) {
-		const written = text.trim()
-		if (text.startsWith('#') || written === '') continue
+		const written = line.trim()
+		if (line.startsWith('#') || written === '') continue
 		const isException = written.startsWith(exceptionMark)
 		const pattern = rulePattern(isException ? written.slice(exceptionMark.length) : written)
 		const matches = ruleMatcher(pattern)
-		const line = `line ${String(index + 1)}`
+		const place = `line ${String(index + 1)}`
 		if (isException && (pattern === '' || pattern === '/'))
-			problems.push(`${line}: ${written} takes nothing back: name a path after the !.`)
-		else if (matches === undefined) problems.push(`${line}: ${written} isn't a pattern: ${patternRule}.`)
+			problems.push(`${place}: ${written} takes nothing back: name a path after the !.`)
+		else if (matches === undefined) problems.push(`${place}: ${written} isn't a pattern: ${patternRule}.`)
 		else rules.push({ pattern, isException, matches })
 	}
 	if (problems.length > 0) return { success: false, problems }
@@ -96,6 +96,7 @@ function leavesOut(rules: readonly Rule[]): Dockerignore['leavesOut'] {
 		const matched = new Set<Rule>()
 		let isLeftOut = false
 		for (const candidate of foldersAndSelf(relative)) {
+			// Decided afresh for each folder, from the rules that matched so far.
 			isLeftOut = false
 			for (const rule of rules) {
 				if (rule.isException === isLeftOut && rule.matches(candidate)) matched.add(rule)
@@ -112,8 +113,8 @@ function couldTakeBackIn(rules: readonly Rule[]): Dockerignore['couldTakeBackIn'
 	return (folder) => starts.some((start) => isInFolder(start, folder) || isInFolder(folder, start))
 }
 
-/** The text of `file`, a small one, read whole, or `''` when it isn't there. */
-async function textIfThere(file: string): Promise<string> {
+/** The content of `file`, a small one, read whole, or `''` when it isn't there. */
+async function contentIfThere(file: string): Promise<string> {
 	try {
 		return await readFile(file, 'utf8')
 	} catch (error) {

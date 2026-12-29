@@ -187,6 +187,23 @@ describe('packImageSource', () => {
 		expect(packed).toEqual({ success: false, problems: ["sandbox/Dockerfile in the app's folder isn't a folder."] })
 	})
 
+	test('names the .dockerignore for a rule that is no pattern', async ({ abortSignal }) => {
+		// Arrange
+		const root = await temporaryDirectory()
+		await mkdir(path.join(root, 'sandbox'))
+		await writeFile(path.join(root, 'sandbox', 'Dockerfile'), dockerfileText)
+		await writeFile(path.join(root, 'sandbox', '.dockerignore'), '[a\n')
+
+		// Act
+		const packed = await packImageSource(root, sandboxDescription, await temporaryDirectory(), abortSignal)
+
+		// Assert
+		expect(packed).toEqual({
+			success: false,
+			problems: [expect.stringMatching(/^sandbox\/\.dockerignore, line 1: \[a isn't a pattern/)],
+		})
+	})
+
 	test('stops when its abort signal aborts while it packs', async () => {
 		// Arrange
 		const root = await temporaryDirectory()
