@@ -29,6 +29,18 @@ describe('dockerPatternMatcher', () => {
 		expect(matched).toEqual(matching)
 	})
 
+	test('reads several ** in a row as one, so a deep path that does not match is not slow', () => {
+		// Arrange
+		const matches = dockerPatternMatcher(`${'**/'.repeat(12)}b`)
+
+		// Act
+		const deep = matches?.(`${'a/'.repeat(60)}c`)
+		const named = matches?.('a/a/b')
+
+		// Assert
+		expect([deep, named]).toEqual([false, true])
+	})
+
 	test('takes no class that is empty, open, out of order or has a loose dash, and no escape of nothing', () => {
 		// Arrange
 		const patterns = ['[a', '[]', 'a[^]', '[z-a]', '[a-]', '[-a]', '[^-a]', 'a\\']

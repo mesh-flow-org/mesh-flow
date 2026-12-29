@@ -6,10 +6,13 @@ const regularExpressionCharacters = /[\\^$.*+?()[\]{}|]/g
 
 /** What a pattern has to keep to, for the problem that names one that doesn't. */
 export const patternRule =
-	'a [ starts a class, such as [a-z], which is closed, not empty and in order, and a \\ stands before another character'
+	'a [ starts a class, such as [a-z], which is closed, in order, not empty and without a - at either end, and a \\ stands before another character'
 
 /** What stands for any number of folders, or for everything, as a whole part of a pattern. */
 const anyFolders = '**'
+
+/** One `**` and its `/`, or several in a row, at the start of what's left of a pattern. */
+const foldersInARow = /^(?:\*\*\/)+/
 
 /**
  * Whether a path, with `/` between folders, is what the pattern `pattern` matches, as Docker reads
@@ -62,7 +65,9 @@ interface PatternPart {
 function patternPart(rest: string): PatternPart | undefined {
 	const character = String.fromCodePoint(rest.codePointAt(0) ?? 0)
 	if (rest.startsWith(anyFolders)) {
-		const length = rest.startsWith(`${anyFolders}/`) ? anyFolders.length + 1 : anyFolders.length
+		// Several in a row match the same as one, and would only make a path that doesn't match slow.
+		const [folders] = foldersInARow.exec(rest) ?? [anyFolders]
+		const length = folders.length
 		return { length, source: length === rest.length ? '.*' : '(?:.*/)?' }
 	}
 	if (character === '*') return { length: 1, source: '[^/]*' }
