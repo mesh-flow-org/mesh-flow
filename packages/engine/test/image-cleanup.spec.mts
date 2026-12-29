@@ -29,13 +29,17 @@ const leftOverTag = 'f'.repeat(64)
 /** The host backend takes any archive path, so an import needs no file. */
 const emptyArchive = ''
 
+/** What {@link openEngine} opens the engine with, apart from its backend. */
+interface OpenEngineOptions {
+	/** The build each deploy runs. Default: one that writes an empty archive. */
+	readonly build?: BuildImage
+	/** Changes the run store the engine saves to, such as to make saves fail. */
+	readonly wrapStore?: (runs: RunStore) => RunStore
+}
+
 /** An engine on the host backend whose deploys build Dockerfile images, closed when the test ends. */
-async function openEngine(
-	backend: SandboxBackend,
-	abortSignal: AbortSignal,
-	build: BuildImage = countingBuild().build,
-	store: (runs: RunStore) => RunStore = (runs) => runs,
-) {
+async function openEngine(backend: SandboxBackend, abortSignal: AbortSignal, engineOptions: OpenEngineOptions = {}) {
+	const { build = countingBuild().build, wrapStore = (runs: RunStore) => runs } = engineOptions
 	const directory = await temporaryDirectory()
 	const images = sandboxImages({
 		layout: hostSandboxLayout,
@@ -48,7 +52,7 @@ async function openEngine(
 	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 	onTestFinished(() => deployment.close())
 	const engine = await Engine.open(
-		{ backend, store: store(openRunStore(path.join(directory, 'runs'))), deployment, layout: hostSandboxLayout },
+		{ backend, store: wrapStore(openRunStore(path.join(directory, 'runs'))), deployment, layout: hostSandboxLayout },
 		abortSignal,
 	)
 	onTestFinished(() => engine.close(closeDeadlines()))
@@ -130,21 +134,52 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 	test("keeps a run's image when archiving it isn't saved, and leaves the run as it was", async ({ abortSignal }) => {
 		// Arrange
 		const backend = hostBackend(path.join(await temporaryDirectory(), 'sandboxes'))
-		const { engine, deploy } = await openEngine(backend, abortSignal, countingBuild().build, failingArchive)
+		const { engine, deploy } = await openEngine(backend, abortSignal, { wrapStore: failingArchive })
+		const first = await deploy(firstSourceHash)
+		const run = await engine.startRun({ ...userRun('broken'), abortSignal })
+		await untilStatus(engine, run.id, 'failed')
+		await deploy(secondSourceHash)
+
+		// Act
+		const archiving = engine.archive(run.id, abortSignal)
+		await expect(archiving).rejects.toThrow('The disk is full.')
+		const third = await deploy(thirdSourceHash)
+
+		// Assert
+		expect(engine.get(run.id).archivedAt).toBeUndefined()
+		await untilBuiltImages(backend, [first.sandbox.image, third.sandbox.image], abortSignal)
+	})
+
+	test("removes an archived run's image once its sandbox is gone, when a removal before that had to leave it", async ({ abortSignal }) => {
+		// Arrange
+		const host = hostBackend(path.join(await temporaryDirectory(), 'sandboxes'))
+		const { promise: sandboxRemovable, resolve: letSandboxGo } = Promise.withResolvers<undefined>()
+		let sandboxThere = true
+		const backend: SandboxBackend = {
+			...host,
+			remove: async (id, removeAbortSignal) => {
+				await sandboxRemovable
+				await host.remove(id, removeAbortSignal)
+				sandboxThere = false
+			},
+			removeImage: async (reference, removeAbortSignal) => {
+				if (sandboxThere) throw new Error(`A sandbox still uses ${reference}.`)
+				await host.removeImage(reference, removeAbortSignal)
+			},
+		}
+		const { engine, deploy } = await openEngine(backend, abortSignal)
 		const first = await deploy(firstSourceHash)
 		const run = await engine.startRun({ ...userRun('broken'), abortSignal })
 		await untilStatus(engine, run.id, 'failed')
 		const second = await deploy(secondSourceHash)
+		await engine.archive(run.id, abortSignal)
 
 		// Act
-		const archiving = engine.archive(run.id, abortSignal)
+		letSandboxGo(undefined)
 
 		// Assert
-		await expect(archiving).rejects.toThrow('The disk is full.')
-		expect(engine.get(run.id).archivedAt).toBeUndefined()
-		const third = await deploy(thirdSourceHash)
-		await untilBuiltImages(backend, [first.sandbox.image, third.sandbox.image], abortSignal)
-		expect(await backend.hasImage(second.sandbox.image, abortSignal)).toBe(false)
+		await untilBuiltImages(backend, [second.sandbox.image], abortSignal)
+		expect(await backend.hasImage(first.sandbox.image, abortSignal)).toBe(false)
 	})
 
 	test('removes a built image that nothing uses when it opens', async ({ abortSignal }) => {
@@ -195,7 +230,7 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 			if (builds > 1) await buildReleased
 			await build(options)
 		}
-		const { engine, deploy } = await openEngine(backend, abortSignal, heldSecondBuild)
+		const { engine, deploy } = await openEngine(backend, abortSignal, { build: heldSecondBuild })
 		await deploy(firstSourceHash)
 		const run = await engine.startRun({ ...userRun('broken'), abortSignal })
 		await untilStatus(engine, run.id, 'failed')
@@ -315,5 +350,34 @@ describe('removing sandbox images, on any platform', () => {
 
 		// Assert
 		await expect(settlesWithin(Promise.all([closing, removing]), promptly)).resolves.toBeDefined()
+	})
+
+	test('joins a removal that is queued and not begun, rather than queueing one more', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		const { backend, releaseRemovals } = heldRemovals(path.join(directory, 'sandboxes'))
+		await backend.importImage(emptyArchive, builtImageReference(leftOverTag), abortSignal)
+		const builtImages = vi.fn<SandboxBackend['builtImages']>((listAbortSignal) => backend.builtImages(listAbortSignal))
+		const images = sandboxImages({
+			layout: hostSandboxLayout,
+			backend: { ...backend, builtImages },
+			folder: path.join(directory, 'image-builds'),
+			log: () => undefined,
+		})
+		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
+		onTestFinished(() => deployment.close())
+		const underWay = deployment.removeUnusedImages(() => new Set())
+		await vi.waitFor(() => {
+			expect(builtImages).toHaveBeenCalledTimes(1)
+		})
+
+		// Act
+		const waiting = deployment.removeUnusedImages(() => new Set())
+		const joining = deployment.removeUnusedImages(() => new Set())
+		releaseRemovals(undefined)
+		await Promise.all([underWay, waiting, joining])
+
+		// Assert
+		expect(builtImages).toHaveBeenCalledTimes(2)
 	})
 })

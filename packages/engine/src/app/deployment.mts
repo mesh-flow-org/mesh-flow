@@ -71,7 +71,8 @@ export interface Deployment {
 	 * Removes the built sandbox images that neither the current version, a version a `withCurrent`
 	 * holds, nor one of `runImages` uses, asking `runImages` again before each image. It waits for a
 	 * deploy under way, so the image a deploy is about to make current is never taken. A call while
-	 * one is queued and not begun joins it. Never rejects.
+	 * one is queued and not begun joins it, and that pass asks the first caller's `runImages`. Never
+	 * rejects.
 	 */
 	readonly removeUnusedImages: (runImages: () => ReadonlySet<string>) => Promise<void>
 	/**

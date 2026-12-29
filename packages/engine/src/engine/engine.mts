@@ -566,8 +566,8 @@ export class Engine {
 				return await this.#update(record.id, { archivedAt })
 			} catch (error) {
 				// Not saved, so not archived: a later removal mustn't take the run's image.
-				const now = this.get(record.id)
-				if (now.archivedAt === archivedAt) this.#records.set(record.id, { ...now, archivedAt: undefined })
+				const current = this.get(record.id)
+				if (current.archivedAt === archivedAt) this.#records.set(record.id, { ...current, archivedAt: undefined })
 				throw error
 			}
 		})
