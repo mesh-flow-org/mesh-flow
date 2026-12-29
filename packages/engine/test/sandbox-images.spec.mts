@@ -53,9 +53,7 @@ describe('sandboxImages', () => {
 	test('gives an app on a registry its image as it names it, building nothing', async ({ abortSignal }) => {
 		// Arrange
 		const { build } = countingBuild()
-		const images = await testSandboxImages({
-			build,
-		})
+		const images = await testSandboxImages({ build })
 		const folder = await builtApp(hello)
 
 		// Act
@@ -332,9 +330,7 @@ describe('sandboxImages', () => {
 	test('builds again when the network changed, as the image may have fetched what it now may not', async ({ abortSignal }) => {
 		// Arrange
 		const { build } = countingBuild()
-		const images = await testSandboxImages({
-			build,
-		})
+		const images = await testSandboxImages({ build })
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
 		const sandbox = { ...manifest.description.sandbox, network: [{ kind: 'deny', hosts: ['legacy.example.org'] }] } as const
@@ -359,9 +355,7 @@ describe('sandboxImages', () => {
 		// Arrange
 		const backend = hostBackend(await temporaryDirectory())
 		const buildImage = vi.spyOn(backend, 'buildImage')
-		const images = await testSandboxImages({
-			backend,
-		})
+		const images = await testSandboxImages({ backend })
 		const folder = await dockerfileApp(hello)
 
 		// Act
@@ -494,9 +488,7 @@ describe('sandboxImages', () => {
 	])('refuses an app whose Dockerfile is $kind, asking to build it again', async ({ replace }, { abortSignal }) => {
 		// Arrange
 		const { build } = countingBuild()
-		const images = await testSandboxImages({
-			build,
-		})
+		const images = await testSandboxImages({ build })
 		const app = await dockerfileApp(hello)
 		await replace(path.join(app, appImageDockerfile))
 

@@ -7,7 +7,7 @@ export const copyIntoFolder = 'folder'
 /** What tells {@link copyScript} to copy onto the destination, as a path. */
 export const copyOntoPath = 'path'
 
-/** Who what a `COPY` copies belongs to, as `chown` takes it: root, as a `COPY` without `--chown` makes it. */
+/** The owner of what a `COPY` copies, as `chown` takes it: root, as a `COPY` without `--chown` makes it. */
 const copiedOwner = `${String(rootUser.userId)}:${String(rootUser.groupId)}`
 
 /**
@@ -23,7 +23,7 @@ const copiedOwner = `${String(rootUser.userId)}:${String(rootUser.groupId)}`
  * it does in Docker. Needs GNU tar, as packing does.
  */
 export const copyScript = `set -e
-# Where the shell has it, so a source tar can't read whole fails the COPY too.
+# Where the shell has it, so a source that tar can't read in full fails the COPY too.
 if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 umask 022
 mode=$1
@@ -47,6 +47,8 @@ for relative in "$@"; do
 		mkdir -p "$(dirname "$destination")"
 		target=$destination
 	fi
+	# A link there is replaced, not written through, as Docker does.
+	if [ -L "$target" ]; then rm -f "$target"; fi
 	if [ -d "$target" ]; then
 		echo "COPY $relative can't copy a file onto $target, a folder." >&2
 		exit 1

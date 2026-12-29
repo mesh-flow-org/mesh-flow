@@ -58,7 +58,7 @@ type ContextEntry =
  *
  * A source is a path or a pattern in the context; one that starts with `/` is in it too, as
  * `docker build` reads it. A pattern matches as Docker's does: `*`, `?` and `[...]` within one
- * folder, also names that start with a `.`, and `**` across folders. A source that leaves the
+ * folder, also names that start with a `.`, and `**` across folders, which takes more than Docker's `**`, there the same as `*`. A source that leaves the
  * context, matches nothing, or takes a symbolic link, also through a folder on its way, is a problem.
  * Only `.dockerignore` in the context is read, not one named after the Dockerfile.
  */

@@ -8,6 +8,7 @@ import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support
 import { describe, expect } from 'vitest'
 import { buildFromDockerfile, type BuildCommand, type BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
 import { shell } from '../../src/image-build/build-shell.mts'
+import { copyIntoFolder } from '../../src/image-build/copy-script.mts'
 import { configOf } from '../support/oci-archives.mts'
 
 const execFileAsync = promisify(execFile)
@@ -108,7 +109,7 @@ describe('buildFromDockerfile', () => {
 		const environment = { PATH: '/opt/tool/bin:/usr/bin', BASE: 'yes', TOOL_HOME: '/opt/tool', CHANNEL: 'stable' }
 		expect(scriptArgumentsOf(commands[0])).toEqual(['/opt/tool', '0', '0'])
 		expect(commands[0]).toMatchObject({ workingDirectory: '/', userId: 0, network: false })
-		expect(scriptArgumentsOf(commands[1])).toEqual(['folder', '/opt/tool', 'setup.sh'])
+		expect(scriptArgumentsOf(commands[1])).toEqual([copyIntoFolder, '/opt/tool', 'setup.sh'])
 		expect(commands[2]).toEqual({
 			command: ['/bin/sh', '-c', './setup.sh $CHANNEL'],
 			environment,
@@ -211,7 +212,7 @@ describe('buildFromDockerfile', () => {
 		await building
 
 		// Assert
-		expect(scriptArgumentsOf(commands[0])).toEqual(['folder', '/etc/app', 'config/.npmrc', 'config/app.json'])
+		expect(scriptArgumentsOf(commands[0])).toEqual([copyIntoFolder, '/etc/app', 'config/.npmrc', 'config/app.json'])
 	})
 
 	test("refuses a COPY pattern that matches nothing, before it's copied", async ({ abortSignal }) => {
