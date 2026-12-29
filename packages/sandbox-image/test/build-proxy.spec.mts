@@ -8,7 +8,7 @@ import { duration } from '@mesh-flow/duration'
 import { neverSettles, settlesWithin, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished } from 'vitest'
 import type { CheckDestination } from '../src/build-destination.mts'
-import { startBuildProxy, type BuildProxy, type BuildProxyOptions } from '../src/build-proxy.mts'
+import { folderPrefix, startBuildProxy, type BuildProxy, type BuildProxyOptions } from '../src/build-proxy.mts'
 import { badGateway, connectionEstablished, forbidden } from '../src/proxy-status.mts'
 
 /** How soon the proxy has to have stopped, or dropped a connection. */
@@ -41,7 +41,7 @@ const allowAll: CheckDestination = () => Promise.resolve({ allowed: true })
 
 /** The folders build proxies keep their sockets in, right now. */
 async function proxyFolders(): Promise<string[]> {
-	return (await readdir(tmpdir())).filter((name) => name.startsWith('mesh-flow-build-proxy-'))
+	return (await readdir(tmpdir())).filter((name) => name.startsWith(folderPrefix))
 }
 
 /** A build proxy for one test, closed when it ends. */
@@ -219,6 +219,54 @@ describe('startBuildProxy', () => {
 		])
 	})
 
+	test('answers 502 when its check throws before it returns a promise', async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const proxy = await testProxy({
+			checkDestination: () => {
+				throw new Error('The blocklist is down.')
+			},
+			log: (line) => lines.push(line),
+			abortSignal,
+		})
+
+		// Act
+		const opened = await openTunnel(proxy.socket, internetTarget)
+
+		// Assert
+		expect(opened.status).toBe(badGateway)
+		expect(lines).toEqual([`Refused ${internetTarget}: The check failed: The blocklist is down.`])
+	})
+
+	test('logs no refusal for a check it stopped by closing', async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const checking = Promise.withResolvers<undefined>()
+		const proxy = await testProxy({
+			checkDestination: (_destination, givenAbortSignal) => {
+				checking.resolve(undefined)
+				return new Promise((_resolve, reject) => {
+					givenAbortSignal.addEventListener('abort', () => {
+						reject(new Error('The check was stopped.'))
+					})
+				})
+			},
+			log: (line) => lines.push(line),
+			abortSignal,
+		})
+		const connecting = request({ socketPath: proxy.socket, method: 'CONNECT', path: internetTarget })
+		connecting.on('error', () => undefined)
+		connecting.end()
+		await checking.promise
+
+		// Act
+		await proxy.close()
+		await setTimeout(settleTime.to('ms'))
+
+		// Assert
+		expect(lines).toEqual([])
+	})
+
 	test('cuts a plain HTTP answer off when the destination breaks off mid-answer', async ({ abortSignal }) => {
 		// Arrange
 		const server = createHttpServer((_incoming, response) => {
@@ -337,7 +385,7 @@ describe('startBuildProxy', () => {
 
 		// Assert
 		await expect(starting).rejects.toBe(reason)
-		expect(await proxyFolders()).toEqual(before)
+		expect((await proxyFolders()).filter((name) => !before.includes(name))).toEqual([])
 	})
 
 	test('stops when its abort signal aborts', async ({ abortSignal }) => {

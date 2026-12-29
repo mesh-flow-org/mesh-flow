@@ -16,7 +16,7 @@ export type DeciderOptions = Pick<BuildProxyOptions, 'checkDestination' | 'log' 
 
 /**
  * How the proxy decides on a destination: it resolves the host itself, asks the check, and logs
- * each refusal, and each destination reached the first time. The addresses it answers with are the
+ * each refusal, but for a check stopped by the proxy closing, and each destination reached the first time. The addresses it answers with are the
  * ones checked, so a name that resolves elsewhere later is never reached. A check that fails
  * refuses the destination, as one that can't be reached.
  */
@@ -27,8 +27,8 @@ export function destinationDecider(options: DeciderOptions): ProxyContext['decid
 		const lookedUp = await addressesOf(host)
 		if ('problem' in lookedUp) return { refused: lookedUp.problem, status: badGateway }
 		const checked = await checkedDecision(options, { host, port, addresses: lookedUp.addresses })
-		// A check stopped by the proxy closing refused nothing, so it isn't logged as a refusal.
 		if ('problem' in checked) {
+			// A check stopped by the proxy closing refused nothing, so it isn't logged as a refusal.
 			if (!options.abortSignal.aborted) options.log(`Refused ${destination}: ${checked.problem}`)
 			return { refused: checked.problem, status: badGateway }
 		}

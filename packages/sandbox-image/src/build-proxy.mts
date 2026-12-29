@@ -34,7 +34,7 @@ export interface BuildProxy extends BuildProxyEndpoints {
 }
 
 /** What the proxy's folder is called, before its random part. */
-const folderPrefix = 'mesh-flow-build-proxy-'
+export const folderPrefix = 'mesh-flow-build-proxy-'
 
 /** The name of the proxy's socket in its folder. */
 const socketName = 'proxy.sock'
