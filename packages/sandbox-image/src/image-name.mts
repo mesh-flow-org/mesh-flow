@@ -9,7 +9,7 @@ export interface ImageName {
 }
 
 /** Where Docker Hub serves images, which `docker.io` and a name without a registry stand for. */
-const dockerHub = 'registry-1.docker.io'
+export const dockerHub = 'registry-1.docker.io'
 
 /**
  * Takes an image reference apart as `docker pull` reads it: `node:26-slim` is `library/node` on
@@ -27,4 +27,12 @@ export function parseImageName(image: string): ImageName {
 	const path = onRegistry ? rest.join('/') : name
 	const repository = registry === dockerHub && !path.includes('/') ? `library/${path}` : path
 	return { registry, repository, reference: digest ?? tag }
+}
+
+/**
+ * `image` pinned to `digest`, such as `node:26-slim@sha256:…`, so a pull takes exactly that image
+ * whatever its tag points at by then. An image that names a digest already keeps its own.
+ */
+export function pinnedImage(image: string, digest: string): string {
+	return image.includes('@') ? image : `${image}@${digest}`
 }

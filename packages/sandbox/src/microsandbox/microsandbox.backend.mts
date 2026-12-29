@@ -1,30 +1,34 @@
-import { Image, ImageNotFoundError, Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
+import { Image, Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
 import { builtImageIn, isBuiltImage } from '../built-image.mts'
+import { imageWorkQueue } from '../image-work-queue.mts'
 import { PausedSandbox } from '../paused-sandbox.mts'
 import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
 import type { Sandbox } from '../sandbox.mts'
 import { SandboxSpecification } from '../sandbox-specification.mts'
+import { buildImageOnMicrosandbox } from './build-image.mts'
+import { hasImage } from './has-image.mts'
 import { MicrosandboxSandbox } from './microsandbox.sandbox.mts'
 import { noNetwork } from './no-network.mts'
+import { removeImageIfThere } from './remove-image.mts'
 import { ownedSnapshots } from './snapshots.mts'
 import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mts'
 
 /**
  * The local backend with a hypervisor: microVMs through the `microsandbox` npm package, with no
- * daemon. VMs and snapshots live under `~/.microsandbox`. VMs have no network, only loopback.
+ * daemon. VMs and snapshots live under `~/.microsandbox`. VMs have no network, only loopback, but
+ * the VM that builds a Dockerfile without Docker or Podman has, so its `RUN` steps can install software.
  */
 export function microsandboxBackend(): SandboxBackend {
 	const lifetime = new BackendLifetime()
 	/**
-	 * The last import or removal asked for on each image, while it hasn't settled. What happens to
-	 * one image happens in the order it was asked for, so an import and a removal never cross, and
-	 * an import after an import finds the image there.
+	 * Imports and removals on each image, in the order they were asked for, so an import and a
+	 * removal never cross, and an import after an import finds the image there.
 	 */
-	const lastWork = new Map<string, Promise<void>>()
+	const queue = imageWorkQueue(lifetime)
 
 	/**
 	 * The SDK takes no signals: a create or restore keeps going after an abort. `close` waits for
@@ -38,33 +42,6 @@ export function microsandboxBackend(): SandboxBackend {
 		const discard = (late: MicrosandboxSdkSandbox) => lifetime.keep(removeSandbox(late))
 		const sandbox = await abortable(lifetime.keep(starting), bound, discard)
 		return new MicrosandboxSandbox(sandbox, specification, lifetime)
-	}
-
-	/**
-	 * Runs `work` on an image after what was asked for on it before, kept for close. Work whose
-	 * caller has stopped waiting by its turn doesn't start.
-	 */
-	function queue(reference: string, abortSignal: AbortSignal, work: () => Promise<void>): Promise<void> {
-		const before = lastWork.get(reference) ?? Promise.resolve()
-		const queued = lifetime.keep(
-			before
-				.catch(() => undefined)
-				.then(() => {
-					abortSignal.throwIfAborted()
-					return work()
-				}),
-		)
-		lastWork.set(reference, queued)
-		const forget = () => {
-			if (lastWork.get(reference) === queued) lastWork.delete(reference)
-		}
-		queued.then(forget, forget)
-		return queued
-	}
-
-	async function hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean> {
-		const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))
-		return images.some((image) => sameReference(image.reference, reference))
 	}
 
 	return {
@@ -121,12 +98,14 @@ export function microsandboxBackend(): SandboxBackend {
 		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
 			await abortable(
-				queue(reference, bound, () => loadIfMissing(archive, reference)),
+				queue(reference, bound, () => loadIfMissing(archive, reference, lifetime)),
 				bound,
 			)
 		},
 
-		hasImage,
+		hasImage: (reference, abortSignal) => hasImage(reference, lifetime, lifetime.bind(abortSignal)),
+
+		buildImage: (build) => buildImageOnMicrosandbox(lifetime, build),
 
 		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
 			const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))
@@ -139,7 +118,8 @@ export function microsandboxBackend(): SandboxBackend {
 		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
 			await abortable(
-				queue(reference, bound, () => removeIfThere(reference)),
+				// The work itself is stopped only by close, so the next work on this image waits for it.
+				queue(reference, bound, () => removeImageIfThere(reference, lifetime, lifetime.closing)),
 				bound,
 			)
 		},
@@ -149,25 +129,10 @@ export function microsandboxBackend(): SandboxBackend {
 }
 
 /**
- * Loads the image in an OCI archive, unless it's there: a built image is named by what it was built
- * from, so one already here is the same.
+ * Loads the image in an OCI archive, unless it's there: a built image's name is its build's own, so
+ * one already here is that build. Stopped only by close.
  */
-async function loadIfMissing(archive: string, reference: string): Promise<void> {
-	if ((await Image.list()).some((image) => sameReference(image.reference, reference))) return
+async function loadIfMissing(archive: string, reference: string, lifetime: BackendLifetime): Promise<void> {
+	if (await hasImage(reference, lifetime, lifetime.closing)) return
 	await Image.load(archive, { tag: reference })
-}
-
-/** Removes an image when it's there: one already gone, also by a removal at the same time, is fine. */
-async function removeIfThere(reference: string): Promise<void> {
-	try {
-		await Image.remove(reference)
-	} catch (error) {
-		if (error instanceof ImageNotFoundError) return
-		throw error
-	}
-}
-
-/** Whether the SDK's name for an image is `reference`, which it may write out in full, as `docker.io/library/…` for one on Docker Hub. */
-function sameReference(listed: string, reference: string): boolean {
-	return listed === reference || listed.endsWith(`/${reference}`)
 }

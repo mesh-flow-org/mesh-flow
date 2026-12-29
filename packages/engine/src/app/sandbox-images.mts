@@ -3,40 +3,21 @@ import { mkdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { replaceFile } from '@mesh-flow/gateway'
-import { appImageContext, appImageDockerfile, appImageFolder, type AppManifest } from '@mesh-flow/protocol'
-import { abortable, builtImageReference, SandboxSpecification, type SandboxBackend } from '@mesh-flow/sandbox'
-import {
-	baseImageDigest,
-	buildImageWith,
-	findImageBuilder,
-	readDockerfile,
-	type BaseImageDigest,
-	type BuildImageOptions,
-} from '@mesh-flow/sandbox-image'
+import { appImageContext, appImageDockerfile, appImageFolder, isDockerfileSandbox, type AppManifest } from '@mesh-flow/protocol'
+import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
+import { baseImageDigest, buildImageWith, findImageBuilder, readDockerfile, type BaseImageDigest } from '@mesh-flow/sandbox-image'
 import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/control-client.mts'
 import { EngineError } from '../engine/engine-error.mts'
+import { defaultSandboxLayout, type SandboxLayout } from '../engine/sandbox-layout.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
-import { checkNode } from './check-node.mts'
+import { checkSandboxImage } from './check-sandbox-image.mts'
 import type { DeployOptions } from './deployment.mts'
 
-/** Builds an image from a Dockerfile and its build context into an OCI archive. */
-export type ImageBuild = (options: Omit<BuildImageOptions, 'tool'>) => Promise<void>
-
-/** Why a run doesn't start or continue now: a deploy is building the sandbox image it may need. */
-const imageBuildingMessage = 'The sandbox image is being built for a deploy: runs start and continue again once it is ready.'
-
-/** The refusal of a run that would start or continue while a deploy builds the sandbox image. */
-export function imageBuildingError(): EngineError {
-	return new EngineError('unavailable', imageBuildingMessage)
-}
-
-/** Whether `error` refused a run because a deploy builds the sandbox image. */
-export function isImageBuilding(error: unknown): boolean {
-	return error instanceof EngineError && error.code === 'unavailable' && error.message === imageBuildingMessage
-}
+/** Builds an image from a Dockerfile and its build context into an OCI archive, in a sandbox as big as the app's. */
+export type ImageBuild = (options: BackendImageBuild) => Promise<void>
 
 /** The sandbox images of deployed apps: built from their Dockerfiles, and what's being built now. */
 export interface SandboxImages {
@@ -55,7 +36,7 @@ export interface SandboxImages {
 	/** The build under way, if one is. */
 	readonly building: () => ImageBuilding | undefined
 	/** Calls `listener` each time a build starts or ends, until `abortSignal` aborts. */
-	readonly onChange: (listener: () => void, abortSignal: AbortSignal) => void
+	readonly onBuildingChange: (listener: () => void, abortSignal: AbortSignal) => void
 	/**
 	 * Removes the built images the backend has for which `isInUse` says no, asked again right before
 	 * each one. Never rejects: an image it can't remove is reported to the log, and the next removal
@@ -72,14 +53,16 @@ export interface SandboxImagesOptions {
 	readonly folder: string
 	readonly log: (message: string) => void
 	/**
-	 * How an image is built here, or nothing when it can't be. Default: Docker or Podman, whichever
-	 * answers, looked up at each build.
+	 * How an image is built here. Default: Docker or Podman, whichever answers, looked up at each
+	 * build, and the backend's own builder when neither does.
 	 */
-	readonly findBuild?: (abortSignal: AbortSignal) => Promise<ImageBuild | undefined>
+	readonly findBuild?: (abortSignal: AbortSignal) => Promise<ImageBuild>
 	/** How a base image's current digest is looked up. Default: its registry. */
 	readonly baseDigest?: (image: string, abortSignal: AbortSignal) => Promise<BaseImageDigest>
 	/** The clock. Default: the system's. */
 	readonly now?: () => Date
+	/** Where the engine puts things inside a sandbox, which a built image's user has to be able to write. Default: the engine's default layout. */
+	readonly layout?: SandboxLayout
 }
 
 /** An image built from one source: what it's called, and the base image digest it was built on. */
@@ -108,10 +91,14 @@ const imageNameBytes = 16
 /** How long removing an image that failed its check may take, also once the deploy was cut short. */
 const removeTimeout = duration.of('1m')
 
-/** Docker or Podman, whichever answers here. */
-async function cliBuild(abortSignal: AbortSignal): Promise<ImageBuild | undefined> {
-	const tool = await findImageBuilder(abortSignal)
-	return tool === undefined ? undefined : (options) => buildImageWith({ ...options, tool })
+/** Docker or Podman, whichever answers here, and otherwise the backend's own builder. */
+function defaultBuild(backend: SandboxBackend, log: (message: string) => void): (abortSignal: AbortSignal) => Promise<ImageBuild> {
+	return async (abortSignal: AbortSignal): Promise<ImageBuild> => {
+		const tool = await findImageBuilder(abortSignal)
+		if (tool !== undefined) return (options) => buildImageWith({ ...options, tool })
+		log(`There is no Docker or Podman here, so the ${backend.name} backend builds the image itself.`)
+		return (options) => backend.buildImage(options)
+	}
 }
 
 /**
@@ -123,9 +110,10 @@ async function cliBuild(abortSignal: AbortSignal): Promise<ImageBuild | undefine
  */
 export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	const { backend, log } = options
-	const findBuild = options.findBuild ?? cliBuild
+	const findBuild = options.findBuild ?? defaultBuild(backend, log)
 	const lookUpDigest = options.baseDigest ?? baseImageDigest
 	const now = options.now ?? (() => new Date())
+	const layout = options.layout ?? defaultSandboxLayout
 	const changes = fanOut<undefined>()
 	const builds = path.join(options.folder, buildsFolder)
 	const recordFile = path.join(options.folder, builtImagesFile)
@@ -143,14 +131,14 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 
 	const prepare: SandboxImages['prepare'] = async (tarball, manifest, prepareOptions, abortSignal) => {
 		const { sandbox } = manifest.description
-		if (!('dockerfile' in sandbox)) return SandboxSpecification.parse(sandbox)
+		if (!isDockerfileSandbox(sandbox)) return SandboxSpecification.parse(sandbox)
 		const resources = { cpus: sandbox.cpus, memoryMb: sandbox.memoryMb }
 		const { imageSource } = manifest
 		if (imageSource === undefined) throw new EngineError('invalid', `The app's ${appImageFolder} folder is missing: build it again.`)
 		if (backend.name === 'e2b') {
 			throw new EngineError(
 				'unavailable',
-				"E2B builds its templates from a Dockerfile itself: a sandbox image built here can't run on it yet.",
+				"E2B builds its templates from the Dockerfile itself, which mesh-flow doesn't do yet: a Dockerfile app can't deploy on it.",
 			)
 		}
 		await sweep()
@@ -169,12 +157,6 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 			}
 			if (!base.success) log(`${base.problem} The sandbox image is built on the base image as its tag stands.`)
 			const build = await findBuild(abortSignal)
-			if (build === undefined) {
-				throw new EngineError(
-					'unavailable',
-					'Building the sandbox image needs Docker 25 or newer, or Podman, on the machine the engine runs on.',
-				)
-			}
 			building = { since: now().toISOString() }
 			changes.announce(undefined)
 			try {
@@ -188,13 +170,21 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 				await mkdir(contextFolder, { recursive: true })
 				// A tool that ignores the abort doesn't hold up a shutdown: it's left to finish on its own.
 				await abortable(
-					build({ dockerfile: path.join(workFolder, appImageDockerfile), context: contextFolder, archive, log, abortSignal }),
+					build({
+						dockerfile: path.join(workFolder, appImageDockerfile),
+						context: contextFolder,
+						archive,
+						...(baseDigest === undefined ? {} : { baseDigest }),
+						...resources,
+						log,
+						abortSignal,
+					}),
 					abortSignal,
 				)
 				const record: BuiltImage = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }) }
 				const remember = () =>
 					replaceFile(recordFile, JSON.stringify({ ...built, [imageSource.hash]: record }, null, '\t'), { abortSignal })
-				await importChecked({ backend, archive, specification, remember, abortSignal })
+				await importChecked({ backend, archive, specification, remember, layout, abortSignal })
 				log(`Built the sandbox image ${specification.image}.`)
 				return specification
 			} finally {
@@ -227,7 +217,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	return {
 		prepare,
 		building: () => building,
-		onChange: (listener, abortSignal) => {
+		onBuildingChange: (listener, abortSignal) => {
 			changes.onChange(listener, abortSignal)
 		},
 		removeUnused,
@@ -240,18 +230,19 @@ interface ImportCheckedOptions {
 	readonly archive: string
 	readonly specification: SandboxSpecification
 	readonly remember: () => Promise<void>
+	readonly layout: SandboxLayout
 	readonly abortSignal: AbortSignal
 }
 
 /**
- * Imports the image in `archive`, checks its Node.js, and remembers it. An image that fails the
+ * Imports the image in `archive`, checks it as {@link checkSandboxImage} does, and remembers it. An image that fails the
  * check, or whose import, check or record doesn't finish, is removed again, so it's never taken for
  * one that passed, nor left behind with nothing that names it.
  */
-async function importChecked({ backend, archive, specification, remember, abortSignal }: ImportCheckedOptions): Promise<void> {
+async function importChecked({ backend, archive, specification, remember, layout, abortSignal }: ImportCheckedOptions): Promise<void> {
 	try {
 		await backend.importImage(archive, specification.image, abortSignal)
-		const problem = await checkNode(backend, specification, abortSignal)
+		const problem = await checkSandboxImage(backend, specification, layout, abortSignal)
 		if (problem !== undefined) throw new EngineError('invalid', problem)
 		await remember()
 	} catch (error) {

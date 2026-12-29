@@ -1,3 +1,4 @@
+import { duration } from '@mesh-flow/duration'
 import { test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { baseImageDigest } from '../src/base-image-digest.mts'
@@ -65,4 +66,43 @@ describe('baseImageDigest', () => {
 		// Assert
 		expect(found).toEqual({ success: false, problem: 'ghcr.io answered 404 for ghcr.io/team/tools:1, without its digest.' })
 	})
+
+	test("counts a registry that doesn't answer in time as unreachable", async ({ abortSignal }) => {
+		// Arrange
+		vi.stubGlobal('fetch', (_input: string | URL, init?: RequestInit) => neverAnswers(init))
+		onTestFinished(() => {
+			vi.unstubAllGlobals()
+		})
+
+		// Act
+		const found = await baseImageDigest('node:26-slim', abortSignal, duration.of('50ms'))
+
+		// Assert
+		expect(found).toEqual({ success: false, problem: "registry-1.docker.io didn't answer within 50ms to look up node:26-slim." })
+	})
+
+	test('rejects when aborted, rather than calling the registry unreachable', async () => {
+		// Arrange
+		vi.stubGlobal('fetch', (_input: string | URL, init?: RequestInit) => neverAnswers(init))
+		onTestFinished(() => {
+			vi.unstubAllGlobals()
+		})
+		const controller = new AbortController()
+
+		// Act
+		const looking = baseImageDigest('node:26-slim', controller.signal)
+		controller.abort(new Error('Shutting down.'))
+
+		// Assert
+		await expect(looking).rejects.toThrow('Shutting down.')
+	})
 })
+
+/** A fetch that answers only once its request is aborted, by rejecting. */
+function neverAnswers(init: RequestInit | undefined): Promise<Response> {
+	return new Promise((_resolve, reject) => {
+		init?.signal?.addEventListener('abort', () => {
+			reject(new Error('The request was aborted.'))
+		})
+	})
+}

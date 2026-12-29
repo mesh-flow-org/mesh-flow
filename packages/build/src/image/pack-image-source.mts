@@ -1,7 +1,7 @@
 import { chmod, copyFile, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { appImageContext, appImageDockerfile, type AppImageSource, type DockerfileSandboxDescription } from '@mesh-flow/protocol'
-import { type ContextFile, contextFiles, imageSourceHash, readDockerfile } from '@mesh-flow/sandbox-image'
+import { contextFiles, imageSourceHash, readDockerfile, type ContextFile } from '@mesh-flow/sandbox-image'
 import { hasErrorCode } from '../has-error-code.mts'
 
 /** What {@link packImageSource} did: packed the source, or found what's wrong with it. */
@@ -38,7 +38,7 @@ export async function packImageSource(
 	if (!reading.success) return { success: false, problems: reading.problems.map((problem) => `${dockerfilePath}, ${problem}`) }
 	const reached = await contextFiles(contextAbsolute, reading.dockerfile, abortSignal)
 	if (!reached.success) return { success: false, problems: reached.problems.map((problem) => `${dockerfilePath}, ${problem}`) }
-	const files = await outsideOut(reached.files, out)
+	const files = await outsideBuiltApp(reached.files, out)
 	const contextFolder = path.join(out, appImageContext)
 	await mkdir(contextFolder, { recursive: true })
 	// The text that was checked, not the file again: a save during the build can't slip past the check.
@@ -62,7 +62,7 @@ export async function packImageSource(
  * every change to a workflow would build the image again. Creates `out` first, so its real path
  * can be read.
  */
-async function outsideOut(files: readonly ContextFile[], out: string): Promise<ContextFile[]> {
+async function outsideBuiltApp(files: readonly ContextFile[], out: string): Promise<ContextFile[]> {
 	await mkdir(out, { recursive: true })
 	const realOut = await realpath(out)
 	return files.filter((file) => !isIn(file.absolute, realOut))

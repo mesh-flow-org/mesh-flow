@@ -60,13 +60,13 @@
 	},
 	"dependencies": {
 		"@mesh-flow/duration": "workspace:^",
+		"@mesh-flow/sandbox-image": "workspace:^",
 		"e2b": "^2.63.0",
 		"microsandbox": "0.7.13",
 		"shell-quote": "^1.12.0",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
-		"@mesh-flow/sandbox-image": "workspace:^",
 		"@mesh-flow/test-support": "workspace:^",
 		"@types/node": "^26.6.6",
 		"@types/shell-quote": "^1.7.5",

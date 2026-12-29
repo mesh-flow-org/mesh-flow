@@ -61,10 +61,10 @@ describe('readDockerfile', () => {
 				"line 1: parser directives such as # syntax= aren't supported.",
 				'line 2: FROM takes no flags, such as --platform.',
 				'line 3: RUN takes no flags, such as --mount.',
-				'line 4: COPY takes no --from: it copies from another stage, and multi-stage builds are left out.',
+				"line 4: COPY takes no --from: it copies from another stage, and multi-stage builds aren't supported.",
 				"line 5: ADD isn't supported: use COPY: ADD unpacks archives and fetches URLs, which not every backend does.",
 				"line 6: CMD isn't supported: mesh-flow starts the sandbox itself.",
-				'line 7: only one FROM is supported: multi-stage builds are left out.',
+				"line 7: only one FROM is supported: multi-stage builds aren't.",
 			],
 		})
 	})
@@ -93,7 +93,7 @@ describe('readDockerfile', () => {
 				'line 3: RUN takes no heredocs: write the commands on the line.',
 				'line 6: COPY takes no --chown: set the owner and mode with a RUN after it.',
 				'line 7: COPY takes no quotes, escapes or variables: name the paths themselves.',
-				'line 8: only one FROM is supported: multi-stage builds are left out.',
+				"line 8: only one FROM is supported: multi-stage builds aren't.",
 			],
 		})
 	})
@@ -108,7 +108,10 @@ describe('readDockerfile', () => {
 
 		// Assert
 		expect(readings).toEqual([
-			{ success: false, problems: ['line 1: FROM takes only an image: stage names (AS) are left out with multi-stage builds.'] },
+			{
+				success: false,
+				problems: ["line 1: FROM takes only an image: stage names (AS) are for multi-stage builds, which aren't supported."],
+			},
 			{ success: false, problems: ['line 1: FROM takes no variables: name the image itself.'] },
 		])
 	})

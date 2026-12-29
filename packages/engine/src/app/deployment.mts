@@ -4,11 +4,12 @@ import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { replaceFile } from '@mesh-flow/gateway'
-import { AppManifest, appManifestFile } from '@mesh-flow/protocol'
+import { AppManifest, appManifestFile, isDockerfileSandbox } from '@mesh-flow/protocol'
 import { abortable, SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/control-client.mts'
+import { countedKeys } from '../counted-keys.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
@@ -36,7 +37,7 @@ export interface DeployOptions {
 }
 
 /** What {@link openDeployment} works with besides its folder. */
-export interface DeploymentOptions {
+export interface OpenDeploymentOptions {
 	/** Where what goes wrong in the background is reported. Default: nowhere. */
 	readonly log?: (message: string) => void
 	/** How a version's sandbox is made ready. Default: only images on a registry, none built. */
@@ -120,7 +121,7 @@ const removeMaxRetries = 3
  * again at the next deploy, release or open. Only one process may use `root` at a time, since each
  * removes the versions it doesn't know.
  */
-export async function openDeployment(root: string, openAbortSignal: AbortSignal, options: DeploymentOptions = {}): Promise<Deployment> {
+export async function openDeployment(root: string, openAbortSignal: AbortSignal, options: OpenDeploymentOptions = {}): Promise<Deployment> {
 	const log = options.log ?? (() => undefined)
 	const images = options.images ?? registryImagesOnly
 	await mkdir(root, { recursive: true })
@@ -129,13 +130,13 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 		log(`Left out the app: ${messageOf(error)} Deploy it again.`)
 		return undefined
 	})
-	/** How many `withCurrent` calls hold each version, by version. */
-	const holdCounts = new Map<string, number>()
+	/** The versions `withCurrent` calls hold, each as many times as calls hold it. */
+	const heldVersions = countedKeys()
 	/**
-	 * How many `withCurrent` calls hold each sandbox image, by image: a rebuild deploys the same
+	 * The sandbox images `withCurrent` calls hold, each as many times as calls hold it: a rebuild deploys the same
 	 * version with another image, and a call that held the version before keeps the image it had.
 	 */
-	const heldImageCounts = new Map<string, number>()
+	const heldImages = countedKeys()
 	/** Tells the listeners of `onDeployEnded` that a deploy ended. */
 	const deploysEnded = fanOut<undefined>()
 	let writing: Promise<unknown> = Promise.resolve()
@@ -172,7 +173,7 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 		})
 		for (const entry of entries) {
 			if (closed || abortSignal?.aborted === true) return
-			if (!entry.isDirectory() || entry.name === current?.version || holdCounts.has(entry.name)) continue
+			if (!entry.isDirectory() || entry.name === current?.version || heldVersions.has(entry.name)) continue
 			await removeVersion(entry.name)
 		}
 	}
@@ -217,31 +218,26 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 			}),
 		current: () => current,
 		building: images.building,
-		onBuildingChange: images.onChange,
+		onBuildingChange: images.onBuildingChange,
 		withCurrent: async (use) => {
 			// Taken before anything is awaited, so a deploy that lands meanwhile leaves this version be.
 			const held = current
 			if (held === undefined) return use(undefined)
 			const heldImage = held.sandbox.image
-			holdCounts.set(held.version, (holdCounts.get(held.version) ?? 0) + 1)
-			heldImageCounts.set(heldImage, (heldImageCounts.get(heldImage) ?? 0) + 1)
+			const releaseVersion = heldVersions.hold(held.version)
+			const releaseImage = heldImages.hold(heldImage)
 			try {
 				return await use(held)
 			} finally {
-				const remainingImageHolds = (heldImageCounts.get(heldImage) ?? 1) - 1
-				if (remainingImageHolds > 0) heldImageCounts.set(heldImage, remainingImageHolds)
-				else heldImageCounts.delete(heldImage)
-				const remainingHolds = (holdCounts.get(held.version) ?? 1) - 1
-				if (remainingHolds > 0) holdCounts.set(held.version, remainingHolds)
-				else {
-					holdCounts.delete(held.version)
+				releaseImage()
+				if (releaseVersion()) {
 					// Only a `log` that throws can fail it, and that mustn't fail what `use` returned.
 					if (held.version !== current?.version && !closed) void queued(removeOldVersions).catch(() => undefined)
 				}
 			}
 		},
 		removeUnusedImages: async (runImages) => {
-			const isInUse = (image: string) => image === current?.sandbox.image || heldImageCounts.has(image) || runImages().has(image)
+			const isInUse = (image: string) => image === current?.sandbox.image || heldImages.has(image) || runImages().has(image)
 			await queued(async () => {
 				const removing = images.removeUnused(isInUse, closing.signal)
 				removal = removing
@@ -324,7 +320,7 @@ async function manifestIn(tarball: string): Promise<AppManifest> {
 	const parsed = AppManifest.safeParse(parseJsonOrUndefined(text))
 	if (!parsed.success) throw new EngineError('invalid', `The app's ${appManifestFile} isn't valid:\n${z.prettifyError(parsed.error)}`)
 	const { sandbox } = parsed.data.description
-	const checked = 'dockerfile' in sandbox ? undefined : SandboxSpecification.safeParse(sandbox)
+	const checked = isDockerfileSandbox(sandbox) ? undefined : SandboxSpecification.safeParse(sandbox)
 	if (checked?.success === false)
 		throw new EngineError('invalid', `The app's sandbox isn't one the engine can make:\n${z.prettifyError(checked.error)}`)
 	return parsed.data
@@ -334,11 +330,11 @@ async function manifestIn(tarball: string): Promise<AppManifest> {
 const registryImagesOnly: SandboxImages = {
 	prepare: async (_tarball, manifest) => {
 		const { sandbox } = manifest.description
-		if ('dockerfile' in sandbox) throw new EngineError('unavailable', 'This deployment builds no sandbox images.')
+		if (isDockerfileSandbox(sandbox)) throw new EngineError('unavailable', 'This deployment builds no sandbox images.')
 		return SandboxSpecification.parse(sandbox)
 	},
 	building: () => undefined,
-	onChange: () => undefined,
+	onBuildingChange: () => undefined,
 	removeUnused: () => Promise.resolve(),
 }
 

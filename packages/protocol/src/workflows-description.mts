@@ -90,6 +90,11 @@ export type DockerfileSandboxDescription = z.infer<typeof DockerfileSandboxDescr
 export const SandboxDescription = z.union([ImageSandboxDescription, DockerfileSandboxDescription])
 export type SandboxDescription = z.infer<typeof SandboxDescription>
 
+/** Whether `sandbox` is built from a Dockerfile, rather than an image on a registry. */
+export function isDockerfileSandbox(sandbox: SandboxDescription): sandbox is DockerfileSandboxDescription {
+	return 'dockerfile' in sandbox
+}
+
 /** The highest TCP port there is. */
 const lastPort = 65_535
 

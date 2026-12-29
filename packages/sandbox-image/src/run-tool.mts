@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 
-/** How many of a failed command's last lines its error shows. */
-const shownLines = 20
+/** How many of a failed command's last lines its error shows, here and in a backend's own build. */
+export const failedOutputLines = 20
 
 /**
  * Runs a program to the end, never through a shell, and hands each line it prints, stdout and
@@ -20,7 +20,7 @@ export async function runTool(
 	const keepLine = (line: string) => {
 		log(line)
 		lastLines.push(line)
-		if (lastLines.length > shownLines) lastLines.shift()
+		if (lastLines.length > failedOutputLines) lastLines.shift()
 	}
 	createInterface({ input: child.stdout }).on('line', keepLine)
 	createInterface({ input: child.stderr }).on('line', keepLine)

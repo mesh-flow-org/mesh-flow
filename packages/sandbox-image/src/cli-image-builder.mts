@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { duration } from '@mesh-flow/duration'
+import type { ImageBuildRequest } from './image-build-request.mts'
 import { runTool, toolAnswer } from './run-tool.mts'
 
 /** How long removing the tool's copy of a built image may take, also after the build was cut short. */
@@ -18,17 +19,8 @@ const buildTagBytes = 8
 export type ImageBuilderTool = 'docker' | 'podman'
 
 /** What {@link buildImageWith} builds, and where the image goes. */
-export interface BuildImageOptions {
+export interface BuildImageOptions extends ImageBuildRequest {
 	readonly tool: ImageBuilderTool
-	/** The Dockerfile. */
-	readonly dockerfile: string
-	/** The build context, a folder. */
-	readonly context: string
-	/** The OCI archive to write. */
-	readonly archive: string
-	/** Where each line the tool prints goes, such as the engine's log. */
-	readonly log: (line: string) => void
-	readonly abortSignal: AbortSignal
 }
 
 /**

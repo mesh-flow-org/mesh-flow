@@ -5,25 +5,30 @@ import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
+import {
+	digestPattern,
+	digestPrefix,
+	indexMediaTypes,
+	ociArchitecture,
+	ociOperatingSystem,
+	type ImageStart,
+} from '@mesh-flow/sandbox-image'
 import { z } from 'zod'
-import { ociArchitecture } from '../oci-architecture.mts'
-import { ImageConfig, type ImageStart } from './image-config.mts'
+import { ImageConfig } from './image-config.mts'
 import { applyLayer } from './layer.mts'
 
 const execFileAsync = promisify(execFile)
 
-/** The only operating system a sandbox image is for. */
-const sandboxOperatingSystem = 'linux'
-
+/** What an index or manifest says of a blob: its digest, and for an image the platform it's for. */
 const Descriptor = z.object({
 	mediaType: z.string().optional(),
-	digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+	digest: z.string().regex(digestPattern),
 	platform: z.object({ architecture: z.string(), os: z.string() }).optional(),
 })
+/** An OCI layout's `index.json`, or an image index in it: the manifests it lists. */
 const Index = z.object({ manifests: z.array(Descriptor).min(1) })
+/** An image manifest: its config and its layers, bottom first. */
 const Manifest = z.object({ config: Descriptor, layers: z.array(Descriptor) })
-/** What a list of manifests is called, by OCI and by Docker, so an index in an index is followed. */
-const indexMediaTypes = new Set(['application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json'])
 
 /** How deep indexes in indexes go before an archive is taken to loop: `docker save` writes two. */
 const maximumIndexDepth = 4
@@ -56,7 +61,7 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 			return readJson(blobPath(digest), description)
 		}
 		let descriptor = pickManifest(Index.parse(await readJson('index.json', 'index.json')), archive)
-		for (let depth = 0; descriptor.mediaType !== undefined && indexMediaTypes.has(descriptor.mediaType); depth++) {
+		for (let depth = 0; descriptor.mediaType !== undefined && indexMediaTypes.includes(descriptor.mediaType); depth++) {
 			if (depth === maximumIndexDepth)
 				throw new Error(`The image archive ${archive} nests its indexes deeper than ${String(maximumIndexDepth)}.`)
 			descriptor = pickManifest(Index.parse(await readBlobJson(descriptor.digest, 'image index')), archive)
@@ -79,15 +84,15 @@ function pickManifest(index: z.infer<typeof Index>, archive: string): z.infer<ty
 	const withPlatform = index.manifests.filter((manifest) => manifest.platform !== undefined)
 	if (withPlatform.length === 0 && index.manifests.length === 1 && index.manifests[0] !== undefined) return index.manifests[0]
 	const match = withPlatform.find(
-		(manifest) => manifest.platform?.os === sandboxOperatingSystem && manifest.platform.architecture === architecture,
+		(manifest) => manifest.platform?.os === ociOperatingSystem && manifest.platform.architecture === architecture,
 	)
-	if (match === undefined) throw new Error(`The image archive ${archive} has no ${sandboxOperatingSystem}/${architecture} image.`)
+	if (match === undefined) throw new Error(`The image archive ${archive} has no ${ociOperatingSystem}/${architecture} image.`)
 	return match
 }
 
 /** Where a blob is in an image layout, from the layout's root. */
 function blobPath(digest: string): string {
-	return path.join('blobs', 'sha256', digest.slice('sha256:'.length))
+	return path.join('blobs', 'sha256', digest.slice(digestPrefix.length))
 }
 
 /**
@@ -109,6 +114,6 @@ async function regularFile(layout: string, relative: string): Promise<string> {
 async function assertDigest(file: string, digest: string, abortSignal: AbortSignal): Promise<void> {
 	const hash = createHash('sha256')
 	await pipeline(createReadStream(file), hash, { signal: abortSignal })
-	const actual = `sha256:${hash.digest('hex')}`
+	const actual = `${digestPrefix}${hash.digest('hex')}`
 	if (actual !== digest) throw new Error(`The image blob ${digest} came in with the digest ${actual}.`)
 }
