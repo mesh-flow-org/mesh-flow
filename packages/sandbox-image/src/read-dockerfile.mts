@@ -79,9 +79,9 @@ export function readDockerfile(text: string): DockerfileReading {
 			addProblem(`${keyword} comes before FROM.`)
 			continue
 		}
-		const made = stepsOf(instruction, keyword, line, lines)
-		if ('problem' in made) addProblem(made.problem)
-		else steps.push(...made)
+		const instructionSteps = stepsOf(instruction, keyword, line, lines)
+		if ('problem' in instructionSteps) addProblem(instructionSteps.problem)
+		else steps.push(...instructionSteps)
 	}
 	if (!sawFrom) problems.push('there is no FROM.')
 	if (base === undefined || problems.length > 0) return { success: false, problems }
@@ -90,8 +90,8 @@ export function readDockerfile(text: string): DockerfileReading {
 
 type Problem = { readonly problem: string }
 
-/** Characters that mean a `COPY` path is quoted or holds a variable. */
-const quoteOrVariable = /["'$]/
+/** Characters that mean a `COPY` path is quoted, escaped or holds a variable. */
+const quoteOrVariable = /["'$\\]/
 
 /** The image a `FROM` names, or why it's outside the subset. */
 function fromImage(instruction: Instruction): string | Problem {
@@ -108,20 +108,8 @@ function fromImage(instruction: Instruction): string | Problem {
  * written, with their quotes and escapes, which the build reads as it expands their variables.
  */
 function stepsOf(instruction: Instruction, keyword: string, line: number, lines: readonly string[]): readonly DockerfileStep[] | Problem {
-	const step = stepOf(instruction, keyword, line, lines)
-	if ('problem' in step) return step
-	return 'kind' in step ? [step] : step
-}
-
-/** The step, or steps, an instruction after `FROM` makes, or why it's outside the subset. */
-function stepOf(
-	instruction: Instruction,
-	keyword: string,
-	line: number,
-	lines: readonly string[],
-): DockerfileStep | readonly DockerfileStep[] | Problem {
 	const content = argumentsText(instruction, lines)
-	const raw = (range: DockerfileRange | null) => (range === null ? '' : joinContinuations(textIn(lines, range)))
+	const asWritten = (range: DockerfileRange) => joinContinuations(textIn(lines, range))
 	switch (keyword) {
 		case 'RUN': {
 			const [flag] = flagNames(instruction)
@@ -130,7 +118,7 @@ function stepOf(
 			const command = execForm(content)
 			if (command === undefined) return { problem: 'RUN as a JSON array takes only strings.' }
 			if (command.length === 0) return { problem: 'RUN has no command.' }
-			return { kind: 'run', command, line }
+			return [{ kind: 'run', command, line }]
 		}
 		case 'COPY': {
 			const [flag] = flagNames(instruction)
@@ -139,32 +127,34 @@ function stepOf(
 			const paths = execForm(content) ?? []
 			const listed = typeof paths === 'string' ? paths.split(/\s+/).filter((part) => part !== '') : paths
 			if (listed.some((part) => quoteOrVariable.test(part)))
-				return { problem: 'COPY takes no quotes or variables: name the paths themselves.' }
+				return { problem: 'COPY takes no quotes, escapes or variables: name the paths themselves.' }
 			const destination = listed.at(-1)
 			if (listed.length < 2 || destination === undefined) return { problem: 'COPY needs a source and a destination.' }
-			return { kind: 'copy', sources: listed.slice(0, -1), destination, line }
+			return [{ kind: 'copy', sources: listed.slice(0, -1), destination, line }]
 		}
 		case 'WORKDIR':
-			return content === '' ? { problem: 'WORKDIR names no folder.' } : { kind: 'workdir', path: content, line }
+			return content === '' ? { problem: 'WORKDIR names no folder.' } : [{ kind: 'workdir', path: content, line }]
 		case 'USER':
-			return content === '' ? { problem: 'USER names no user.' } : { kind: 'user', user: content, line }
+			return content === '' ? { problem: 'USER names no user.' } : [{ kind: 'user', user: content, line }]
 		case 'ENV': {
 			const variables: Record<string, string> = {}
 			const properties = instruction instanceof Env ? instruction.getProperties() : []
 			for (const property of properties) {
+				const name = property.getName()
 				const valueRange = property.getValueRange()
-				if (valueRange === null)
-					return { problem: `ENV gives each variable a value: ${property.getName()} has none, such as ${property.getName()}=value.` }
-				variables[property.getName()] = raw(valueRange)
+				if (name === '') return { problem: 'ENV names each variable it sets, such as NAME=value.' }
+				if (valueRange === null) return { problem: `ENV gives each variable a value: give ${name} one, such as ${name}=value.` }
+				variables[name] = asWritten(valueRange)
 			}
-			return Object.keys(variables).length === 0 ? { problem: 'ENV sets no variable.' } : { kind: 'env', variables, line }
+			return Object.keys(variables).length === 0 ? { problem: 'ENV sets no variable.' } : [{ kind: 'env', variables, line }]
 		}
 		case 'ARG': {
 			const properties = instruction instanceof Arg ? instruction.getProperties() : []
 			if (properties.length === 0) return { problem: 'ARG names no variable.' }
+			if (properties.some((property) => property.getName() === '')) return { problem: 'ARG names each variable, such as NAME=default.' }
 			return properties.map((property) => {
 				const valueRange = property.getValueRange()
-				return { kind: 'arg', name: property.getName(), defaultValue: valueRange === null ? undefined : raw(valueRange), line }
+				return { kind: 'arg', name: property.getName(), defaultValue: valueRange === null ? undefined : asWritten(valueRange), line }
 			})
 		}
 		default:

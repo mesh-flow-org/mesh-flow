@@ -92,7 +92,7 @@ describe('readDockerfile', () => {
 				'line 2: RUN takes no flags, such as --mount.',
 				'line 3: RUN takes no heredocs: write the commands on the line.',
 				'line 6: COPY takes no --chown: set the owner and mode with a RUN after it.',
-				'line 7: COPY takes no quotes or variables: name the paths themselves.',
+				'line 7: COPY takes no quotes, escapes or variables: name the paths themselves.',
 				'line 8: only one FROM is supported: multi-stage builds are left out.',
 			],
 		})
@@ -167,6 +167,27 @@ describe('readDockerfile', () => {
 		const reading = readDockerfile(text)
 
 		// Assert
-		expect(reading).toEqual({ success: false, problems: ['line 2: ENV gives each variable a value: B has none, such as B=value.'] })
+		expect(reading).toEqual({ success: false, problems: ['line 2: ENV gives each variable a value: give B one, such as B=value.'] })
+	})
+
+	test('refuses an ENV or ARG without a name, a COPY path with an escape, and lone carriage returns as line ends', () => {
+		// Arrange
+		const texts = [
+			'FROM node:26-slim\nENV A=1 =2',
+			'FROM node:26-slim\nARG =1',
+			'FROM node:26-slim\nCOPY a\\ b /d/',
+			'FROM node:26-slim\rRUN\r',
+		]
+
+		// Act
+		const readings = texts.map((text) => readDockerfile(text))
+
+		// Assert
+		expect(readings).toEqual([
+			{ success: false, problems: ['line 2: ENV names each variable it sets, such as NAME=value.'] },
+			{ success: false, problems: ['line 2: ARG names each variable, such as NAME=default.'] },
+			{ success: false, problems: ['line 2: COPY takes no quotes, escapes or variables: name the paths themselves.'] },
+			{ success: false, problems: ['line 2: RUN has no command.'] },
+		])
 	})
 })
