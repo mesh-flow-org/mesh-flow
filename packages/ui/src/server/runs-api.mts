@@ -45,6 +45,7 @@ export function runsApi(client: ControlClient): Hono {
 	})
 	api.get('/app', async (context) => context.json((await client.app(context.req.raw.signal)) ?? null))
 	api.get('/app/missing', async (context) => context.json(await client.missingSettings(context.req.raw.signal)))
+	api.get('/app/building', async (context) => context.json((await client.building(context.req.raw.signal)) ?? null))
 	return api
 }
 

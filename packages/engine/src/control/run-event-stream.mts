@@ -13,6 +13,8 @@ export interface RunEventSource {
 	readonly events: (id: string) => Promise<RuntimeEvent[]>
 	readonly onRunChange: (listener: (run: RunId) => void, abortSignal: AbortSignal) => void
 	readonly onSignInChange: (listener: (connector: string) => void, abortSignal: AbortSignal) => void
+	/** Calls `listener` when a deploy starts or ends building a sandbox image, until `abortSignal` aborts. */
+	readonly onBuildingChange: (listener: () => void, abortSignal: AbortSignal) => void
 }
 
 /**
@@ -20,8 +22,9 @@ export interface RunEventSource {
  * no other stream. `run` with the record first, and again after each change to it; `run-event` with
  * each event the runtime sent, numbered from 1 as the stream's id, so a reader that connects again
  * with `Last-Event-ID` gets only the events after it; `sign-in` with `{ connector }` after each
- * change to a sign-in, which the run may wait on; and a `heartbeat` every `streamHeartbeat`. The
- * stream ends when the run is removed.
+ * change to a sign-in, which the run may wait on; `building` with `{}` when a deploy starts or ends
+ * building a sandbox image, when the run can't start or continue; and a `heartbeat` every
+ * `streamHeartbeat`. The stream ends when the run is removed.
  */
 export function runEventStream(source: RunEventSource, heartbeat: Duration = streamHeartbeat) {
 	return (context: Context, run: string): Response => {
@@ -68,6 +71,9 @@ export function runEventStream(source: RunEventSource, heartbeat: Duration = str
 			}, closed)
 			source.onSignInChange((connector) => {
 				void send({ event: 'sign-in', data: { connector } })
+			}, closed)
+			source.onBuildingChange(() => {
+				void send({ event: 'building', data: {} })
 			}, closed)
 			void check()
 		})

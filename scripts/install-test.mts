@@ -122,6 +122,9 @@ async function copyExample(appDirectory: string, packages: readonly PackedPackag
 	await writeJson(path.join(appDirectory, 'pnpm-workspace.yaml'), {
 		overrides: Object.fromEntries(tarballOf),
 		allowBuilds: Object.fromEntries(allowedBuilds.map((name) => [name, true])),
+		// As pnpm does by default, but not under this repository's own `minimumReleaseAge`, which its scripts pass on:
+		// packages released together, such as the AWS SDK's, come of age minutes apart, and nothing installs meanwhile.
+		minimumReleaseAgeStrict: false,
 	})
 }
 

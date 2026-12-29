@@ -15,6 +15,11 @@ function backendHolding(held: HeldSandbox[]) {
 		resume: unused,
 		list: () => Promise.resolve(held),
 		remove,
+		importImage: unused,
+		hasImage: () => Promise.resolve(false),
+		buildImage: () => Promise.reject(new Error('Not in this test.')),
+		builtImages: () => Promise.resolve([]),
+		removeImage: unused,
 		close: () => Promise.resolve(),
 	}
 	return { backend, remove }

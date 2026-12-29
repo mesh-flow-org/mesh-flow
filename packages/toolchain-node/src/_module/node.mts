@@ -7,5 +7,6 @@
  *
  * @module
  */
+export { allowNpm } from '../allow-npm.mts'
 export * as node from '../node.mts'
 export { npmRegistry } from '../npm-registry.mts'

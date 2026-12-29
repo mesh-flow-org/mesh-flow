@@ -8,6 +8,8 @@ export interface EngineEventSource {
 	readonly onRunChange: (listener: (run: RunId) => void, abortSignal: AbortSignal) => void
 	readonly onSignInChange: (listener: (connector: string) => void, abortSignal: AbortSignal) => void
 	readonly onSessionChange: (listener: (connector: string) => void, abortSignal: AbortSignal) => void
+	/** Calls `listener` when a deploy starts or ends building a sandbox image, until `abortSignal` aborts. */
+	readonly onBuildingChange: (listener: () => void, abortSignal: AbortSignal) => void
 }
 
 /**
@@ -16,7 +18,8 @@ export interface EngineEventSource {
  * every change from here on reaches it, then `run` with `{ id }` after each change to a run,
  * `sign-in` with `{ connector }` after each change to a sign-in, such as a new code to sign in with,
  * `session` with `{ connector }` after its session may have changed, such as a sign-in that
- * finished, and a `heartbeat` every `streamHeartbeat`. A reader that misses heartbeats, or connects again,
+ * finished, `building` with `{}` when a deploy starts or ends building a sandbox image, and a
+ * `heartbeat` every `streamHeartbeat`. A reader that misses heartbeats, or connects again,
  * fetches everything anew.
  */
 export function engineEventStream(source: EngineEventSource, heartbeat: Duration = streamHeartbeat) {
@@ -30,6 +33,9 @@ export function engineEventStream(source: EngineEventSource, heartbeat: Duration
 			}, closed)
 			source.onSessionChange((connector) => {
 				void send({ event: 'session', data: { connector } })
+			}, closed)
+			source.onBuildingChange(() => {
+				void send({ event: 'building', data: {} })
 			}, closed)
 			void send({ event: 'ready', data: {} })
 		})

@@ -1,7 +1,7 @@
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Layout } from '../../src/gvisor/layout.mts'
-import { imageMarker, rootfsDirectory } from '../../src/gvisor/rootfs.mts'
+import { imageDirectory, imageInfoFile, rootfsFolder } from '../../src/gvisor/rootfs.mts'
 
 export interface FakeRunscOptions {
 	/** A runsc command that never finishes, such as `run`, for tests of abort and close. */
@@ -58,8 +58,8 @@ export async function fakeRunsc(directory: string, image: string, options: FakeR
 	const file = path.join(directory, 'fake-runsc')
 	await writeFile(file, script(options))
 	await chmod(file, 0o755)
-	const rootfs = rootfsDirectory(path.join(directory, 'images'), image)
-	await mkdir(rootfs, { recursive: true })
-	await writeFile(path.join(rootfs, imageMarker), JSON.stringify({ image, environment: ['PATH=/usr/bin:/bin'], workingDirectory: '/' }))
+	const unpacked = imageDirectory(path.join(directory, 'images'), image)
+	await mkdir(path.join(unpacked, rootfsFolder), { recursive: true })
+	await writeFile(path.join(unpacked, imageInfoFile), JSON.stringify({ image, environment: ['PATH=/usr/bin:/bin'], workingDirectory: '/' }))
 	return [file]
 }
