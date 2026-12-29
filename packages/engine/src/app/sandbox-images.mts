@@ -1,11 +1,21 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { replaceFile } from '@mesh-flow/gateway'
 import { appImageContext, appImageDockerfile, appImageFolder, isDockerfileSandbox, type AppManifest } from '@mesh-flow/protocol'
 import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
-import { baseImageDigest, buildImageWith, findImageBuilder, readDockerfile, type BaseImageDigest } from '@mesh-flow/sandbox-image'
+import {
+	baseImageDigest,
+	buildImageWith,
+	findImageBuilder,
+	internetOnly,
+	readDockerfile,
+	startBuildProxy,
+	type BaseImageDigest,
+	type CheckDestination,
+} from '@mesh-flow/sandbox-image'
 import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/control-client.mts'
@@ -15,6 +25,9 @@ import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
 import { checkSandboxImage } from './check-sandbox-image.mts'
 import type { DeployOptions } from './deployment.mts'
+
+/** What the folder of a build's proxy socket is called, before its random part. */
+const proxyFolderPrefix = 'mesh-flow-build-proxy-'
 
 /** Builds an image from a Dockerfile and its build context into an OCI archive, in a sandbox as big as the app's. */
 export type ImageBuild = (options: BackendImageBuild) => Promise<void>
@@ -61,6 +74,11 @@ export interface SandboxImagesOptions {
 	readonly baseDigest?: (image: string, abortSignal: AbortSignal) => Promise<BaseImageDigest>
 	/** The clock. Default: the system's. */
 	readonly now?: () => Date
+	/**
+	 * Whether a build step may reach a destination, through the build proxy that is a build's only
+	 * way out. Default: the internet, and nothing on this machine or its local networks.
+	 */
+	readonly checkDestination?: CheckDestination
 	/** Where the engine puts things inside a sandbox, which a built image's user has to be able to write. Default: the engine's default layout. */
 	readonly layout?: SandboxLayout
 }
@@ -113,6 +131,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	const findBuild = options.findBuild ?? defaultBuild(backend, log)
 	const lookUpDigest = options.baseDigest ?? baseImageDigest
 	const now = options.now ?? (() => new Date())
+	const checkDestination = options.checkDestination ?? internetOnly
 	const layout = options.layout ?? defaultSandboxLayout
 	const changes = fanOut<undefined>()
 	const builds = path.join(options.folder, buildsFolder)
@@ -168,19 +187,28 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 				const archive = path.join(workFolder, archiveFile)
 				const contextFolder = path.join(workFolder, appImageContext)
 				await mkdir(contextFolder, { recursive: true })
-				// A tool that ignores the abort doesn't hold up a shutdown: it's left to finish on its own.
-				await abortable(
-					build({
-						dockerfile: path.join(workFolder, appImageDockerfile),
-						context: contextFolder,
-						archive,
-						...(baseDigest === undefined ? {} : { baseDigest }),
-						...resources,
-						log,
+				// Its socket's folder is short, right in the system's temporary folder: Unix socket paths are.
+				const proxyFolder = await mkdtemp(path.join(tmpdir(), proxyFolderPrefix))
+				const proxy = await startBuildProxy({ folder: proxyFolder, check: checkDestination, log, abortSignal })
+				try {
+					// A tool that ignores the abort doesn't hold up a shutdown: it's left to finish on its own.
+					await abortable(
+						build({
+							dockerfile: path.join(workFolder, appImageDockerfile),
+							context: contextFolder,
+							archive,
+							...(baseDigest === undefined ? {} : { baseDigest }),
+							...resources,
+							proxy,
+							log,
+							abortSignal,
+						}),
 						abortSignal,
-					}),
-					abortSignal,
-				)
+					)
+				} finally {
+					await proxy.close()
+					await rm(proxyFolder, { recursive: true, force: true })
+				}
 				const record: BuiltImage = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }) }
 				const remember = () =>
 					replaceFile(recordFile, JSON.stringify({ ...built, [imageSource.hash]: record }, null, '\t'), { abortSignal })

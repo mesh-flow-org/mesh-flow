@@ -1,4 +1,4 @@
-import type { ImageBuildRequest } from '@mesh-flow/sandbox-image'
+import type { BuildProxyEndpoints, ImageBuildRequest } from '@mesh-flow/sandbox-image'
 import type { BackendName } from './backend-name.mts'
 import type { PausedSandbox } from './paused-sandbox.mts'
 import type { Sandbox } from './sandbox.mts'
@@ -8,6 +8,11 @@ import type { SandboxSpecification } from './sandbox-specification.mts'
 export interface BackendImageBuild extends ImageBuildRequest {
 	readonly cpus: number
 	readonly memoryMb: number
+	/**
+	 * The build proxy, the build sandbox's only way out: the sandbox has no network of its own, and
+	 * each `RUN` reaches what the proxy lets through, as `HTTP_PROXY` and `HTTPS_PROXY`.
+	 */
+	readonly proxy: BuildProxyEndpoints
 }
 
 /** A sandbox a backend still holds, found by {@link SandboxBackend.list}. */

@@ -5,6 +5,7 @@
 [tools]
 "npm:pnpm" = "latest"
 node = "lts"
+go = "1.24"
 "npm:typescript" = "latest"
 
 # [_.vscode]

@@ -1,9 +1,11 @@
 import path from 'node:path'
 import {
 	copySourcePath,
+	forwarderMount,
 	isCopyPattern,
 	leavesBuildContext,
 	messageOf,
+	proxySocketMount,
 	writeOciArchive,
 	type Dockerfile,
 	type DockerfileStep,
@@ -232,6 +234,8 @@ const packArguments = [
 	'--numeric-owner',
 	`--exclude=.${buildContextMount}`,
 	`--exclude=.${buildOutputMount}`,
+	`--exclude=.${forwarderMount}`,
+	`--exclude=.${proxySocketMount}`,
 	'--exclude=./proc/*',
 	'--exclude=./sys/*',
 	'--exclude=./dev/*',
