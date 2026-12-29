@@ -537,7 +537,16 @@ describe('sandboxImages', () => {
 		expect(existsSync(leftOver)).toBe(false)
 	})
 
-	test('refuses an app whose Dockerfile is missing or not a file, asking to build it again', async ({ abortSignal }) => {
+	test.for([
+		{ kind: 'missing', replace: async (dockerfile: string) => rm(dockerfile) },
+		{
+			kind: 'a folder',
+			replace: async (dockerfile: string) => {
+				await rm(dockerfile)
+				await mkdir(dockerfile)
+			},
+		},
+	])('refuses an app whose Dockerfile is $kind, asking to build it again', async ({ replace }, { abortSignal }) => {
 		// Arrange
 		const { build } = countingBuild()
 		const images = sandboxImages({
@@ -549,8 +558,7 @@ describe('sandboxImages', () => {
 			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const app = await dockerfileApp(hello)
-		await rm(path.join(app, appImageDockerfile))
-		await mkdir(path.join(app, appImageDockerfile))
+		await replace(path.join(app, appImageDockerfile))
 
 		// Act
 		const preparing = preparePacked(images, app, abortSignal)

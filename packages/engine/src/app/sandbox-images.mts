@@ -147,10 +147,10 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 		remember,
 		baseDigest,
 		network,
+		resources,
 		abortSignal,
 	}: BuildImportedOptions): Promise<SandboxSpecification> => {
 		log(`Building the sandbox image from ${sandbox.dockerfile.path}.`)
-		const resources = { cpus: sandbox.cpus, memoryMb: sandbox.memoryMb }
 		const specification: SandboxSpecification = {
 			image: builtImageReference(randomBytes(imageNameBytes).toString('hex')),
 			...resources,
@@ -230,6 +230,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 						replaceFile(recordFile, JSON.stringify({ ...builtImages, [imageSource.hash]: record }, null, '\t'), { abortSignal }),
 					...(baseDigest === undefined ? {} : { baseDigest }),
 					network,
+					resources,
 					abortSignal,
 				})
 			} finally {
@@ -283,6 +284,8 @@ interface BuildImportedOptions {
 	readonly baseDigest?: string
 	/** The network rules, as JSON, which the image's record keeps. */
 	readonly network: string
+	/** The CPUs and memory the sandbox gets. */
+	readonly resources: Pick<SandboxSpecification, 'cpus' | 'memoryMb'>
 	readonly abortSignal: AbortSignal
 }
 
