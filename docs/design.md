@@ -312,13 +312,49 @@ export default defineMeshFlow({
   parameters as JSON Schema, and the triggers. CI builds the app and deploys it to the engine. The
   sandbox has nothing to set up and only runs `node`, and the engine never runs app code to learn
   what it declares.
+- **A sandbox image can come from a Dockerfile in the app's repo.** `dockerfile({ path })` in
+  place of `image({ name })` names a Dockerfile relative to the app's folder. It takes a subset of
+  what E2B builds a template from: one stage, `RUN`, `COPY` from the build context, `WORKDIR`,
+  `USER`, `ENV` and `ARG`, without flags or heredocs. An `ARG` keeps its default, since no build
+  arguments are passed in, and there are no build secrets either, since a Dockerfile only installs
+  software and credentials stay outside the sandbox. E2B doesn't take a Dockerfile app yet.
+- **The engine builds that image on deploy.** `mesh-flow build` checks the Dockerfile and packs it
+  with the files its `COPY` steps take into the tarball. The engine builds it on the sandbox backend
+  itself, the same on every machine, and imports it into the backend, so no registry is involved.
+  Docker and Podman aren't used (see [decisions](decisions.md#sandboxes)): the backend pulls the
+  base image itself, without the registry logins of the engine's machine, so it has to be pullable
+  without credentials, and on gVisor it has to come from Docker Hub. An image without Node.js 26 or
+  newer fails the deploy. While the image builds, runs don't start or continue: a webhook delivery
+  is answered 503 with `Retry-After`, and a schedule's tick is skipped.
+- **A build reaches the network only through the engine's build proxy.** The build sandbox has no
+  network of its own: the engine runs a proxy per build, which checks every host by name before it
+  resolves it, then checks the addresses and refuses the engine's machine and its local networks,
+  such as the cloud's metadata address, so hosts and addresses can be scanned and blocked as tool
+  calls are. It reaches only the hosts `dockerfile({ build: { network } })` allows: `allow` and `deny`
+  rules of host names and `*.` patterns, a deny winning, with named lists such as `allowDebian` and
+  a toolchain's `allowNpm`. Without `build.network`, the package sources of Debian, Ubuntu and
+  Alpine; with `build: { network: [] }`, nothing. A backend that tunnels to an address, as
+  microsandbox does, is checked by the name in the TLS ClientHello or HTTP `Host`, which the proxy
+  resolves and connects to itself. Only those first bytes are read, so an allowed name reaches its
+  servers, and on a shared CDN what else they serve. A protocol whose server speaks first, such as
+  SMTP, names no host and is dropped. A gVisor build sandbox has no DNS, so a refused name isn't
+  even looked up there; the microsandbox build VM looks names up itself, so DNS stays a way out on
+  it. microsandbox sends the VM's connections to the proxy itself; a gVisor build mounts a small
+  static forwarder, written in Go, that listens on the sandbox's loopback for `HTTP(S)_PROXY` and
+  forwards to the proxy's socket.
+- **A built image is rebuilt and removed by rules.** It is known by the hash of its source, its
+  network and the digest its base tag points at now, so it is built again when any of them
+  changes, or on `deploy --rebuild`. It is removed once nothing uses it: not the current version, not
+  a version a starting run still holds, and not a run that isn't archived. An archived run whose
+  image is gone can't be brought back.
 - **An engine runs one app.** One workflow repo, with one `defineMeshFlow` entry, per engine:
   no app names in routes, secrets or run records. A deploy of another app replaces the current
   version; runs keep the version they started on.
 - **A deployed version is immutable, and a run keeps its own copy.** A version is named by the
-  hash of its tarball. Webhooks and schedules follow the current version; a run copies its version
-  when it starts, so a restart runs the code it first ran. The engine keeps only the current
-  version on disk, and removes an older one once no run is copying it.
+  hash of the tarball deployed, and kept without what a Dockerfile sandbox is built from, as the
+  image has that already. Webhooks and schedules follow the current version; a run copies its
+  version when it starts, so a restart runs the code it first ran. The engine keeps only the
+  current version on disk, and removes an older one once no run is copying it.
 - **A webhook trigger starts a run; an external event wakes one.** Events a running run waits for
   (review comments in `github.review`) arrive through the same ingress and signature check, but
   go to the run that waits for them, not to a trigger.
@@ -391,8 +427,10 @@ No credential ever enters the sandbox. Full rules in
 | **Model calls** over the same channel, native request and response passed through | model providers |
 | **Package proxy** in the sandbox turning package fetches into read-only calls | every package registry: public ones (nuget.org, npm) and connectors' private ones (CodeArtifact NuGet/npm, [plan](plans/aws-codeartifact.md)) |
 
-The sandbox has no network at all (2026-11-16): not even public package sources are reachable
-directly. Package managers keep working through the proxy on `HTTPS_PROXY`.
+A run's sandbox has no network at all (2026-11-16): not even public package sources are reachable
+directly. Package managers keep working through the proxy on `HTTPS_PROXY`. Only the sandbox that
+builds a Dockerfile image at deploy time reaches the network: the hosts its `build.network` allows,
+through the build proxy above.
 
 ### Tool calls
 
@@ -577,7 +615,8 @@ becomes a sandbox per run; `ticketId` and Jira/GitLab-specific artifacts leave t
     Whatever starts Embed also stops it: on the engine's own shutdown it pauses running sandboxes
     and stops Embed cleanly, and it recovers from an unclean stop on the next start, so nothing
     depends on a user stopping Docker first.
-11. ~~**Egress per backend.**~~ Resolved 2026-11-16: no sandbox has a network. Everything from
+11. ~~**Egress per backend.**~~ Resolved 2026-11-16: no run sandbox has a network (a Dockerfile
+    build reaches what its `build.network` allows, through the build proxy). Everything from
     outside comes through the mailbox, package fetches included ([plan](plans/aws-codeartifact.md)).
     That loopback works without a network is in the conformance suite of every backend.
 12. **microsandbox on native Windows** (Windows Hypervisor Platform, preview) passes the conformance

@@ -3,16 +3,44 @@ import { existsSync } from 'node:fs'
 import type * as FileSystem from 'node:fs/promises'
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { AppManifest } from '@mesh-flow/protocol'
+import type * as Gateway from '@mesh-flow/gateway'
+import { appImageFolder, AppManifest, appManifestFile } from '@mesh-flow/protocol'
+import { SandboxSpecification } from '@mesh-flow/sandbox'
+import * as tar from 'tar'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
-import { currentFile, openDeployment, tarballFile, versionLength, type Deployment, type DeploymentVersion } from '../src/app/deployment.mts'
+import {
+	currentFile,
+	openDeployment,
+	tarballFile,
+	versionLength,
+	type Deployment,
+	type OpenDeploymentOptions,
+	type DeploymentVersion,
+} from '../src/app/deployment.mts'
+import type { SandboxImages } from '../src/app/sandbox-images.mts'
+import { entryPath, isInFolder } from '../src/app/tarball-entry.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { deferred } from './support/deferred.mts'
+import { dockerfileApp } from './support/dockerfile-app.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
 import { neverSettles, temporaryDirectory } from '@mesh-flow/test-support'
 
 /** The folders `rm` refuses to remove, as one in use does on Windows. */
 const removal = vi.hoisted(() => ({ refused: new Set<string>() }))
+
+/** Called after each sandbox file a deploy writes, as a deploy that is aborted right then would be. */
+const sandboxWrites = vi.hoisted(() => ({ written: (): void => undefined }))
+
+vi.mock('@mesh-flow/gateway', async (importOriginal) => {
+	const actual = await importOriginal<typeof Gateway>()
+	return {
+		...actual,
+		replaceFile: async (...replacing: Parameters<typeof actual.replaceFile>) => {
+			await actual.replaceFile(...replacing)
+			if (path.basename(replacing[0]) === 'sandbox.json') sandboxWrites.written()
+		},
+	}
+})
 
 vi.mock('node:fs/promises', async (importOriginal) => {
 	const actual = await importOriginal<typeof FileSystem>()
@@ -34,8 +62,8 @@ const leftoverVersion = '0123456789ab'
 const otherLeftoverVersion = 'ba9876543210'
 
 /** The deployment in `root`, closed when the test ends. */
-async function openedDeployment(root: string, log?: (message: string) => void): Promise<Deployment> {
-	const deployment = await openDeployment(root, abortSignal, log)
+async function openedDeployment(root: string, options: OpenDeploymentOptions = {}): Promise<Deployment> {
+	const deployment = await openDeployment(root, abortSignal, options)
 	onTestFinished(() => deployment.close())
 	return deployment
 }
@@ -64,6 +92,27 @@ describe('openDeployment', () => {
 		expect(again.version).toBe(first.version)
 		expect(first.version).toMatch(/^[0-9a-f]{12}$/)
 		expect(reopened.current()).toEqual(first)
+	})
+
+	test('keeps no copy of what a Dockerfile sandbox is built from, which every run would get', async () => {
+		// Arrange
+		const folder = await dockerfileApp(hello)
+		const built: SandboxImages = {
+			prepare: () => Promise.resolve({ image: 'host', cpus: 1, memoryMb: 256 }),
+			building: () => undefined,
+			onBuildingChange: () => undefined,
+			removeUnused: () => Promise.resolve(),
+		}
+		const deployment = await openedDeployment(await temporaryDirectory(), { images: built })
+
+		// Act
+		const deployed = await withPackedApp(folder, (tarball) => deployment.deploy(tarball, abortSignal), abortSignal)
+
+		// Assert
+		const entries: string[] = []
+		await tar.list({ file: deployed.tarball, onReadEntry: (entry) => entries.push(entry.path) })
+		expect(entries.filter((entry) => isInFolder(entry, appImageFolder))).toEqual([])
+		expect(entries.map(entryPath)).toContain(appManifestFile)
 	})
 
 	test('makes the last deploy the current version and removes the earlier one', async () => {
@@ -158,7 +207,7 @@ describe('openDeployment', () => {
 		const log = vi.fn<(message: string) => void>()
 
 		// Act
-		const reopened = await openedDeployment(root, log)
+		const reopened = await openedDeployment(root, { log })
 		const keptWhileInUse = existsSync(inUse)
 		removal.refused.clear()
 		await deployBuilt(reopened, other)
@@ -275,6 +324,40 @@ describe('openDeployment', () => {
 		expect(new Set(await readdir(root))).toEqual(new Set([path.basename(path.dirname(first.tarball)), currentFile]))
 	})
 
+	test('names the image a rebuild wrote, also when its deploy is aborted right after writing it', async () => {
+		// Arrange
+		const root = await temporaryDirectory()
+		let builds = 0
+		const images: SandboxImages = {
+			prepare: async (_tarball, manifest) => {
+				builds += 1
+				return SandboxSpecification.parse({ ...manifest.description.sandbox, image: `localhost/rebuilt:${builds}` })
+			},
+			building: () => undefined,
+			onBuildingChange: () => undefined,
+			removeUnused: () => Promise.resolve(),
+		}
+		const deployment = await openedDeployment(root, { images })
+		const folder = await builtApp(hello)
+		await withPackedApp(folder, (tarball) => deployment.deploy(tarball, abortSignal), abortSignal)
+		const rebuild = new AbortController()
+		sandboxWrites.written = () => {
+			rebuild.abort(new Error('Ctrl+C'))
+		}
+		onTestFinished(() => {
+			sandboxWrites.written = () => undefined
+		})
+
+		// Act
+		const deploying = withPackedApp(folder, (tarball) => deployment.deploy(tarball, rebuild.signal, { rebuild: true }), abortSignal)
+
+		// Assert
+		await expect(deploying).rejects.toThrow('Ctrl+C')
+		const reopened = await openedDeployment(root, { images })
+		expect(deployment.current()?.sandbox.image).toBe('localhost/rebuilt:2')
+		expect(reopened.current()?.sandbox.image).toBe('localhost/rebuilt:2')
+	})
+
 	test('refuses a file that is not a tarball', async () => {
 		// Arrange
 		const deployment = await openedDeployment(await temporaryDirectory())
@@ -297,7 +380,7 @@ describe('openDeployment', () => {
 		const log = vi.fn<(message: string) => void>()
 
 		// Act
-		const reopened = await openedDeployment(root, log)
+		const reopened = await openedDeployment(root, { log })
 		const fixed = await withPackedApp(await builtApp(other), (tarball) => reopened.deploy(tarball, abortSignal), abortSignal)
 
 		// Assert
@@ -317,7 +400,7 @@ describe('openDeployment', () => {
 		const log = vi.fn<(message: string) => void>()
 
 		// Act
-		const reopened = await openedDeployment(root, log)
+		const reopened = await openedDeployment(root, { log })
 
 		// Assert
 		expect(reopened.current()).toBeUndefined()

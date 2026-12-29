@@ -7,5 +7,7 @@
  *
  * @module
  */
+export { allowDotnetInstall } from '../allow-dotnet-install.mts'
+export { allowNuget } from '../allow-nuget.mts'
 export * as dotnet from '../dotnet.mts'
 export { nugetOrg } from '../nuget-org.mts'

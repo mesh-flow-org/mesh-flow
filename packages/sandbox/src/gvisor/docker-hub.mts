@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { digestPrefix, dockerHub, manifestAccept, ociArchitecture, ociOperatingSystem, parseImageName } from '@mesh-flow/sandbox-image'
 import { z } from 'zod'
 
-const registry = 'https://registry-1.docker.io'
+/** Where Docker Hub serves images, as a URL. */
+const dockerHubUrl = `https://${dockerHub}`
 
 const Token = z.object({ token: z.string() })
 const Index = z.object({
@@ -18,13 +20,6 @@ const Index = z.object({
 const Manifest = z.object({ config: z.object({ digest: z.string() }), layers: z.array(z.object({ digest: z.string() })) })
 export type Manifest = z.infer<typeof Manifest>
 
-const manifestMediaTypes = [
-	'application/vnd.oci.image.index.v1+json',
-	'application/vnd.docker.distribution.manifest.list.v2+json',
-	'application/vnd.oci.image.manifest.v1+json',
-	'application/vnd.docker.distribution.manifest.v2+json',
-].join(', ')
-
 /** One image on Docker Hub, with the pull token every request needs. */
 export interface Repository {
 	readonly name: string
@@ -36,18 +31,12 @@ export interface Repository {
  * Docker Hub only: a reference that names another registry is refused.
  */
 export function parseImage(image: string): { name: string; reference: string } {
-	const [nameAndTag = image, digest] = image.split('@')
-	const colon = nameAndTag.lastIndexOf(':')
-	const hasTag = colon > nameAndTag.lastIndexOf('/')
-	const name = hasTag ? nameAndTag.slice(0, colon) : nameAndTag
-	const [first = '', ...rest] = name.split('/')
-	if (rest.length > 0 && (first.includes('.') || first.includes(':') || first === 'localhost')) {
-		throw new Error(`Only Docker Hub images are supported on gVisor, not ${image}.`)
-	}
-	return {
-		name: rest.length > 0 ? name : `library/${name}`,
-		reference: digest ?? (hasTag ? nameAndTag.slice(colon + 1) : 'latest'),
-	}
+	const { registry, repository, reference } = parseImageName(image)
+	if (registry !== dockerHub)
+		throw new Error(
+			`Only Docker Hub images are supported on gVisor, not ${image}: use one from Docker Hub, or deploy where microsandbox runs.`,
+		)
+	return { name: repository, reference }
 }
 
 /** An anonymous pull token for one repository. */
@@ -60,14 +49,16 @@ export async function openRepository(name: string, abortSignal: AbortSignal): Pr
 
 /** The manifest for this machine's architecture, also when the reference names an index. */
 export async function platformManifest(repository: Repository, reference: string, abortSignal: AbortSignal): Promise<Manifest> {
-	const architecture = process.arch === 'arm64' ? 'arm64' : 'amd64'
-	const manifestUrl = (manifestReference: string) => `${registry}/v2/${repository.name}/manifests/${manifestReference}`
-	let body: unknown = await (await get(repository, manifestUrl(reference), abortSignal, manifestMediaTypes)).json()
+	const architecture = ociArchitecture()
+	const manifestUrl = (manifestReference: string) => `${dockerHubUrl}/v2/${repository.name}/manifests/${manifestReference}`
+	let body: unknown = await (await get(repository, manifestUrl(reference), abortSignal, manifestAccept)).json()
 	const index = Index.safeParse(body)
 	if (index.success) {
-		const match = index.data.manifests.find((entry) => entry.platform?.os === 'linux' && entry.platform.architecture === architecture)
-		if (!match) throw new Error(`${repository.name}:${reference} has no linux/${architecture} image.`)
-		body = await (await get(repository, manifestUrl(match.digest), abortSignal, manifestMediaTypes)).json()
+		const match = index.data.manifests.find(
+			(entry) => entry.platform?.os === ociOperatingSystem && entry.platform.architecture === architecture,
+		)
+		if (!match) throw new Error(`${repository.name}:${reference} has no ${ociOperatingSystem}/${architecture} image.`)
+		body = await (await get(repository, manifestUrl(match.digest), abortSignal, manifestAccept)).json()
 	}
 	return Manifest.parse(body)
 }
@@ -101,9 +92,9 @@ async function get(repository: Repository, url: string, abortSignal: AbortSignal
 }
 
 function blobUrl(repository: Repository, digest: string): string {
-	return `${registry}/v2/${repository.name}/blobs/${digest}`
+	return `${dockerHubUrl}/v2/${repository.name}/blobs/${digest}`
 }
 
 function assertDigest(expected: string, sha256: string): void {
-	if (expected !== `sha256:${sha256}`) throw new Error(`The blob ${expected} came in with the digest sha256:${sha256}.`)
+	if (expected !== `${digestPrefix}${sha256}`) throw new Error(`The blob ${expected} came in with the digest ${digestPrefix}${sha256}.`)
 }

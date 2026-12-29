@@ -29,6 +29,7 @@ describe.skipIf(process.platform !== 'linux')('uploadApp', () => {
 		expect(unpacked).toContain('mesh-flow.json')
 		expect(unpacked).not.toContain('.app.tgz.b64')
 	})
+
 	test('makes what the app mounts read only', async ({ abortSignal }) => {
 		// Arrange
 		const root = await temporaryDirectory()

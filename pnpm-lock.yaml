@@ -90,6 +90,9 @@ importers:
       '@mesh-flow/toolchain-dotnet':
         specifier: workspace:*
         version: link:../../packages/toolchain-dotnet
+      '@mesh-flow/toolchain-node':
+        specifier: workspace:*
+        version: link:../../packages/toolchain-node
     devDependencies:
       '@mesh-flow/engine':
         specifier: workspace:*
@@ -241,6 +244,9 @@ importers:
       '@mesh-flow/protocol':
         specifier: workspace:^
         version: link:../protocol
+      '@mesh-flow/sandbox-image':
+        specifier: workspace:^
+        version: link:../sandbox-image
       magic-string:
         specifier: ^1.5.1
         version: 1.5.1
@@ -431,6 +437,9 @@ importers:
       '@mesh-flow/sandbox':
         specifier: workspace:^
         version: link:../sandbox
+      '@mesh-flow/sandbox-image':
+        specifier: workspace:^
+        version: link:../sandbox-image
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
@@ -729,6 +738,9 @@ importers:
       '@mesh-flow/duration':
         specifier: workspace:^
         version: link:../duration
+      '@mesh-flow/sandbox-image':
+        specifier: workspace:^
+        version: link:../sandbox-image
       e2b:
         specifier: ^2.63.0
         version: 2.63.0
@@ -760,6 +772,34 @@ importers:
       vitest:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/sandbox-image:
+    dependencies:
+      '@mesh-flow/duration':
+        specifier: workspace:^
+        version: link:../duration
+      dockerfile-ast:
+        specifier: ^0.7.1
+        version: 0.7.1
+    devDependencies:
+      '@mesh-flow/test-support':
+        specifier: workspace:^
+        version: link:../test-support
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      tsdown:
+        specifier: ^0.23.4
+        version: 0.23.7(tsx@4.23.15)(typescript@6.0.3)
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/test-support:
     dependencies:

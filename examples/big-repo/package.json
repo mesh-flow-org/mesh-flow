@@ -16,7 +16,8 @@
 		"@mesh-flow/core": "workspace:*",
 		"@mesh-flow/gitlab": "workspace:*",
 		"@mesh-flow/preset-development": "workspace:*",
-		"@mesh-flow/toolchain-dotnet": "workspace:*"
+		"@mesh-flow/toolchain-dotnet": "workspace:*",
+		"@mesh-flow/toolchain-node": "workspace:*"
 	},
 	"devDependencies": {
 		"@mesh-flow/engine": "workspace:*",

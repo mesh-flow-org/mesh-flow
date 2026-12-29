@@ -4,18 +4,18 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { duration } from '@mesh-flow/duration'
 import type { SandboxBackend } from '@mesh-flow/sandbox'
+import { temporaryDirectory } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { openDeployment } from '../src/app/deployment.mts'
 import { Engine } from '../src/engine/engine.mts'
 import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore, runDirectory, type RunStore } from '../src/runs/run-store.mts'
-import { hostBackend, hostSandboxLayout, isAlive, pidsOf } from './support/host-backend.mts'
+import { closeDeadlines } from './support/close-deadlines.mts'
 import { deferred } from './support/deferred.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { hostBackend, hostSandboxLayout, isAlive, pidsOf } from './support/host-backend.mts'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal
-const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 
 interface OpenEngineOptions {
 	/** An engine home to open again. Default: a new one. */
@@ -36,7 +36,7 @@ async function openEngine({ home, wrap = (backend) => backend, wrapStore = (stor
 	onTestFinished(() => deployment.close())
 	const log = vi.fn<(message: string) => void>()
 	const engine = await Engine.open({ backend, store, deployment, layout: hostSandboxLayout, log }, abortSignal)
-	onTestFinished(() => engine.close(deadlines()))
+	onTestFinished(() => engine.close(closeDeadlines()))
 	return { engine, backend, store, deployment, log, home: directory }
 }
 
@@ -263,7 +263,7 @@ mailbox.send({ type: 'succeeded' })
 		const { id } = await first.engine.startRun({ ...userRun('greet'), abortSignal })
 		await untilStatus(first.engine, id, 'failed')
 		const archived = await first.engine.archive(id, abortSignal)
-		await first.engine.close(deadlines())
+		await first.engine.close(closeDeadlines())
 
 		// Act
 		const second = await openEngine({ home: first.home })
@@ -506,7 +506,7 @@ if (!restarted) {
 		await deployTestApp(first.deployment, { ask: askAndEcho })
 		const { id } = await first.engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(first.engine, id, 'story')
-		await first.engine.close(deadlines())
+		await first.engine.close(closeDeadlines())
 		const second = await openEngine({ home: first.home })
 
 		// Act
@@ -523,7 +523,7 @@ if (!restarted) {
 		await deployTestApp(first.deployment, { ask: askAndEcho })
 		const { id } = await first.engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(first.engine, id, 'story')
-		await first.engine.close(deadlines())
+		await first.engine.close(closeDeadlines())
 		const second = await openEngine({ home: first.home })
 
 		// Act

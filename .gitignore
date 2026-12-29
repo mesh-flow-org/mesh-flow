@@ -152,3 +152,6 @@ vite.config.ts.timestamp-*
 
 # Screenshots the UI browser tests take
 test-results/
+
+# The build forwarder's binaries, which @mesh-flow/sandbox-image's build makes
+packages/sandbox-image/forwarder/bin/

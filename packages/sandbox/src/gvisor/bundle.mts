@@ -10,6 +10,15 @@ export interface BundleOptions {
 	readonly environment: Readonly<Record<string, string>>
 	readonly cpus: number
 	readonly memoryMb: number
+	/** Host folders to mount, on top of `/proc`, `/dev` and `/sys`. */
+	readonly mounts?: readonly BundleMount[]
+}
+
+/** A host folder in the sandbox. */
+export interface BundleMount {
+	readonly source: string
+	readonly destination: string
+	readonly readOnly: boolean
 }
 
 const defaultPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
@@ -62,6 +71,12 @@ export async function writeBundle(directory: string, options: BundleOptions): Pr
 			{ destination: '/proc', type: 'proc', source: 'proc' },
 			{ destination: '/dev', type: 'tmpfs', source: 'tmpfs' },
 			{ destination: '/sys', type: 'sysfs', source: 'sysfs', options: ['nosuid', 'noexec', 'nodev', 'ro'] },
+			...(options.mounts ?? []).map((mount) => ({
+				destination: mount.destination,
+				type: 'bind',
+				source: mount.source,
+				options: ['rbind', mount.readOnly ? 'ro' : 'rw'],
+			})),
 		],
 		linux: {
 			namespaces: ['pid', 'network', 'ipc', 'uts', 'mount'].map((type) => ({ type })),

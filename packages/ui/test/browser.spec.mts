@@ -29,6 +29,9 @@ const builtPage = fileURLToPath(new URL('../dist/app', import.meta.url))
  */
 const launchTimeout = duration.of('25s')
 
+/** How long a late answer takes at most to reach the page, once it's let go. */
+const lateAnswerArrival = duration.of('300ms')
+
 /** Launches a browser: the one at `CHROMIUM_PATH`, or else the installed Chrome, as CI runners have. */
 function openBrowser(): Promise<Browser> {
 	const executablePath = process.env.CHROMIUM_PATH
@@ -592,6 +595,59 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(signedIn).toContain('Signed in')
 		expect(trackerButtons).toBe(0)
 		expect(signedOut).toContain('Sign-in needed')
+	})
+
+	test.for([
+		{ shown: 'the overview', at: '/' },
+		{ shown: "a run's page", at: `/runs/${standInRunId(1)}/` },
+	])('says so on $shown while a deploy builds the sandbox image, and stops once it is built', async ({ at }, { browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running' }] })
+		const banner = page.getByRole('status').filter({ hasText: 'Building the sandbox image' })
+		// The address signs the page in; after that, any page opens.
+		await page.goto(url)
+
+		// Act
+		await page.goto(new URL(at, url).href)
+		await page.getByRole('navigation').waitFor()
+		const shownBefore = await banner.isVisible()
+		engine.setBuilding(true)
+		await banner.waitFor()
+		await takeScreenshot(page, 'building-sandbox-image')
+		engine.setBuilding(false)
+		await banner.waitFor({ state: 'hidden' })
+
+		// Assert
+		expect(shownBefore).toBe(false)
+		expect(await banner.isVisible()).toBe(false)
+	})
+
+	test('keeps the newest answer on whether the image builds, also when an older one comes later', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser)
+		const banner = page.getByRole('status').filter({ hasText: 'Building the sandbox image' })
+		await page.goto(url)
+		await page.getByRole('navigation').waitFor()
+		const { promise: firstHeld, resolve: releaseFirst } = Promise.withResolvers<undefined>()
+		let reads = 0
+		await page.route('**/engine/app/building', async (route) => {
+			reads += 1
+			if (reads > 1) return route.continue()
+			await firstHeld
+			return route.fulfill({ json: { since: '2026-12-28T12:00:00.000Z' } })
+		})
+
+		// Act
+		engine.setBuilding(true)
+		await expect.poll(() => reads).toBe(1)
+		const newer = page.waitForResponse('**/engine/app/building')
+		engine.setBuilding(false)
+		await newer
+		releaseFirst(undefined)
+		await page.waitForTimeout(lateAnswerArrival.to('ms'))
+
+		// Assert
+		expect(await banner.isVisible()).toBe(false)
 	})
 
 	test('adds, replaces and removes a credential, each value in a light box that closes once it is sent', async ({ browser }) => {
