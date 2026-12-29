@@ -36,6 +36,6 @@ export async function repackedArchive(archive: string, edit: (layout: string) =>
 }
 
 /** Where the blob `digest` is in the layout folder `layout`. */
-export function blobFile(layout: string, digest: string | undefined): string {
-	return path.join(layout, 'blobs', 'sha256', (digest ?? '').slice('sha256:'.length))
+export function blobFile(layout: string, digest: string): string {
+	return path.join(layout, 'blobs', 'sha256', digest.slice('sha256:'.length))
 }

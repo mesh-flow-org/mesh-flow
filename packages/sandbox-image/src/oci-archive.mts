@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
+import { ociArchitecture } from './oci-architecture.mts'
 
 const execFileAsync = promisify(execFile)
 
@@ -17,12 +18,13 @@ export const ociMediaTypes = {
 } as const
 
 /** The only operating system a sandbox image is for. */
-const ociOs = 'linux'
+const sandboxOperatingSystem = 'linux'
 
-/** This machine's architecture as the OCI image spec names it: `arm64` on ARM, else `amd64`. */
-function ociArchitecture(): 'arm64' | 'amd64' {
-	return process.arch === 'arm64' ? 'arm64' : 'amd64'
-}
+/** The version of the OCI image spec's manifests and index this writes. */
+const ociSchemaVersion = 2
+
+/** The version of the OCI image layout this writes, in its `oci-layout` file. */
+const ociLayoutVersion = '1.0.0'
 
 /** What {@link writeOciArchive} packs: a root filesystem and what a process in it starts with. */
 export interface OciArchiveOptions {
@@ -34,6 +36,7 @@ export interface OciArchiveOptions {
 	readonly workingDirectory: string
 	/** The archive to write: a tar of an OCI image layout. */
 	readonly archive: string
+	/** Stops the packing; nothing is left of the archive or its layout. */
 	readonly abortSignal: AbortSignal
 }
 
@@ -45,30 +48,31 @@ export interface OciArchiveOptions {
 export async function writeOciArchive(options: OciArchiveOptions): Promise<void> {
 	const { abortSignal } = options
 	const layout = await mkdtemp(`${options.archive}.layout-`)
-	const partial = `${options.archive}.partial`
+	// In the layout folder, so two packings of one archive never write the same file.
+	const partial = path.join(layout, 'archive.tar')
 	try {
 		const blobs = path.join(layout, 'blobs', 'sha256')
 		await mkdir(blobs, { recursive: true })
 		const layerFile = path.join(layout, 'layer.tar')
 		await execFileAsync('tar', ['-cf', layerFile, '--numeric-owner', '-C', options.rootfs, '.'], { signal: abortSignal })
 		const layer = await moveIntoBlobs(layerFile, blobs, abortSignal)
-		const platform = { architecture: ociArchitecture(), os: ociOs }
+		const platform = { architecture: ociArchitecture(), os: sandboxOperatingSystem }
 		const config = await writeJsonBlob(blobs, {
 			...platform,
 			config: { Env: options.environment, WorkingDir: options.workingDirectory },
 			rootfs: { type: 'layers', diff_ids: [layer.digest] },
 		})
 		const manifest = await writeJsonBlob(blobs, {
-			schemaVersion: 2,
+			schemaVersion: ociSchemaVersion,
 			mediaType: ociMediaTypes.manifest,
 			config: { mediaType: ociMediaTypes.config, ...config },
 			layers: [{ mediaType: ociMediaTypes.layer, ...layer }],
 		})
-		await writeFile(path.join(layout, 'oci-layout'), JSON.stringify({ imageLayoutVersion: '1.0.0' }))
+		await writeFile(path.join(layout, 'oci-layout'), JSON.stringify({ imageLayoutVersion: ociLayoutVersion }))
 		await writeFile(
 			path.join(layout, 'index.json'),
 			JSON.stringify({
-				schemaVersion: 2,
+				schemaVersion: ociSchemaVersion,
 				mediaType: ociMediaTypes.index,
 				manifests: [{ mediaType: ociMediaTypes.manifest, ...manifest, platform }],
 			}),
@@ -77,7 +81,6 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 		await rename(partial, options.archive)
 	} finally {
 		await rm(layout, { recursive: true, force: true })
-		await rm(partial, { force: true })
 	}
 }
 
