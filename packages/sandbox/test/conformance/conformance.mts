@@ -314,6 +314,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 
 				// Act
 				await step('import the image', () => backend.importImage(archive, reference, timeout(imageStep)))
+				onTestFinished(() => backend.removeImage(reference, timeout()))
 				const imported = await backend.hasImage(reference, timeout())
 				const listed = await backend.builtImages(timeout())
 				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))

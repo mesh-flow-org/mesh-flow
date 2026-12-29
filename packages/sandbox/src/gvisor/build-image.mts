@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { access, mkdir, readdir, rm } from 'node:fs/promises'
+import { access, mkdir, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { forwarderAddress, forwarderBinary, proxyEnvironment } from '@mesh-flow/sandbox-image'
@@ -7,14 +7,14 @@ import type { BackendLifetime } from '../backend-lifetime.mts'
 import { buildBase } from '../image-build/build-base.mts'
 import { buildFromDockerfile, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
 import { buildContextMount, buildOutputMount, forwarderMount, proxySocketMount } from '../image-build/build-mounts.mts'
-import { shell } from '../image-build/build-shell.mts'
 import { failedCommandMessage } from '../image-build/failed-command.mts'
 import { readDockerfileAt } from '../image-build/read-dockerfile-at.mts'
 import { messageOf } from '../message-of.mts'
 import type { BackendImageBuild } from '../sandbox-backend.mts'
 import { writeBundle } from './bundle.mts'
 import type { Layout } from './layout.mts'
-import { imageMarker, type RootfsCache } from './rootfs.mts'
+import { removeFolder } from './remove-folder.mts'
+import type { RootfsCache } from './rootfs.mts'
 import { runsc, runscOrThrow, tailOf, type RunscConfig } from './runsc.mts'
 
 /** What a gVisor build works with: the backend's own runsc, folders and images. */
@@ -140,7 +140,6 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 				if (result.exitCode !== 0) throw new Error(failedCommandMessage(result.exitCode, written))
 				return { output: written }
 			},
-			beforePack: () => asRoot([...shell, beforePackScript]),
 		}
 		await buildFromDockerfile({ dockerfile, sandbox, context: build.context, archive: build.archive, log: build.log, abortSignal })
 	} finally {
@@ -156,9 +155,6 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 	}
 }
 
-/** Takes away the image marker the base image's root filesystem has here, before the root filesystem is packed. */
-const beforePackScript = `rm -f /${imageMarker}`
-
 /** Removes what a build left when the engine stopped halfway: the backend builds one image at a time. */
 async function removeLeftOverBuilds(config: RunscConfig, layout: Layout, abortSignal: AbortSignal): Promise<void> {
 	const leftOverIds = await readdir(layout.builds).catch(() => [])
@@ -169,7 +165,7 @@ async function removeLeftOverBuilds(config: RunscConfig, layout: Layout, abortSi
 async function removeBuild(config: RunscConfig, id: string, directory: string, abortSignal: AbortSignal): Promise<void> {
 	await runsc(config, ['kill', id, 'KILL'], { abortSignal })
 	await runsc(config, ['delete', '--force', id], { abortSignal })
-	await rm(directory, { recursive: true, force: true })
+	await removeFolder(directory)
 }
 
 /**

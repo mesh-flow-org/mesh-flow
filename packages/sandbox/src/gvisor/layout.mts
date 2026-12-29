@@ -15,7 +15,7 @@ export interface SandboxPaths {
  *
  * ```text
  * runsc/                runsc's own state (--root)
- * images/<image>/       unpacked root filesystems, shared by every sandbox of that image
+ * images/<image>/       an unpacked root filesystem, shared by every sandbox of that image, and what the image is
  * sandboxes/<id>/       bundle/, checkpoints/, init.log
  * builds/<id>/          bundle/, output/, init.log of an image build under way
  * ```

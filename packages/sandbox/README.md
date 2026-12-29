@@ -77,7 +77,7 @@ await sandbox.startInBackground(['node', '/srv/runtime.mjs'], { abortSignal, log
 
 ### Images built from a Dockerfile
 
-An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it into an OCI archive with `buildImage` on the backend itself, the same on every machine: each step runs in a sandbox of its base image, which reaches the network only through the build proxy it is given, so a `RUN` can install software, and the result is packed from inside it. `importImage` then imports the archive under the name `builtImageReference` gives a tag of that build's own, and a sandbox is created from that name, with no registry. An image already there is kept as it is, since its name is its build's own. `hasImage` says whether one is there, `builtImages` lists the images built here, which is how unused ones are found, and `removeImage` takes one away once nothing uses it:
+An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it into an OCI archive with `buildImage` on the backend itself, the same on every machine: each step runs in a sandbox of its base image, which reaches the network only through the build proxy it is given, so a `RUN` can install software, and the result is packed from inside it. `importImage` then imports the archive under the name `builtImageReference` gives a tag of that build's own, and a sandbox is created from that name, with no registry. An image already there is kept as it is, since its name is its build's own. `hasImage` says whether one is there, `builtImages` lists the images built here, which is how unused ones are found, and `removeImage` takes one away once nothing uses it. Given a `backend` and an `abortSignal`, as in the sample above:
 
 ```ts
 import { randomBytes } from 'node:crypto'
@@ -243,7 +243,7 @@ const backend = e2bBackend({ apiKey, domain: 'e2b.internal.example', templates: 
   - `directory`: images, bundles, checkpoints and runsc's state. Keep it across restarts.
   - `platform`: runsc's platform, `systrap` by default; `kvm` is faster where `/dev/kvm` exists.
 
-  It pulls images from Docker Hub itself, no Docker needed: each layer is checked against its digest, and the image's `Env` and `WorkingDir` apply. Other registries aren't supported yet. The unpacked files belong to the user the engine runs as, so with `sudo runsc` setuid bits are lost; root in the sandbox gets Docker's default capabilities and can still write everywhere.
+  It pulls images from Docker Hub itself, no Docker needed: each layer is checked against its digest, and the image's `Env` and `WorkingDir` apply; its `USER` only applies to a build's `RUN` steps. Other registries aren't supported yet. The unpacked files belong to the user the engine runs as, so with `sudo runsc` setuid bits are lost; root in the sandbox gets Docker's default capabilities and can still write everywhere.
 
   It unpacks a built archive as it unpacks a pull. Its sandboxes run with `--network=none` and can't connect to the host's Unix sockets either. The build sandbox of `buildImage` has no network either, but can connect to the host's Unix sockets (`--host-uds=open`), which is how its forwarder reaches the build proxy's socket. The forwarder needs a build of `@mesh-flow/sandbox-image` (`pnpm --filter @mesh-flow/sandbox-image build:forwarder` in a checkout); a published package has it. Its base image comes from Docker Hub, as every gVisor image does.
 
