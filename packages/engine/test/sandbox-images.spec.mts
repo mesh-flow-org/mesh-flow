@@ -274,7 +274,7 @@ describe('sandboxImages', () => {
 		expect(await listensOn(sockets[0]?.socket ?? '')).toBe(false)
 	})
 
-	test("builds with the backend's own builder", async ({ abortSignal }) => {
+	test("builds with the backend's own builder when no build is given", async ({ abortSignal }) => {
 		// Arrange
 		const backend = hostBackend(await temporaryDirectory())
 		const buildImage = vi.spyOn(backend, 'buildImage')

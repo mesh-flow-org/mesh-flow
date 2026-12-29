@@ -41,8 +41,9 @@ export interface SandboxBackend {
 	/** Removes a sandbox by id, running or paused. Removing one that is already gone is fine. */
 	remove(id: string, abortSignal: AbortSignal): Promise<void>
 	/**
-	 * Makes the image in an OCI archive, a tar of an OCI image layout as `podman save --format
-	 * oci-archive` or `docker save` write it, known here as `reference`, which
+	 * Makes the image in an OCI archive, a tar of an OCI image layout as `writeOciArchive`
+	 * (`@mesh-flow/sandbox-image`) writes it, or `podman save --format oci-archive` and `docker
+	 * save` do, known here as `reference`, which
 	 * `builtImageReference` names. A sandbox can then be created from it with no registry. A built
 	 * image's reference is its build's own, so importing one that is already here does nothing.
 	 */

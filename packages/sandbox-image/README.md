@@ -44,9 +44,10 @@ const hash = await imageSourceHash(text, files.files, abortSignal)
 import { duration } from '@mesh-flow/duration'
 import { baseImageDigest, pinnedImage } from '@mesh-flow/sandbox-image'
 
+const abortSignal = duration.of('1m').toAbortSignal()
 const image = 'node:26-slim'
-const base = await baseImageDigest(image, duration.of('1m').toAbortSignal())
-const pulled = base.success ? pinnedImage(image, base.digest) : image
+const base = await baseImageDigest(image, abortSignal)
+const pinned = base.success ? pinnedImage(image, base.digest) : image
 ```
 
 ## The build proxy

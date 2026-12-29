@@ -18,7 +18,6 @@ export {
 export { startBuildProxy, type BuildProxy, type BuildProxyEndpoints, type BuildProxyOptions } from '../build-proxy.mts'
 export { copySourcePath, isCopyPattern, leavesBuildContext } from '../copy-source.mts'
 export type { Dockerfile, DockerfileStep } from '../dockerfile.mts'
-export { failedOutputLines } from '../failed-output-lines.mts'
 export {
 	forwarderAddress,
 	forwarderArchitectures,
