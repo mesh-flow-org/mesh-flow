@@ -44,7 +44,7 @@ async function openImageDeployment(
 	backend: SandboxBackend,
 	directory: string,
 	abortSignal: AbortSignal,
-	build: BuildImage = countingBuild().build,
+	build: BuildImage = countingBuild(),
 ) {
 	const images = sandboxImages({
 		layout: hostSandboxLayout,
@@ -283,7 +283,7 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 	test('takes a run out of the archive while a deploy builds an image, without waiting for it', async ({ abortSignal }) => {
 		// Arrange
 		const backend = hostBackend(path.join(await temporaryDirectory(), 'sandboxes'))
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const { promise: buildReleased, resolve: releaseBuild } = Promise.withResolvers<undefined>()
 		let builds = 0
 		const heldSecondBuild: BuildImage = async (options) => {

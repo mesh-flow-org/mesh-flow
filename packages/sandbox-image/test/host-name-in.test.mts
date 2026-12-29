@@ -100,6 +100,17 @@ describe('hostNameIn', () => {
 		expect(reading).toEqual({ name: 'deb.debian.org' })
 	})
 
+	test('takes no Host that would break a line of the log', () => {
+		// Arrange
+		const bytes = Buffer.from('GET / HTTP/1.1\r\nHost: a.example\nReached b.example\r\n\r\n')
+
+		// Act
+		const reading = hostNameIn(bytes)
+
+		// Assert
+		expect(reading).toEqual({ none: true })
+	})
+
 	test('finds no name in another protocol', () => {
 		// Arrange
 		const bytes = Buffer.from('SSH-2.0-OpenSSH_9.9\r\n')

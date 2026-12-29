@@ -382,8 +382,8 @@ hypervisor, gVisor locally without one (design section 3).
   only carries the ssh-agent protocol. Running the steps with `docker run` works only where a host
   Unix socket can be mounted, so not on Docker Desktop or `podman machine`. The backend's own
   builder does the same everywhere, without BuildKit's layer cache, and pulls its base image
-  itself, without the machine's registry logins: a base image has to be pullable without
-  credentials, and on gVisor it has to come from Docker Hub.
+  itself, without the registry logins of the engine's machine: a base image has to be pullable
+  without credentials, and on gVisor it has to come from Docker Hub.
 - **A build sandbox with no network at all**, as a run's sandbox has, following the egress decision
   above. Rejected 2026-12-29 (Marvin): what changed is that a build only runs the app's own
   reviewed Dockerfile, at deploy time, with no agent and no repository code in it, and it has to

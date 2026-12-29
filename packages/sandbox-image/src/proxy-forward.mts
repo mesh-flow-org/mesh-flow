@@ -80,18 +80,7 @@ export function forwardRequest(request: IncomingMessage, response: ServerRespons
 				signal: upstreamAbortSignal,
 			},
 			(upstreamResponse) => {
-				const { statusCode = 0 } = upstreamResponse
-				try {
-					if (statusCode < lowestAnswerStatus) throw new Error(`${host} answered with status ${String(statusCode)}.`)
-					response.writeHead(statusCode, endToEndHeaders(upstreamResponse.headers))
-				} catch (error) {
-					// The parser takes statuses and headers that can't be written again. Thrown here it would end the engine.
-					upstreamResponse.destroy()
-					fail(error)
-					return
-				}
-				// A pipeline destroys the client's answer when the upstream's breaks off.
-				pipeline(upstreamResponse, response).catch(() => undefined)
+				passAnswerOn(upstreamResponse, response, fail)
 			},
 		)
 		upstream.on('error', (error) => {
@@ -100,12 +89,32 @@ export function forwardRequest(request: IncomingMessage, response: ServerRespons
 		})
 		// The rest of an upload the destination didn't wait for is read and dropped, so the client gets to the answer.
 		upstream.once('close', () => {
+			// Such as after a switch to another protocol, which is neither an answer nor an error.
+			if (!response.headersSent) fail(new Error(`${host} closed the connection without an answer.`))
 			request.unpipe(upstream)
 			request.resume()
 		})
 		request.pipe(upstream)
 	}
 	forward().catch(fail)
+}
+
+/**
+ * Answers the client with what the destination answered. The parser takes statuses and headers that
+ * can't be written again, which `fail` answers for: thrown from here, they would end the engine.
+ */
+function passAnswerOn(answer: IncomingMessage, response: ServerResponse, fail: (error: unknown) => void): void {
+	const { statusCode = 0 } = answer
+	try {
+		if (statusCode < lowestAnswerStatus) throw new Error(`The destination answered with status ${String(statusCode)}.`)
+		response.writeHead(statusCode, endToEndHeaders(answer.headers))
+	} catch (error) {
+		answer.destroy()
+		fail(error)
+		return
+	}
+	// A pipeline destroys the client's answer when the destination's breaks off.
+	pipeline(answer, response).catch(() => undefined)
 }
 
 /**
