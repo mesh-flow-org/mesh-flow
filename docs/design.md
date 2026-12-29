@@ -330,8 +330,8 @@ export default defineMeshFlow({
   network of its own: the engine runs a proxy per build, which checks every host by name before it
   resolves it, then checks the addresses and refuses this machine and its local networks, such as
   the cloud's metadata address, so hosts and addresses can be scanned and blocked as tool calls
-  are. It reaches only the hosts `dockerfile({ network })` allows: `allow` and `deny` rules of host
-  names and `*.` patterns, a deny winning, with named lists such as `allowDebian` and a
+  are. It reaches only the hosts `dockerfile({ build: { network } })` allows: `allow` and `deny`
+  rules of host names and `*.` patterns, a deny winning, with named lists such as `allowDebian` and a
   toolchain's `allowNpm`. Without `network`, the package sources of Debian, Ubuntu and Alpine;
   with `network: []`, nothing. A backend that tunnels to an address, as microsandbox does, is
   checked by the name in the TLS ClientHello or HTTP `Host`, which the proxy resolves and connects
@@ -428,7 +428,7 @@ No credential ever enters the sandbox. Full rules in
 
 A run's sandbox has no network at all (2026-11-16): not even public package sources are reachable
 directly. Package managers keep working through the proxy on `HTTPS_PROXY`. Only the sandbox that
-builds a Dockerfile image at deploy time reaches the network: the hosts its `network` allows,
+builds a Dockerfile image at deploy time reaches the network: the hosts its `build.network` allows,
 through the build proxy above.
 
 ### Tool calls
@@ -615,7 +615,7 @@ becomes a sandbox per run; `ticketId` and Jira/GitLab-specific artifacts leave t
     and stops Embed cleanly, and it recovers from an unclean stop on the next start, so nothing
     depends on a user stopping Docker first.
 11. ~~**Egress per backend.**~~ Resolved 2026-11-16: no run sandbox has a network (a Dockerfile
-    build reaches what its `network` allows, through the build proxy). Everything from
+    build reaches what its `build.network` allows, through the build proxy). Everything from
     outside comes through the mailbox, package fetches included ([plan](plans/aws-codeartifact.md)).
     That loopback works without a network is in the conformance suite of every backend.
 12. **microsandbox on native Windows** (Windows Hypervisor Platform, preview) passes the conformance

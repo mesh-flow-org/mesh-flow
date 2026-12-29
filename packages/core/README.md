@@ -397,9 +397,9 @@ export default defineMeshFlow({
 
 `image({ name, cpus?, memoryMb?, registries? })` is the sandbox: an image with `node` in it, 2 CPUs and 2048 MB unless you say otherwise, and the package registries it restores from (see [Packages](#packages)). `mesh-flow build` bundles the entry file with its dependencies and writes down what it declares, so the sandbox has nothing to install and only runs `node` (see [`@mesh-flow/build`](../build/README.md)).
 
-`dockerfile({ path, context?, cpus?, memoryMb?, registries?, network? })` is the sandbox when its image is built from a Dockerfile in the app's repository, so no image has to be pushed to a registry first. `path` and `context` are paths in the app's folder, written relative to it and starting with `./` (such as `./sandbox/Dockerfile`), with `/` between folders, also on Windows: they're packed with the app from what's in git, so a path outside the folder is refused. The context is the Dockerfile's folder unless you say otherwise. The engine builds the image when the app is deployed, on the sandbox backend, from a base image that is pullable without credentials (on gVisor, from Docker Hub) and has `/bin/sh`, GNU `tar` and the usual coreutils, so not a distroless one, and again only when the Dockerfile, the files its `COPY` steps take, its base image or its `network` change. The Dockerfile is for installing software and keeps to what every sandbox backend builds the same: one `FROM`, then `RUN`, `COPY`, `WORKDIR`, `USER`, `ENV` and `ARG`, without flags or heredocs. There are no build arguments or secrets: what needs a credential goes through the gateway, at run time.
+`dockerfile({ path, cpus?, memoryMb?, registries?, build? })` is the sandbox when its image is built from a Dockerfile in the app's repository, so no image has to be pushed to a registry first. `build: { context?, network? }` holds what only counts while the image is built; `registries` is for the runs, and the CPUs and memory are for both. `path` and `build.context` are paths in the app's folder, written relative to it and starting with `./` (such as `./sandbox/Dockerfile`), with `/` between folders, also on Windows: they're packed with the app from what's in git, so a path outside the folder is refused. The context is the Dockerfile's folder unless you say otherwise. The engine builds the image when the app is deployed, on the sandbox backend, from a base image that is pullable without credentials (on gVisor, from Docker Hub) and has `/bin/sh`, GNU `tar` and the usual coreutils, so not a distroless one, and again only when the Dockerfile, the files its `COPY` steps take, its base image or its `build.network` change. The Dockerfile is for installing software and keeps to what every sandbox backend builds the same: one `FROM`, then `RUN`, `COPY`, `WORKDIR`, `USER`, `ENV` and `ARG`, without flags or heredocs. There are no build arguments or secrets: what needs a credential goes through the gateway, at run time.
 
-`network` says which hosts the build's `RUN` steps reach, on any port, through the engine's build proxy, as a list of rules. `allow(...patterns)` and `deny(...patterns)` take host names, such as `deb.debian.org`, or `*.` and one, such as `*.example.org` for every subdomain of `example.org`; a pattern that isn't one throws. A deny wins over an allow, whatever the order, and nothing on the engine's machine or its local networks is ever reached. `allowDebian`, `allowUbuntu` and `allowAlpine` let their package managers install, and the toolchain packages bring their own, such as `allowNpm` and `allowNuget`. Without `network`, a build reaches the package sources of Debian, Ubuntu and Alpine (`defaultBuildNetwork`), and with `network: []` nothing at all. Each host is checked by name before the engine looks it up, so on gVisor, whose build sandbox has no DNS, a refused name isn't even looked up; a microsandbox build VM looks names up itself, so a DNS query can still carry data out there. What a build reached and what it was refused shows in the engine's log, and a build that fails says what its network refused.
+`build.network` says which hosts the build's `RUN` steps reach, on any port, through the engine's build proxy, as a list of rules. `allow(...patterns)` and `deny(...patterns)` take host names, such as `deb.debian.org`, or `*.` and one, such as `*.example.org` for every subdomain of `example.org`; a pattern that isn't one throws. A deny wins over an allow, whatever the order, and nothing on the engine's machine or its local networks is ever reached. `allowDebian`, `allowUbuntu` and `allowAlpine` let their package managers install, and the toolchain packages bring their own, such as `allowNpm` and `allowNuget`. Without `network`, a build reaches the package sources of Debian, Ubuntu and Alpine (`defaultBuildNetwork`), and with `network: []` nothing at all. Each host is checked by name before the engine looks it up, so on gVisor, whose build sandbox has no DNS, a refused name isn't even looked up; a microsandbox build VM looks names up itself, so a DNS query can still carry data out there. What a build reached and what it was refused shows in the engine's log, and a build that fails says what its network refused.
 
 ```ts
 // main.mts
@@ -411,12 +411,14 @@ export default defineMeshFlow({
 	sandbox: dockerfile({
 		path: './sandbox/Dockerfile',
 		memoryMb: 4096,
-		network: [
-			allowDebian,
-			allowNpm,
-			allow('*.example.org'),
-			deny('legacy.example.org'),
-		],
+		build: {
+			network: [
+				allowDebian,
+				allowNpm,
+				allow('*.example.org'),
+				deny('legacy.example.org'),
+			],
+		},
 	}),
 	workflows: [
 		userTrigger(develop),

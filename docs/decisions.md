@@ -387,9 +387,9 @@ hypervisor, gVisor locally without one (design section 3).
 - **A build sandbox with no network at all**, as a run's sandbox has, following the egress decision
   above. Rejected 2026-12-29 (Marvin): what changed is that a build only runs the app's own
   reviewed Dockerfile, at deploy time, with no agent and no repository code in it, and it has to
-  install software. So it reaches the hosts its `dockerfile({ network })` allows, each checked by
-  name and by address in the engine's build proxy, and never this machine or its local networks.
-  A run's sandbox still has no network.
+  install software. So it reaches the hosts its `dockerfile({ build: { network } })` allows, each
+  checked by name and by address in the engine's build proxy, and never this machine or its local
+  networks. A run's sandbox still has no network.
 
 ## Tooling
 

@@ -174,10 +174,12 @@ export default defineMeshFlow({
 				repository: 'packages',
 			}),
 		],
-		network: [
-			allowDebian,
-			allowDotnetInstall,
-		],
+		build: {
+			network: [
+				allowDebian,
+				allowDotnetInstall,
+			],
+		},
 	}),
 	workflows: [
 		userTrigger(develop),
