@@ -313,7 +313,7 @@ export default defineMeshFlow({
   sandbox has nothing to set up and only runs `node`, and the engine never runs app code to learn
   what it declares.
 - **A sandbox image can come from a Dockerfile in the app's repo.** `dockerfile({ path })` in
-  place of `image({ name })` names a Dockerfile relative to the app root. It takes a subset of
+  place of `image({ name })` names a Dockerfile relative to the app's folder. It takes a subset of
   what E2B builds a template from: one stage, `RUN`, `COPY` from the build context, `WORKDIR`,
   `USER`, `ENV` and `ARG`, without flags or heredocs. An `ARG` keeps its default, since no build
   arguments are passed in, and there are no build secrets either, since a Dockerfile only installs
@@ -322,13 +322,13 @@ export default defineMeshFlow({
   with the files its `COPY` steps take into the tarball. The engine builds it on the sandbox backend
   itself, the same on every machine, and imports it into the backend, so no registry is involved.
   Docker and Podman aren't used (see [decisions](decisions.md#sandboxes)): the backend pulls the
-  base image itself, without this machine's registry logins, so it has to be pullable without
+  base image itself, without the registry logins of the engine's machine, so it has to be pullable without
   credentials, and on gVisor it has to come from Docker Hub. An image without Node.js 26 or newer
-  fails the deploy. While it builds, runs don't start or continue: a webhook delivery is answered 503 with
-  `Retry-After`, and a schedule's tick is skipped.
+  fails the deploy. While the image builds, runs don't start or continue: a webhook delivery is
+  answered 503 with `Retry-After`, and a schedule's tick is skipped.
 - **A build reaches the network only through the engine's build proxy.** The build sandbox has no
   network of its own: the engine runs a proxy per build, which checks every host by name before it
-  resolves it, then checks the addresses and refuses this machine and its local networks, such as
+  resolves it, then checks the addresses and refuses the engine's machine and its local networks, such as
   the cloud's metadata address, so hosts and addresses can be scanned and blocked as tool calls
   are. It reaches only the hosts `dockerfile({ network })` allows: `allow` and `deny` rules of host
   names and `*.` patterns, a deny winning, with named lists such as `allowDebian` and a
@@ -343,10 +343,10 @@ export default defineMeshFlow({
   written in Go, that listens on the sandbox's loopback for `HTTP(S)_PROXY` and forwards to the
   proxy's socket.
 - **A built image is rebuilt and removed by rules.** It is known by the hash of its source, its
-  network and the digest its base tag points at now, so it is built again when any changes, or on
-  `deploy --rebuild`. It is removed once neither the current version, a version a starting run
-  still holds, nor a run that isn't archived uses it, and an archived run whose image is gone can't
-  be brought back.
+  network and the digest its base tag points at now, so it is built again when any of them
+  changes, or on `deploy --rebuild`. It is removed once nothing uses it: not the current version, not
+  a version a starting run still holds, and not a run that isn't archived. An archived run whose
+  image is gone can't be brought back.
 - **An engine runs one app.** One workflow repo, with one `defineMeshFlow` entry, per engine:
   no app names in routes, secrets or run records. A deploy of another app replaces the current
   version; runs keep the version they started on.

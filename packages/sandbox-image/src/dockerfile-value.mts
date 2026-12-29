@@ -17,11 +17,14 @@ type Reading<Value> =
 	| { readonly success: true; readonly value: Value; readonly end: number }
 	| { readonly success: false; readonly problem: string }
 
-/** `$NAME`, with letters of any alphabet, or `$1`, which no build sets. */
-const bareVariable = /^\$([\p{L}_][\p{L}\p{Nd}_]*|\p{Nd}+)/u
+/** The name of a variable, with letters of any alphabet, or a number such as `1`, which no build sets. */
+const variableName = String.raw`[\p{L}_][\p{L}\p{Nd}_]*|\p{Nd}+`
+
+/** `$NAME`. */
+const bareVariable = new RegExp(String.raw`^\$(${variableName})`, 'u')
 
 /** The start of `${NAME}`, `${NAME-word}`, `${NAME+word}`, `${NAME:-word}` or `${NAME:+word}`, up to the word. */
-const bracedVariable = /^\$\{([\p{L}_][\p{L}\p{Nd}_]*|\p{Nd}+)(?:\}|(:?[-+]))/u
+const bracedVariable = new RegExp(String.raw`^\$\{(${variableName})(?:\}|(:?[-+]))`, 'u')
 
 /** A `$` before one of these is a parameter of the shell's, such as `$$`, and not a dollar sign. */
 const shellParameter = /^\$[@*#?$!-]/

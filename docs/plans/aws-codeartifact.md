@@ -223,8 +223,8 @@ Stacked PRs, each on the previous one's branch:
    suite checks there is no network but loopback, and the engine's real-backend CI jobs run
    `npm install` through the proxy in a gVisor and a microsandbox sandbox. `dotnet restore` runs
    through the proxy on the Linux CI host, which has the SDK; inside a real backend it needs an
-   image with Node and the .NET SDK, which big-repo's Dockerfile now builds on deploy (issue #36).
-   It hasn't run there yet.
+   image with Node and the .NET SDK, which the engine now builds from big-repo's Dockerfile on
+   deploy (issue #36). The restore hasn't run there yet.
 2. `@mesh-flow/aws` host half (built): device flow, session in the credential store,
    `mesh-flow login aws`, role credentials and the CodeArtifact token. Tests against a fake
    SSO/OIDC endpoint; one manual check against your real Identity Center.

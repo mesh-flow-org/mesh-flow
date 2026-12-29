@@ -6,10 +6,10 @@ import { duration } from '@mesh-flow/duration'
 import { ociArchitecture, readDockerfile, type Dockerfile } from '@mesh-flow/sandbox-image'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
+import { afterRunScript } from '../../src/image-build/after-run-script.mts'
 import { buildFromDockerfile, type BuildCommand, type BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
 import { scriptName, shell } from '../../src/image-build/build-shell.mts'
 import { copyIntoFolder, copyOntoPath } from '../../src/image-build/copy-script.mts'
-import { afterRunScript } from '../../src/image-build/after-run-script.mts'
 import { configOf } from '../support/oci-archives.mts'
 
 const execFileAsync = promisify(execFile)

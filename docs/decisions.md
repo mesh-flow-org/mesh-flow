@@ -388,7 +388,7 @@ hypervisor, gVisor locally without one (design section 3).
   above. Rejected 2026-12-29 (Marvin): what changed is that a build only runs the app's own
   reviewed Dockerfile, at deploy time, with no agent and no repository code in it, and it has to
   install software. So it reaches the hosts its `dockerfile({ network })` allows, each checked by
-  name and by address in the engine's build proxy, and never this machine or its local networks.
+  name and by address in the engine's build proxy, and never the engine's machine or its local networks.
   A run's sandbox still has no network.
 - **`@balena/dockerignore` and `picomatch` for `.dockerignore` and `COPY` patterns (superseded by a
   matcher of our own).** Compared with Docker's own matcher on random patterns, the first ignores

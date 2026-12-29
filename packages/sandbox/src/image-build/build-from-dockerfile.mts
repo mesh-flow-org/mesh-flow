@@ -11,11 +11,11 @@ import {
 	type ImageStart,
 } from '@mesh-flow/sandbox-image'
 import { messageOf } from '../message-of.mts'
+import { afterRunScript } from './after-run-script.mts'
 import { buildContextMount, buildOutputMount, forwarderMount, proxySocketMount } from './build-mounts.mts'
 import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
 import { copyIntoFolder, copyOntoPath, copyScript } from './copy-script.mts'
-import { afterRunScript } from './after-run-script.mts'
 import { platformArguments } from './platform-arguments.mts'
 import { workdirScript } from './workdir-script.mts'
 

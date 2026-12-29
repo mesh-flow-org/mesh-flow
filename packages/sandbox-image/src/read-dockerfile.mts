@@ -1,7 +1,7 @@
-import { Arg, Copy, DockerfileParser, Env, ModifiableInstruction, Run, type Instruction } from 'dockerfile-ast'
+import { Arg, Copy, DockerfileParser, Env, ModifiableInstruction, Run, type Instruction, type Property } from 'dockerfile-ast'
 import type { Dockerfile, DockerfileStep } from './dockerfile.mts'
-import { dockerfileValueProblem, isSingleWord } from './dockerfile-value.mts'
 import { dockerfileLines, endsInTwoBackslashes, joinContinuations, textIn, type DockerfileRange } from './dockerfile-text.mts'
+import { dockerfileValueProblem, isSingleWord } from './dockerfile-value.mts'
 
 /** What {@link readDockerfile} makes of a Dockerfile: the file, or each line it can't take. */
 export type DockerfileReading =
@@ -133,6 +133,11 @@ function fromImage(instruction: Instruction): string | Problem {
 function stepsOf(instruction: Instruction, keyword: string, line: number, lines: readonly string[]): readonly DockerfileStep[] | Problem {
 	const content = argumentsText(instruction, lines)
 	const asWritten = (range: DockerfileRange) => joinContinuations(textIn(lines, range))
+	/** Whether a variable's value comes after a `=`, and not after a space. */
+	const isAssigned = (property: Property) => {
+		const { end } = property.getNameRange()
+		return lines[end.line]?.charAt(end.character) === '='
+	}
 	switch (keyword) {
 		case 'RUN': {
 			const [flag] = flagNames(instruction)
@@ -170,10 +175,8 @@ function stepsOf(instruction: Instruction, keyword: string, line: number, lines:
 				if (name === '') return { problem: 'ENV names each variable it sets, such as NAME=value.' }
 				if (valueRange === null) return { problem: `ENV gives each variable a value: give ${name} one, such as ${name}=value.` }
 				const value = asWritten(valueRange)
-				const { end } = property.getNameRange()
-				const separator = lines[end.line]?.charAt(end.character)
 				const problem =
-					nameProblem('ENV', name) ?? valueProblem('ENV', value) ?? (separator === '=' ? wordProblem('ENV', name, value) : undefined)
+					nameProblem('ENV', name) ?? valueProblem('ENV', value) ?? (isAssigned(property) ? wordProblem('ENV', name, value) : undefined)
 				if (problem !== undefined) return problem
 				variables[name] = value
 			}
@@ -183,6 +186,10 @@ function stepsOf(instruction: Instruction, keyword: string, line: number, lines:
 			const properties = instruction instanceof Arg ? instruction.getProperties() : []
 			if (properties.length === 0) return { problem: 'ARG names no variable.' }
 			if (properties.some((property) => property.getName() === '')) return { problem: 'ARG names each variable, such as NAME=default.' }
+			// The parser takes what comes after as the first one's value, as in the old form of ENV.
+			const unassigned = properties.find((property) => property.getValueRange() !== null && !isAssigned(property))
+			if (unassigned !== undefined)
+				return { problem: `ARG ${unassigned.getName()} is followed by another name: give each its own ARG line.` }
 			const buildArguments = properties.map((property) => {
 				const valueRange = property.getValueRange()
 				return { name: property.getName(), defaultValue: valueRange === null ? undefined : asWritten(valueRange) }
@@ -205,13 +212,15 @@ function nameProblem(keyword: string, name: string): Problem | undefined {
 }
 
 /**
- * Why the value of a `NAME=value` is refused, if Docker ends it sooner: the parser takes a quote after a
- * backslash, or a backslash before a single quote, for another than Docker does, and what comes after
- * would be lost in the value. The old `ENV NAME some text` may have spaces.
+ * Why the value of a `NAME=value` is refused, if Docker ends it sooner than the parser does. The two
+ * read `\'` differently, so the parser can take the variables after it as part of this value, and
+ * they would never be set. The old `ENV NAME some text` isn't checked: its value may have spaces.
  */
 function wordProblem(keyword: string, name: string, value: string): Problem | undefined {
 	if (isSingleWord(value)) return undefined
-	return { problem: `${keyword} ${name}=${value} can't be read for certain: put the value in double quotes.` }
+	return {
+		problem: `${keyword} ${name}=${value} can't be read for certain: put the value in double quotes, with each backslash in it doubled.`,
+	}
 }
 
 /** Why a value of `keyword`'s is refused, if it is. */

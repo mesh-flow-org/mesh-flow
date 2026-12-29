@@ -236,4 +236,16 @@ describe('readDockerfile', () => {
 			dockerfile: { steps: [{ variables: { A: '"b c"', D: 'e\\ f' } }, { variables: { G: 'some text' } }] },
 		})
 	})
+
+	test('refuses an ARG with several names of which one before the last has no default, as it would be read as a value', () => {
+		// Arrange
+		const lines = ['ARG A B=1', 'ARG A B', 'ARG A B C']
+
+		// Act
+		const readings = lines.map((line) => readDockerfile(`FROM node:26-slim\n${line}`))
+
+		// Assert
+		const refused = { success: false, problems: ['line 2: ARG A is followed by another name: give each its own ARG line.'] }
+		expect(readings).toEqual([refused, refused, refused])
+	})
 })
