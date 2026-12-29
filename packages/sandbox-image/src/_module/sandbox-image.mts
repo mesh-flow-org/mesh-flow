@@ -4,7 +4,7 @@
  *
  * @module
  */
-export { contextFiles, dockerignoreFile, type ContextFile, type ContextReading } from '../build-context.mts'
+export { contextFiles, type ContextFile, type ContextReading } from '../build-context.mts'
 export type { Dockerfile, DockerfileStep } from '../dockerfile.mts'
 export { imageSourceHash } from '../image-source-hash.mts'
 export { readDockerfile, type DockerfileReading } from '../read-dockerfile.mts'
