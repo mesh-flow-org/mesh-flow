@@ -26,6 +26,7 @@ import { formatDescription } from './format-description.mts'
 import { formatRun, formatRunLine } from './format-run.mts'
 import { addLoginCommand } from './login-command.mts'
 import { openBackend } from './open-backend.mts'
+import { progressOutput } from './progress-output.mts'
 import { addProviderCommands } from './provider-commands.mts'
 import { serveInForeground, type ForegroundEngine } from './serve-in-foreground.mts'
 import { addUiCommand, uiListening } from './ui-command.mts'
@@ -65,8 +66,23 @@ const actionDescriptions = {
 	unarchive: 'Takes a run out of the archive.',
 } as const
 
+/**
+ * Where this process reports what it does and how far an engine it serves has come with an image
+ * build: a bar in a terminal, and a line now and then in CI, where nothing is drawn again.
+ */
+const output = progressOutput({
+	stream: process.stderr,
+	interactive: process.stderr.isTTY && !runsInCi(),
+})
+
 function log(message: string): void {
-	console.error(message)
+	output.log(message)
+}
+
+/** Whether this runs in CI, as most CI services say in `CI`: its log is a file, also when it looks like a terminal. */
+function runsInCi(): boolean {
+	const said = process.env['CI']
+	return said !== undefined && said !== '' && said !== 'false' && said !== '0'
 }
 
 function requestAbortSignal(): AbortSignal {
@@ -407,10 +423,12 @@ async function startEngine(home: string, keychain: boolean, options: EngineOptio
 	const { webhookPort, webhookHost, ...backendOptions } = options
 	const backend = await openBackend({ home, log, ...backendOptions })
 	const webhooks = webhookPort === undefined ? {} : { webhooks: { port: webhookPort, host: webhookHost } }
-	const served = await serveWithConnectors(home, { backend, log, keychain, abortSignal, ...webhooks }).catch(async (error: unknown) => {
-		await backend.close(closeTimeout.toAbortSignal())
-		throw error
-	})
+	const served = await serveWithConnectors(home, { backend, log, progress: output.progress, keychain, abortSignal, ...webhooks }).catch(
+		async (error: unknown) => {
+			await backend.close(closeTimeout.toAbortSignal())
+			throw error
+		},
+	)
 	const releasePower = await keepAwake({ abortSignal, log })
 	log(`Engine ready on ${served.socketPath}.`)
 	if (served.webhookUrl) log(`Webhooks go to ${served.webhookUrl}/webhooks/<webhook>.`)

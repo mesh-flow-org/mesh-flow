@@ -211,7 +211,8 @@ describe.skipIf(process.platform !== 'linux')('the mesh-flow command with an eng
 		const { client, home } = await serve()
 		const folder = await builtApp({ ask })
 		const printed = vi.spyOn(console, 'log').mockImplementation(() => undefined)
-		const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		// The CLI writes its log to stderr itself, so a progress bar can be drawn below it.
+		const errors = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
 		onTestFinished(() => {
 			printed.mockRestore()
 			errors.mockRestore()
@@ -238,7 +239,8 @@ describe('the mesh-flow command', () => {
 	test('says when no engine is running', async () => {
 		// Arrange
 		const home = await temporaryDirectory()
-		const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		// The CLI writes its log to stderr itself, so a progress bar can be drawn below it.
+		const errors = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
 		onTestFinished(() => {
 			errors.mockRestore()
 			process.exitCode = undefined

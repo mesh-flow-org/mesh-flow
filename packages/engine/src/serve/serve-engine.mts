@@ -5,6 +5,7 @@ import { getRequestListener } from '@hono/node-server'
 import { duration } from '@mesh-flow/duration'
 import { openGateway, type CredentialStore, type GatewayHome } from '@mesh-flow/gateway'
 import type { SandboxBackend } from '@mesh-flow/sandbox'
+import type { ProgressListener } from '@mesh-flow/sandbox-image'
 import { openDeployment, type Deployment } from '../app/deployment.mts'
 import { sandboxImages } from '../app/sandbox-images.mts'
 import type { LoadedConnector } from '../connectors/load-connectors.mts'
@@ -40,6 +41,8 @@ export interface ServeEngineOptions {
 	readonly layout?: SandboxLayout
 	/** Where the engine reports what it did on its own. Default: nowhere. */
 	readonly log?: (message: string) => void
+	/** Hears how far the long tasks of a sandbox image build have come, such as packing the image. Default: nothing hears it. */
+	readonly progress?: ProgressListener
 	/**
 	 * Where to take webhook deliveries, over plain HTTP. Without it, webhooks aren't served. Put a
 	 * tunnel or a reverse proxy with TLS in front of it to reach it from outside.
@@ -109,6 +112,7 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 			backend: options.backend,
 			folder: path.join(options.home, 'sandbox-images'),
 			log,
+			...(options.progress ? { progress: options.progress } : {}),
 			...(options.layout ? { layout: options.layout } : {}),
 		})
 		deployment = await openDeployment(path.join(options.home, 'app'), options.abortSignal, { log, images })
