@@ -16,9 +16,10 @@ export type DeciderOptions = Pick<BuildProxyOptions, 'checkDestination' | 'log' 
 
 /**
  * How the proxy decides on a destination: it resolves the host itself, asks the check, and logs
- * each refusal, but for a check stopped by the proxy closing, and each destination reached the first time. The addresses it answers with are the
- * ones checked, so a name that resolves elsewhere later is never reached. A check that fails
- * refuses the destination, as one that can't be reached.
+ * each refusal, except one from a check the proxy's closing stopped, and each destination reached
+ * the first time. The addresses it answers with are the ones checked, so a name that resolves
+ * elsewhere later is never reached. A check that fails refuses the destination, as one that can't
+ * be reached.
  */
 export function destinationDecider(options: DeciderOptions): ProxyContext['decide'] {
 	const reached = new Set<string>()
