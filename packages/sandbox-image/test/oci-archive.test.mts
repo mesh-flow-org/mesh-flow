@@ -49,7 +49,7 @@ describe('writeOciArchive', () => {
 		// Arrange
 		const { directory, rootfs, archive } = await packing()
 		const layer = path.join(directory, 'layer.tar')
-		await run('tar', ['-cf', layer, '-C', rootfs, '.'], { signal: abortSignal })
+		await run('tar', ['-cf', path.basename(layer), '-C', rootfs, '.'], { cwd: directory, signal: abortSignal })
 		const linked = path.join(directory, 'linked.tar')
 		await symlink(layer, linked)
 
@@ -83,14 +83,16 @@ describe('writeOciArchive', () => {
 		onTestFinished(() => {
 			vi.unstubAllEnvs()
 		})
-		const { stdout: version } = await run('tar', ['--version'], { signal: abortSignal })
+		const { stdout: gitTar } = await run('tar', ['--version'], { signal: abortSignal })
 
 		// Act
 		const outcome = await outcomeOf(writeOciArchive({ layer, ...start, archive, abortSignal }))
 
 		// Assert
-		expect(version).toContain('GNU tar')
+		expect(gitTar).toContain('GNU tar')
 		expect(outcome).toBe('packed')
+		const { stdout: packed } = await run('tar', ['-tf', path.basename(archive)], { cwd: directory, signal: abortSignal })
+		expect(packed.split('\n')).toEqual(expect.arrayContaining(['oci-layout', 'index.json']))
 	})
 
 	test('writes an OCI layout whose index, manifest and config name their blobs by digest', async ({ abortSignal }) => {
@@ -103,7 +105,7 @@ describe('writeOciArchive', () => {
 		await writeOciArchive({ rootfs, ...start, archive, abortSignal })
 
 		// Assert
-		await run('tar', ['-xf', archive, '-C', layout], { signal: abortSignal })
+		await run('tar', ['-xf', path.basename(archive), '-C', layout], { cwd: directory, signal: abortSignal })
 		const index = Index.parse(JSON.parse(await readFile(path.join(layout, 'index.json'), 'utf8')))
 		const [manifestDescriptor] = index.manifests
 		if (manifestDescriptor === undefined) throw new Error('The index has no manifest.')

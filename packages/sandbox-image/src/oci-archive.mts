@@ -24,6 +24,9 @@ const layerFileName = 'layer.tar'
 /** The packed layout's file, in the layout folder until it is moved to where it belongs. */
 const archiveFileName = 'archive.tar'
 
+/** How many times removing the layout folder is tried again: Windows keeps it while an aborted `tar` still ends in it. */
+const removeMaxRetries = 3
+
 /** How a layer is opened: never through a link, and without waiting on a pipe's writer. */
 const layerOpenFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
 
@@ -98,11 +101,11 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 			}),
 			{ signal: abortSignal },
 		)
-		// Named from the layout folder: GNU tar, which Git brings on Windows, takes the `C:` of a full path for a host.
+		// The archive is named from the layout folder: GNU tar, which Git brings on Windows, takes the `C:` of a full path for a host.
 		await execFileAsync('tar', ['-cf', archiveFileName, 'oci-layout', 'index.json', 'blobs'], { cwd: layout, signal: abortSignal })
 		await rename(partial, options.archive)
 	} finally {
-		await rm(layout, { recursive: true, force: true })
+		await rm(layout, { recursive: true, force: true, maxRetries: removeMaxRetries })
 	}
 }
 
@@ -114,7 +117,7 @@ interface Descriptor {
 
 /** Packs the folder `rootfs` as a layer in the layout, keeping owners, modes and special files. */
 async function packLayer(rootfs: string, layout: string, abortSignal: AbortSignal): Promise<string> {
-	// Named from the layout folder, for the same reason as the archive.
+	// Run in the layout folder, as GNU tar takes the `C:` of a full path to the archive for a host. So `rootfs` has to be a full path.
 	await execFileAsync('tar', ['-cf', layerFileName, '--numeric-owner', '-C', path.resolve(rootfs), '.'], {
 		cwd: layout,
 		signal: abortSignal,

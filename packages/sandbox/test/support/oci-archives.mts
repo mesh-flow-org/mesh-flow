@@ -24,15 +24,23 @@ export async function archiveOf(files: Readonly<Record<string, string>>, abortSi
 	return archive
 }
 
+/**
+ * Unpacks the tar `archive` into the folder `target`. It is named from its own folder: GNU tar, which
+ * Git brings on Windows, takes the `C:` of a full path for a host.
+ */
+export async function unpackArchive(archive: string, target: string, abortSignal: AbortSignal): Promise<void> {
+	await run('tar', ['-xf', path.basename(archive), '-C', target], { cwd: path.dirname(archive), signal: abortSignal })
+}
+
 /** `archive` unpacked, changed by `edit` in its layout folder, and packed again. */
 export async function repackedArchive(archive: string, edit: (layout: string) => Promise<void>, abortSignal: AbortSignal): Promise<string> {
 	const directory = await temporaryDirectory()
 	const layout = path.join(directory, 'layout')
 	await mkdir(layout)
-	await run('tar', ['-xf', archive, '-C', layout], { signal: abortSignal })
+	await unpackArchive(archive, layout, abortSignal)
 	await edit(layout)
 	const repacked = path.join(directory, 'repacked.tar')
-	await run('tar', ['-cf', repacked, '-C', layout, '.'], { signal: abortSignal })
+	await run('tar', ['-cf', path.basename(repacked), '-C', layout, '.'], { cwd: directory, signal: abortSignal })
 	return repacked
 }
 
@@ -61,7 +69,7 @@ export async function firstManifest(layout: string): Promise<z.infer<typeof Mani
 /** The image config in an OCI archive: its one manifest's config blob. */
 export async function configOf(archive: string, abortSignal: AbortSignal): Promise<unknown> {
 	const layout = await temporaryDirectory()
-	await run('tar', ['-xf', archive, '-C', layout], { signal: abortSignal })
+	await unpackArchive(archive, layout, abortSignal)
 	const manifest = await firstManifest(layout)
 	return await readLayoutJson(z.unknown(), blobFile(layout, manifest.config.digest))
 }
