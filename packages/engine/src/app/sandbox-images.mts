@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { duration } from '@mesh-flow/duration'
 import {
 	appImageContext,
@@ -30,6 +32,7 @@ import { builtImagesFile, networkKey, readBuiltImages, rememberBuiltImage, type 
 import { checkSandboxImage } from './check-sandbox-image.mts'
 import type { DeployOptions } from './deployment.mts'
 import { setContextModes } from './set-context-modes.mts'
+import { isInFolder } from './tarball-entry.mts'
 
 /** Builds an image from a Dockerfile and its build context into an OCI archive, in a sandbox as big as the app's. */
 export type BuildImage = (options: BackendImageBuild) => Promise<void>
@@ -265,7 +268,7 @@ interface BuildImportedOptions {
 	readonly remember: (record: BuiltImage) => Promise<void>
 	/** The digest the base image is pinned to, when it could be looked up. */
 	readonly baseDigest?: string
-	/** The network rules, as JSON, which the image's record keeps. */
+	/** The hosts the network rules allow and deny, as `networkKey` writes them, which the image's record keeps. */
 	readonly network: string
 	/** The CPUs and memory the sandbox gets. */
 	readonly resources: Pick<SandboxSpecification, 'cpus' | 'memoryMb'>
@@ -285,7 +288,8 @@ interface ImportCheckedOptions {
 /**
  * Imports the image in `archive`, checks it as {@link checkSandboxImage} does, and remembers it. An
  * image that fails the check, or whose import, check or record doesn't finish, is removed again, so
- * it's never taken for one that passed, nor left behind with nothing that names it.
+ * it's never taken for one that passed, nor left behind with nothing that names it. One whose import
+ * goes on for longer than {@link removeTimeout} after an abort is removed with the unused images.
  */
 async function importChecked({ backend, archive, specification, remember, layout, abortSignal }: ImportCheckedOptions): Promise<void> {
 	try {
@@ -302,7 +306,8 @@ async function importChecked({ backend, archive, specification, remember, layout
 /** Unpacks what the image is built from out of the app's tarball into `workFolder`, and reads its Dockerfile. */
 async function unpackImageSource(tarball: string, workFolder: string, abortSignal: AbortSignal): Promise<Dockerfile> {
 	abortSignal.throwIfAborted()
-	await tar.x({ file: tarball, cwd: workFolder, filter: (entry) => entry.replace(/^\.\//, '').startsWith(`${appImageFolder}/`) })
+	const unpacking = tar.x({ cwd: workFolder, filter: (entry) => isInFolder(entry, appImageFolder) })
+	await pipeline(createReadStream(tarball), unpacking, { signal: abortSignal })
 	await setContextModes(path.join(workFolder, appImageContext), abortSignal)
 	const text = await readFile(path.join(workFolder, appImageDockerfile), { encoding: 'utf8', signal: abortSignal }).catch(
 		(error: unknown) => {

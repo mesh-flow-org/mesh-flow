@@ -1,0 +1,72 @@
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
+import * as tar from 'tar'
+import { describe, expect } from 'vitest'
+import { copyTarballWithout } from '../src/app/copy-tarball.mts'
+
+/** More than the streams of a copy hold, so an entry this long needs them to wait for each other. */
+const largeLength = 5_000_000
+
+/** A tarball of a folder with a small file, a large one, and a large one in `image`. */
+async function packedApp(): Promise<string> {
+	const directory = await temporaryDirectory()
+	const folder = path.join(directory, 'app')
+	await mkdir(path.join(folder, 'image', 'context'), { recursive: true })
+	await writeFile(path.join(folder, 'image', 'context', 'large.bin'), Buffer.alloc(largeLength, 'context'))
+	await writeFile(path.join(folder, 'image.json'), '{}')
+	await writeFile(path.join(folder, 'main.mjs'), Buffer.alloc(largeLength, 'main'))
+	const tarball = path.join(directory, 'app.tgz')
+	await tar.create({ gzip: true, file: tarball, cwd: folder }, ['.'])
+	return tarball
+}
+
+describe('copyTarballWithout', () => {
+	test('copies everything but the folder', async ({ abortSignal }) => {
+		// Arrange
+		const source = await packedApp()
+		const folder = await temporaryDirectory()
+		const target = path.join(folder, 'app.tgz')
+
+		// Act
+		await copyTarballWithout('image', source, target, abortSignal)
+
+		// Assert
+		const unpacked = await temporaryDirectory()
+		await tar.extract({ file: target, cwd: unpacked })
+		expect((await readdir(unpacked)).toSorted()).toEqual(['image.json', 'main.mjs'])
+		expect((await readFile(path.join(unpacked, 'main.mjs'))).equals(Buffer.alloc(largeLength, 'main'))).toBe(true)
+		expect(await readdir(folder)).toEqual(['app.tgz'])
+	})
+
+	test('stops at an abort halfway, and leaves nothing behind', async () => {
+		// Arrange
+		const source = await packedApp()
+		const folder = await temporaryDirectory()
+		const abortController = new AbortController()
+
+		// Act
+		const copying = copyTarballWithout('image', source, path.join(folder, 'app.tgz'), abortController.signal)
+		setImmediate(() => {
+			abortController.abort(new Error('Ctrl+C'))
+		})
+
+		// Assert
+		await expect(copying).rejects.toThrow()
+		expect(await readdir(folder)).toEqual([])
+	})
+
+	test('fails on a file that is not a tarball, and leaves nothing behind', async ({ abortSignal }) => {
+		// Arrange
+		const folder = await temporaryDirectory()
+		const source = path.join(await temporaryDirectory(), 'app.tgz')
+		await writeFile(source, Buffer.from([0x1f, 0x8b, 0, 0]))
+
+		// Act
+		const copying = copyTarballWithout('image', source, path.join(folder, 'app.tgz'), abortSignal)
+
+		// Assert
+		await expect(copying).rejects.toThrow()
+		expect(await readdir(folder)).toEqual([])
+	})
+})

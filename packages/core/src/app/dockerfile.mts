@@ -14,7 +14,7 @@ export interface DockerfileBuildOptions {
 	/**
 	 * The hosts the build's `RUN` steps may reach, as `allow` and `deny` rules, such as
 	 * `[allowDebian, allowNpm, allow('*.example.org'), deny('legacy.example.org')]`. A deny wins
-	 * over an allow. This machine and its local networks are never reached. `[]`: no network for
+	 * over an allow. The engine's machine and its local networks are never reached. `[]`: no network for
 	 * them at all. Default: the package sources of Debian, Ubuntu and Alpine
 	 * (`allowDebian`, `allowUbuntu`, `allowAlpine`).
 	 */
