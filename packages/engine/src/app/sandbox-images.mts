@@ -8,8 +8,6 @@ import { appImageContext, appImageDockerfile, appImageFolder, isDockerfileSandbo
 import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
 import {
 	baseImageDigest,
-	buildImageWith,
-	findImageBuilder,
 	internetOnly,
 	readDockerfile,
 	startBuildProxy,
@@ -66,10 +64,10 @@ export interface SandboxImagesOptions {
 	readonly folder: string
 	readonly log: (message: string) => void
 	/**
-	 * How an image is built here. Default: Docker or Podman, whichever answers, looked up at each
-	 * build, and the backend's own builder when neither does.
+	 * How an image is built here. Default: the backend's own builder, so a build is the same on
+	 * every machine and reaches the network only through the build proxy.
 	 */
-	readonly findBuild?: (abortSignal: AbortSignal) => Promise<ImageBuild>
+	readonly build?: ImageBuild
 	/** How a base image's current digest is looked up. Default: its registry. */
 	readonly baseDigest?: (image: string, abortSignal: AbortSignal) => Promise<BaseImageDigest>
 	/** The clock. Default: the system's. */
@@ -109,16 +107,6 @@ const imageNameBytes = 16
 /** How long removing an image that failed its check may take, also once the deploy was cut short. */
 const removeTimeout = duration.of('1m')
 
-/** Docker or Podman, whichever answers here, and otherwise the backend's own builder. */
-function defaultBuild(backend: SandboxBackend, log: (message: string) => void): (abortSignal: AbortSignal) => Promise<ImageBuild> {
-	return async (abortSignal: AbortSignal): Promise<ImageBuild> => {
-		const tool = await findImageBuilder(abortSignal)
-		if (tool !== undefined) return (options) => buildImageWith({ ...options, tool })
-		log(`There is no Docker or Podman here, so the ${backend.name} backend builds the image itself.`)
-		return (options) => backend.buildImage(options)
-	}
-}
-
 /**
  * Builds the sandbox images of Dockerfile apps on deploy, one at a time, and imports them into the
  * backend. An image is known by the hash of its Dockerfile and files, from the build, and the digest
@@ -128,7 +116,7 @@ function defaultBuild(backend: SandboxBackend, log: (message: string) => void): 
  */
 export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	const { backend, log } = options
-	const findBuild = options.findBuild ?? defaultBuild(backend, log)
+	const build = options.build ?? ((buildOptions) => backend.buildImage(buildOptions))
 	const lookUpDigest = options.baseDigest ?? baseImageDigest
 	const now = options.now ?? (() => new Date())
 	const checkDestination = options.checkDestination ?? internetOnly
@@ -175,7 +163,6 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 				return { image: last.reference, ...resources }
 			}
 			if (!base.success) log(`${base.problem} The sandbox image is built on the base image as its tag stands.`)
-			const build = await findBuild(abortSignal)
 			building = { since: now().toISOString() }
 			changes.announce(undefined)
 			try {

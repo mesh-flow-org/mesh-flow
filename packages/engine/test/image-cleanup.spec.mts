@@ -24,18 +24,14 @@ const statusTimeout = duration.of('10s')
 const emptyArchive = ''
 
 /** An engine on the host backend whose deploys build Dockerfile images, closed when the test ends. */
-async function openEngine(
-	backend: SandboxBackend,
-	abortSignal: AbortSignal,
-	findBuild: () => Promise<ImageBuild> = countingBuild().findBuild,
-) {
+async function openEngine(backend: SandboxBackend, abortSignal: AbortSignal, build: ImageBuild = countingBuild().build) {
 	const directory = await temporaryDirectory()
 	const images = sandboxImages({
 		layout: hostSandboxLayout,
 		backend,
 		folder: path.join(directory, 'image-builds'),
 		log: () => undefined,
-		findBuild,
+		build,
 		baseDigest,
 	})
 	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
@@ -157,7 +153,7 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 			if (builds > 1) await buildReleased
 			await build(options)
 		}
-		const { engine, deploy } = await openEngine(backend, abortSignal, () => Promise.resolve(heldSecondBuild))
+		const { engine, deploy } = await openEngine(backend, abortSignal, heldSecondBuild)
 		await deploy('a'.repeat(64))
 		const run = await engine.startRun({ ...userRun('broken'), abortSignal })
 		await untilStatus(engine, run.id, 'failed')
@@ -182,13 +178,13 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const backend = hostBackend(path.join(directory, 'sandboxes'))
-		const { findBuild } = countingBuild()
+		const { build } = countingBuild()
 		const images = sandboxImages({
 			layout: hostSandboxLayout,
 			backend,
 			folder: path.join(directory, 'image-builds'),
 			log: () => undefined,
-			findBuild,
+			build,
 			baseDigest,
 		})
 		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })

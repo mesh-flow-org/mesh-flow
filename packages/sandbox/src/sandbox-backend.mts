@@ -50,9 +50,8 @@ export interface SandboxBackend {
 	/** Whether an image built and imported here as `reference` is still here. */
 	hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean>
 	/**
-	 * Builds the image a Dockerfile describes without Docker or Podman, for a machine that has
-	 * neither: its steps run in a sandbox of the base image on this backend, which reaches the
-	 * network so a `RUN` can install software.
+	 * Builds the image a Dockerfile describes, the same on every machine: its steps run in a sandbox
+	 * of the base image on this backend, which reaches the network only through the build proxy.
 	 */
 	buildImage(build: BackendImageBuild): Promise<void>
 	/** The images built by the engine and imported here, by the reference each was imported as. */

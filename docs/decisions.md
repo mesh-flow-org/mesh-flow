@@ -376,6 +376,12 @@ hypervisor, gVisor locally without one (design section 3).
 - **A config file option on `installDependencies`** (`--configfile`). Rejected 2026-12-23: the
   implicit restore of a build or test, and an agent's own commands, wouldn't get it. The
   user-level config every `dotnet` reads does.
+- **Building Dockerfile images with Docker or Podman.** Dropped 2026-12-29 (Marvin): a build's
+  traffic has to go through the engine's build proxy, and BuildKit's `RUN` only has the default,
+  host or no network. Its `--ssh` forwarding, which could have carried a proxy socket into a step,
+  only carries the ssh-agent protocol. Running the steps with `docker run` works only where a host
+  Unix socket can be mounted, so not on Docker Desktop or Podman machine. The backend's own builder
+  does the same everywhere, without BuildKit's layer cache.
 
 ## Tooling
 
