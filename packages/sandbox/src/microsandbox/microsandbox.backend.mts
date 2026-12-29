@@ -9,6 +9,7 @@ import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
 import type { Sandbox } from '../sandbox.mts'
 import { SandboxSpecification } from '../sandbox-specification.mts'
+import { oneBuildAtATime } from '../image-build/one-build-at-a-time.mts'
 import { buildImageOnMicrosandbox } from './build-image.mts'
 import { hasImage } from './has-image.mts'
 import { MicrosandboxSandbox } from './microsandbox.sandbox.mts'
@@ -29,6 +30,7 @@ export function microsandboxBackend(): SandboxBackend {
 	 * removal never cross, and an import after an import finds the image there.
 	 */
 	const queue = imageWorkQueue(lifetime)
+	const buildTurn = oneBuildAtATime(lifetime)
 
 	/**
 	 * The SDK takes no signals: a create or restore keeps going after an abort. `close` waits for
@@ -105,7 +107,7 @@ export function microsandboxBackend(): SandboxBackend {
 
 		hasImage: (reference, abortSignal) => hasImage(reference, lifetime, lifetime.bind(abortSignal)),
 
-		buildImage: (build) => buildImageOnMicrosandbox(lifetime, build),
+		buildImage: (build) => buildTurn(build.abortSignal, () => buildImageOnMicrosandbox(lifetime, build)),
 
 		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
 			const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))

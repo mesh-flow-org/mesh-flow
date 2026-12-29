@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest'
+import { test } from '@mesh-flow/test-support'
+import { describe, expect } from 'vitest'
 import { builtImageIn, builtImageReference, isBuiltImage } from '../src/built-image.mts'
 
 const tag = 'a'.repeat(64)

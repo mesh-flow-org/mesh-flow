@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import type { Ignore } from '@balena/dockerignore'
 import picomatch from 'picomatch'
-import { copySourcePath, isCopyPattern, leavesBuildContext } from './copy-source.mts'
+import { copyPatternMatcher, copySourcePath, isCopyPattern, leavesBuildContext } from './copy-source.mts'
 import type { Dockerfile } from './dockerfile.mts'
 import { hasErrorCode } from './has-error-code.mts'
 
@@ -45,9 +45,6 @@ const regularMode = 0o644
 /** The mode of an executable file in the context. */
 const executableMode = 0o755
 
-/** How Docker matches a `COPY` pattern: names that start with a `.` too, and no braces, extglobs or negation. */
-const patternOptions: picomatch.PicomatchOptions = { dot: true, nobrace: true, noextglob: true, nonegate: true }
-
 /** What the context holds, apart from what `.dockerignore` leaves out, by its path in the context. */
 type ContextEntry =
 	| { readonly kind: 'file'; readonly relative: string; readonly absolute: string; readonly mode: number }
@@ -70,7 +67,7 @@ export async function contextFiles(directory: string, dockerfile: Dockerfile, ab
 	const copies = dockerfile.steps.flatMap((step) => (step.kind === 'copy' ? [step] : []))
 	if (copies.length === 0) return { success: true, files: [] }
 	const rules = await dockerignoreRules(directory, abortSignal)
-	const context: Context = { directory, ignore: createIgnore().add(rules), exceptions: exceptionsIn(rules), abortSignal }
+	const context = contextOf(directory, rules, abortSignal)
 	const problems: string[] = []
 	const files = new Map<string, ContextFile>()
 	for (const step of copies) {
@@ -82,6 +79,34 @@ export async function contextFiles(directory: string, dockerfile: Dockerfile, ab
 	}
 	if (problems.length > 0) return { success: false, problems }
 	return { success: true, files: [...files.values()].toSorted((left, right) => byCodePoint(left.relative, right.relative)) }
+}
+
+/**
+ * What the `COPY` pattern `source` matches in the build context in `directory`, as paths in it,
+ * sorted, without what `.dockerignore` leaves out: the files and folders it matches, as
+ * {@link contextFiles} matches them, but not what's in a folder it matches too. So a build can copy
+ * each one as a path, a name that starts with a `.` included.
+ */
+export async function copyPatternMatches(directory: string, source: string, abortSignal: AbortSignal): Promise<readonly string[]> {
+	abortSignal.throwIfAborted()
+	const context = contextOf(directory, await dockerignoreRules(directory, abortSignal), abortSignal)
+	const relative = copySourcePath(source)
+	const reached = await reach(context, picomatch.scan(relative).base)
+	if ('problem' in reached) return []
+	const isMatch = copyPatternMatcher(relative)
+	const matched = new Set(reached.entries.filter((entry) => isMatch(entry.relative)).map((entry) => entry.relative))
+	// A match in a folder that's matched too is copied with that folder.
+	const inMatchedFolder = (match: string) =>
+		folderPaths(match)
+			.slice(0, -1)
+			.some((folder) => matched.has(folder))
+	const outermost = [...matched].filter((match) => !inMatchedFolder(match))
+	return outermost.toSorted(byCodePoint)
+}
+
+/** What a walk of the context in `directory` goes by, with the `.dockerignore` rules read there. */
+function contextOf(directory: string, rules: readonly string[], abortSignal: AbortSignal): Context {
+	return { directory, ignore: createIgnore().add([...rules]), exceptions: exceptionsIn(rules), abortSignal }
 }
 
 /** What a walk of the context goes by. */
@@ -102,7 +127,7 @@ async function sourceFiles(context: Context, source: string): Promise<SourceFile
 	const pattern = isCopyPattern(relative)
 	const reached = await reach(context, pattern ? picomatch.scan(relative).base : relative)
 	if ('problem' in reached) return reached
-	const taken = pattern ? matchedEntries(reached.entries, picomatch(relative, patternOptions)) : reached.entries
+	const taken = pattern ? matchedEntries(reached.entries, copyPatternMatcher(relative)) : reached.entries
 	const [link] = taken.filter((entry) => entry.kind === 'link')
 	if (link !== undefined) return { problem: linkProblem(link.relative) }
 	const files = taken.flatMap((entry) =>

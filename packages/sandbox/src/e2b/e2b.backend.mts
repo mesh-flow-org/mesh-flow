@@ -30,13 +30,14 @@ export interface E2bBackendOptions {
 	readonly timeout?: Duration
 }
 
-/** Why a build fails on E2B: it builds templates from a Dockerfile itself, which the backend doesn't do yet. */
-const buildUnsupportedOnE2b =
-	"E2B builds its templates from the Dockerfile itself, which mesh-flow doesn't do yet: it can't build an image."
+/** Why E2B takes no image of the engine's: it builds templates from a Dockerfile itself, through its own API. */
+const templatesFromDockerfile = "E2B builds its templates from the Dockerfile itself, which mesh-flow doesn't do yet"
 
-/** Why an import fails on E2B: it builds a template from a Dockerfile, through its own API, and takes no image. */
-const importUnsupportedOnE2b =
-	"E2B builds its templates from the Dockerfile itself, which mesh-flow doesn't do yet: a built image can't be imported into E2B."
+/** Why a build fails on E2B. */
+const buildUnsupportedOnE2b = `${templatesFromDockerfile}: it can't build an image.`
+
+/** Why an import fails on E2B. */
+const importUnsupportedOnE2b = `${templatesFromDockerfile}: a built image can't be imported into E2B.`
 
 /**
  * The hosted backend: sandboxes on E2B, paused with memory and processes.

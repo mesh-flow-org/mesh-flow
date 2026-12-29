@@ -5,14 +5,8 @@ import { duration } from '@mesh-flow/duration'
 import { forwarderAddress, forwarderBinary, proxyEnvironment } from '@mesh-flow/sandbox-image'
 import type { BackendLifetime } from '../backend-lifetime.mts'
 import { buildBase } from '../image-build/build-base.mts'
-import {
-	buildContextMount,
-	buildFromDockerfile,
-	buildOutputMount,
-	forwarderMount,
-	proxySocketMount,
-	type BuildSandbox,
-} from '../image-build/build-from-dockerfile.mts'
+import { buildFromDockerfile, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
+import { buildContextMount, buildOutputMount, forwarderMount, proxySocketMount } from '../image-build/build-mounts.mts'
 import { shell } from '../image-build/build-shell.mts'
 import { failedCommandMessage } from '../image-build/failed-command.mts'
 import { readDockerfileAt } from '../image-build/read-dockerfile-at.mts'
@@ -127,7 +121,7 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 			},
 			beforePack: () => asRoot([...shell, beforePackScript]),
 		}
-		await buildFromDockerfile({ dockerfile, sandbox, archive: build.archive, log: build.log, abortSignal })
+		await buildFromDockerfile({ dockerfile, sandbox, context: build.context, archive: build.archive, log: build.log, abortSignal })
 	} finally {
 		lifetime.untrack(id)
 		await lifetime.keep(removeBuild(config, id, directory, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {

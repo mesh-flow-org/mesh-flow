@@ -1,23 +1,46 @@
 import { execFile } from 'node:child_process'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { readDockerfile, type Dockerfile } from '@mesh-flow/sandbox-image'
 import { duration } from '@mesh-flow/duration'
+import { readDockerfile, type Dockerfile } from '@mesh-flow/sandbox-image'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
-import { z } from 'zod'
 import { buildFromDockerfile, type BuildCommand, type BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
-import { expandVariables } from '../../src/image-build/expand-variables.mts'
-import { blobFile } from '../support/oci-archives.mts'
+import { configOf } from '../support/oci-archives.mts'
 
 const execFileAsync = promisify(execFile)
 const promptly = duration.of('2s')
+
+/** Where a build packs the root filesystem, in its sandbox's output folder. */
+const layerFile = 'layer.tar'
 
 function dockerfileOf(text: string): Dockerfile {
 	const reading = readDockerfile(text)
 	if (!reading.success) throw new Error(reading.problems.join('\n'))
 	return reading.dockerfile
+}
+
+/**
+ * Starts building `dockerfile` in `sandbox`, into a new archive, with the build context in `context`,
+ * or an empty one.
+ */
+async function buildOf(
+	dockerfile: Dockerfile,
+	sandbox: BuildSandbox,
+	abortSignal: AbortSignal,
+	context?: string,
+): Promise<{ readonly archive: string; readonly building: Promise<void> }> {
+	const archive = path.join(await temporaryDirectory(), 'image.tar')
+	const building = buildFromDockerfile({
+		dockerfile,
+		sandbox,
+		context: context ?? (await temporaryDirectory()),
+		archive,
+		log: () => undefined,
+		abortSignal,
+	})
+	return { archive, building }
 }
 
 /**
@@ -42,26 +65,13 @@ async function recordingSandbox(
 			if (command.command[0] === 'tar') {
 				const empty = path.join(outputFolder, 'empty')
 				await mkdir(empty, { recursive: true })
-				await execFileAsync('tar', ['-cf', path.join(outputFolder, 'layer.tar'), '-C', empty, '.'])
+				await execFileAsync('tar', ['-cf', path.join(outputFolder, layerFile), '-C', empty, '.'])
 			}
 			return { output: options.answers?.[command.command.join(' ')] ?? '' }
 		},
 		beforePack: () => Promise.resolve(),
 	}
 	return { sandbox, commands }
-}
-
-const Index = z.object({ manifests: z.tuple([z.object({ digest: z.string() })]) })
-const Manifest = z.object({ config: z.object({ digest: z.string() }) })
-
-/** The image config in an OCI archive: its one manifest's config blob. */
-async function configOf(archive: string, abortSignal: AbortSignal): Promise<unknown> {
-	const folder = await temporaryDirectory()
-	await execFileAsync('tar', ['-xf', archive, '-C', folder], { signal: abortSignal })
-	const read = (file: string) => readFile(file, { encoding: 'utf8', signal: abortSignal })
-	const index = Index.parse(JSON.parse(await read(path.join(folder, 'index.json'))))
-	const manifest = Manifest.parse(JSON.parse(await read(blobFile(folder, index.manifests[0].digest))))
-	return JSON.parse(await read(blobFile(folder, manifest.config.digest)))
 }
 
 describe('buildFromDockerfile', () => {
@@ -83,14 +93,15 @@ describe('buildFromDockerfile', () => {
 		const { sandbox, commands } = await recordingSandbox({
 			answers: { 'id -u app': '1000\n', '/bin/sh -c grep "^$1:" /etc/group | cut -d: -f3 mesh-flow-build staff': '50\n' },
 		})
-		const archive = path.join(await temporaryDirectory(), 'image.tar')
 
 		// Act
-		await buildFromDockerfile({ dockerfile, sandbox, archive, log: () => undefined, abortSignal })
+		const { archive, building } = await buildOf(dockerfile, sandbox, abortSignal)
+		await building
 
 		// Assert
 		const environment = { PATH: '/opt/tool/bin:/usr/bin', BASE: 'yes', TOOL_HOME: '/opt/tool', CHANNEL: 'stable' }
-		expect(commands[0]).toMatchObject({ command: ['mkdir', '-p', '/opt/tool'], workingDirectory: '/', userId: 0, network: false })
+		expect(commands[0]?.command.slice(4)).toEqual(['/opt/tool', '0', '0'])
+		expect(commands[0]).toMatchObject({ workingDirectory: '/', userId: 0, network: false })
 		expect(commands[1]?.command.slice(4)).toEqual(['folder', '/opt/tool', 'setup.sh'])
 		expect(commands[2]).toEqual({
 			command: ['/bin/sh', '-c', './setup.sh $CHANNEL'],
@@ -106,21 +117,22 @@ describe('buildFromDockerfile', () => {
 		})
 	})
 
-	test("runs RUN steps as the base image's user, and WORKDIR and COPY as root", async ({ abortSignal }) => {
+	test("runs RUN steps as the base image's user, and WORKDIR and COPY as root, with the WORKDIR that user's", async ({ abortSignal }) => {
 		// Arrange
 		const dockerfile = dockerfileOf('FROM nginx-unprivileged:stable\nWORKDIR /site\nCOPY index.html ./\nRUN true\n')
 		const { sandbox, commands } = await recordingSandbox({
 			baseUser: '101',
 			answers: { '/bin/sh -c id -g "$1" 2>/dev/null || echo 0 mesh-flow-build 101': '101\n' },
 		})
-		const archive = path.join(await temporaryDirectory(), 'image.tar')
 
 		// Act
-		await buildFromDockerfile({ dockerfile, sandbox, archive, log: () => undefined, abortSignal })
+		const { archive, building } = await buildOf(dockerfile, sandbox, abortSignal)
+		await building
 
 		// Assert
 		const [, makeFolder, copy, run] = commands
-		expect(makeFolder).toMatchObject({ command: ['mkdir', '-p', '/site'], userId: 0 })
+		expect(makeFolder?.command.slice(4)).toEqual(['/site', '101', '101'])
+		expect(makeFolder).toMatchObject({ userId: 0 })
 		expect(copy?.command.slice(-2)).toEqual(['/site', 'index.html'])
 		expect(copy).toMatchObject({ userId: 0, network: false })
 		expect(run).toMatchObject({ command: ['/bin/sh', '-c', 'true'], userId: 101, groupId: 101, network: true })
@@ -133,13 +145,7 @@ describe('buildFromDockerfile', () => {
 		const { sandbox } = await recordingSandbox({ fails: (command) => command.network })
 
 		// Act
-		const building = buildFromDockerfile({
-			dockerfile,
-			sandbox,
-			archive: path.join(await temporaryDirectory(), 'image.tar'),
-			log: () => undefined,
-			abortSignal,
-		})
+		const { building } = await buildOf(dockerfile, sandbox, abortSignal)
 
 		// Assert
 		await expect(building).rejects.toThrow('Line 2 of the Dockerfile failed: it exited with 1:\nE: Unable to locate package nothing')
@@ -151,13 +157,7 @@ describe('buildFromDockerfile', () => {
 		const { sandbox } = await recordingSandbox()
 
 		// Act
-		const building = buildFromDockerfile({
-			dockerfile,
-			sandbox,
-			archive: path.join(await temporaryDirectory(), 'image.tar'),
-			log: () => undefined,
-			abortSignal,
-		})
+		const { building } = await buildOf(dockerfile, sandbox, abortSignal)
 
 		// Assert
 		await expect(building).rejects.toThrow('Line 2 of the Dockerfile failed: USER nobody-here: the image has no user nobody-here.')
@@ -167,10 +167,10 @@ describe('buildFromDockerfile', () => {
 		// Arrange
 		const dockerfile = dockerfileOf('FROM node:26-slim\nENV A=before\nENV A=after B=$A\n')
 		const { sandbox } = await recordingSandbox()
-		const archive = path.join(await temporaryDirectory(), 'image.tar')
 
 		// Act
-		await buildFromDockerfile({ dockerfile, sandbox, archive, log: () => undefined, abortSignal })
+		const { archive, building } = await buildOf(dockerfile, sandbox, abortSignal)
+		await building
 
 		// Assert
 		expect(await configOf(archive, abortSignal)).toMatchObject({ config: { Env: ['PATH=/usr/bin', 'BASE=yes', 'A=after', 'B=before'] } })
@@ -180,15 +180,60 @@ describe('buildFromDockerfile', () => {
 		// Arrange
 		const dockerfile = dockerfileOf(`FROM node:26-slim\nENV A='$BASE' B=\\$BASE C="$BASE x"\n`)
 		const { sandbox } = await recordingSandbox()
-		const archive = path.join(await temporaryDirectory(), 'image.tar')
 
 		// Act
-		await buildFromDockerfile({ dockerfile, sandbox, archive, log: () => undefined, abortSignal })
+		const { archive, building } = await buildOf(dockerfile, sandbox, abortSignal)
+		await building
 
 		// Assert
 		expect(await configOf(archive, abortSignal)).toMatchObject({
 			config: { Env: ['PATH=/usr/bin', 'BASE=yes', 'A=$BASE', 'B=$BASE', 'C=yes x'] },
 		})
+	})
+
+	test('matches a COPY pattern in the build context as Docker does, names that start with a . too', async ({ abortSignal }) => {
+		// Arrange
+		const context = await temporaryDirectory()
+		await mkdir(path.join(context, 'config'))
+		await writeFile(path.join(context, 'config', '.npmrc'), 'fund=false\n')
+		await writeFile(path.join(context, 'config', 'app.json'), '{}\n')
+		const dockerfile = dockerfileOf('FROM node:26-slim\nCOPY config/* /etc/app/\n')
+		const { sandbox, commands } = await recordingSandbox()
+
+		// Act
+		const { building } = await buildOf(dockerfile, sandbox, abortSignal, context)
+		await building
+
+		// Assert
+		expect(commands[0]?.command.slice(4)).toEqual(['folder', '/etc/app', 'config/.npmrc', 'config/app.json'])
+	})
+
+	test("refuses a COPY pattern that matches nothing, before it's copied", async ({ abortSignal }) => {
+		// Arrange
+		const dockerfile = dockerfileOf('FROM node:26-slim\nCOPY *.json /etc/app/\n')
+		const { sandbox, commands } = await recordingSandbox()
+
+		// Act
+		const { building } = await buildOf(dockerfile, sandbox, abortSignal)
+
+		// Assert
+		await expect(building).rejects.toThrow(
+			"Line 2 of the Dockerfile failed: COPY *.json matches no file that .dockerignore doesn't leave out.",
+		)
+		expect(commands).toEqual([])
+	})
+
+	test('leaves an ARG without a default unset, as a Docker build does', async ({ abortSignal }) => {
+		// Arrange
+		const dockerfile = dockerfileOf('FROM node:26-slim\nARG CHANNEL\nRUN echo "$CHANNEL"\n')
+		const { sandbox, commands } = await recordingSandbox()
+
+		// Act
+		const { building } = await buildOf(dockerfile, sandbox, abortSignal)
+		await building
+
+		// Assert
+		expect(commands[0]?.environment).not.toHaveProperty('CHANNEL')
 	})
 
 	test('refuses a COPY source that leaves the build context', async ({ abortSignal }) => {
@@ -197,13 +242,7 @@ describe('buildFromDockerfile', () => {
 		const { sandbox, commands } = await recordingSandbox()
 
 		// Act
-		const building = buildFromDockerfile({
-			dockerfile,
-			sandbox,
-			archive: path.join(await temporaryDirectory(), 'image.tar'),
-			log: () => undefined,
-			abortSignal,
-		})
+		const { building } = await buildOf(dockerfile, sandbox, abortSignal)
 
 		// Assert
 		await expect(building).rejects.toThrow('Line 2 of the Dockerfile failed: COPY ../../etc/passwd leaves the build context.')
@@ -225,53 +264,12 @@ describe('buildFromDockerfile', () => {
 					})
 				}),
 		}
-		const building = buildFromDockerfile({
-			dockerfile,
-			sandbox: hanging,
-			archive: path.join(await temporaryDirectory(), 'image.tar'),
-			log: () => undefined,
-			abortSignal: controller.signal,
-		})
+		const { building } = await buildOf(dockerfile, hanging, controller.signal)
 
 		// Act
 		controller.abort(new Error('Shutting down.'))
 
 		// Assert
 		await expect(settlesWithin(building, promptly)).rejects.toThrow('Shutting down.')
-	})
-})
-
-describe('expandVariables', () => {
-	test('replaces $NAME and ${NAME}, with nothing for one that is not set, and keeps an escaped $', () => {
-		// Act
-		const expanded = expandVariables('${HOME}/bin:$PATH:$MISSING:\\$LITERAL', { HOME: '/root', PATH: '/usr/bin' })
-
-		// Assert
-		expect(expanded).toBe('/root/bin:/usr/bin::$LITERAL')
-	})
-
-	test('keeps what single quotes hold, expands in double quotes, and takes the quotes and escapes out', () => {
-		// Arrange
-		const variables = { NAME: 'world' }
-		const values = [`'$NAME'`, '"$NAME and \\$NAME"', 'a\\ b', '"a\\b"', `"it's"`, `'say "hi"'`]
-
-		// Act
-		const expanded = values.map((value) => expandVariables(value, variables))
-
-		// Assert
-		expect(expanded).toEqual(['$NAME', 'world and $NAME', 'a b', 'a\\b', "it's", 'say "hi"'])
-	})
-
-	test('takes a default for a variable that is not set or empty, and an alternative for one that is', () => {
-		// Arrange
-		const variables = { SET: 'yes', EMPTY: '' }
-
-		// Act
-		const expanded = ['${SET:-no}', '${EMPTY:-no}', '${MISSING:-no}', '${SET:+on}', '${EMPTY:+on}'].map((value) =>
-			expandVariables(value, variables),
-		)
-
-		// Assert
-		expect(expanded).toEqual(['yes', 'no', 'no', 'on', ''])
 	})
 })

@@ -17,6 +17,9 @@ import { unpackOciArchive } from './oci-archive.mts'
 /** In the name of a folder a pull, import or removal is still working in, which no image is read from. */
 const unfinishedFolderInfix = '.partial-'
 
+/** How many random bytes tell one unfinished folder of an image from another. */
+const unfinishedFolderNameBytes = 4
+
 /** Written last into an unpacked image, so a directory without it is never used. */
 export const imageMarker = '.mesh-flow-image'
 
@@ -105,8 +108,17 @@ export class RootfsCache {
 		)
 	}
 
+	/**
+	 * Clears what an import or a pull cut short left in the images folder, such as by a crash, once
+	 * per cache: the image queue runs it before each piece of work, and every one after the first
+	 * waits for the same sweep.
+	 */
 	#sweep(): Promise<void> {
-		this.#swept ??= removeUnfinishedWork(this.#images)
+		// A sweep that failed is tried again by the next piece of work, rather than failing them all.
+		this.#swept ??= removeUnfinishedWork(this.#images).catch((error: unknown) => {
+			this.#swept = undefined
+			throw error
+		})
 		return this.#swept
 	}
 }
@@ -161,7 +173,7 @@ async function unpackOnce(images: string, image: string, unpack: (partial: strin
 	const target = rootfsDirectory(images, image)
 	const existing = await readImageInfo(target)
 	if (existing !== undefined) return rootfsOf(target, existing)
-	const partial = `${target}${unfinishedFolderInfix}${randomBytes(4).toString('hex')}`
+	const partial = `${target}${unfinishedFolderInfix}${randomBytes(unfinishedFolderNameBytes).toString('hex')}`
 	try {
 		await mkdir(partial, { recursive: true })
 		const start = await unpack(partial)
@@ -178,7 +190,7 @@ async function unpackOnce(images: string, image: string, unpack: (partial: strin
 /** Renames an image's folder away and removes it, so a removal cut short leaves only what the sweep removes. */
 async function removeRootfs(images: string, image: string): Promise<void> {
 	const target = rootfsDirectory(images, image)
-	const removing = `${target}${unfinishedFolderInfix}removing-${randomBytes(4).toString('hex')}`
+	const removing = `${target}${unfinishedFolderInfix}removing-${randomBytes(unfinishedFolderNameBytes).toString('hex')}`
 	try {
 		await rename(target, removing)
 	} catch (error) {
@@ -188,6 +200,7 @@ async function removeRootfs(images: string, image: string): Promise<void> {
 	await rm(removing, { recursive: true, force: true })
 }
 
+/** The image unpacked in the folder `target`, with what its marker says a process starts with. */
 function rootfsOf(target: string, info: ImageInfo): Rootfs {
 	return {
 		path: target,

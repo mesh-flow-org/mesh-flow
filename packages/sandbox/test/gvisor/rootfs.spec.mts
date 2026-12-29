@@ -4,7 +4,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
-import { describe, expect } from 'vitest'
+import { describe, expect, onTestFinished } from 'vitest'
 import { BackendLifetime } from '../../src/backend-lifetime.mts'
 import { builtImageReference } from '../../src/built-image.mts'
 import { RootfsCache } from '../../src/gvisor/rootfs.mts'
@@ -15,8 +15,15 @@ const run = promisify(execFile)
 /** How soon a cache has to close with an import that never ends. */
 const promptly = duration.of('5s')
 
-/** A cache in a folder of its own. */
+/** How long a cache's lifetime may take to close once its test is done. */
+const closeTimeout = duration.of('5s')
+
+/** How many callers import one image at the same time. */
+const callers = 6
+
+/** A cache in a folder of its own, whose lifetime closes once the test is done. */
 async function newCache(lifetime = new BackendLifetime()): Promise<RootfsCache> {
+	onTestFinished(() => lifetime.close(closeTimeout.toAbortSignal()))
 	return new RootfsCache(path.join(await temporaryDirectory(), 'images'), lifetime)
 }
 
@@ -63,10 +70,10 @@ describe.skipIf(process.platform !== 'linux')('RootfsCache with built images', (
 		const archive = await archiveOf({ marker: 'built\n' }, abortSignal)
 
 		// Act
-		const imports = await Promise.allSettled(Array.from({ length: 6 }, () => cache.import(archive, reference, abortSignal)))
+		const imports = await Promise.allSettled(Array.from({ length: callers }, () => cache.import(archive, reference, abortSignal)))
 
 		// Assert
-		expect(imports.map((settled) => settled.status)).toEqual(Array.from({ length: 6 }, () => 'fulfilled'))
+		expect(imports.map((settled) => settled.status)).toEqual(Array.from({ length: callers }, () => 'fulfilled'))
 		expect(await cache.has(reference, abortSignal)).toBe(true)
 	})
 

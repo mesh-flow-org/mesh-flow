@@ -7,7 +7,8 @@ import { Image, Sandbox as MicrosandboxSdkSandbox, type MountBuilder } from 'mic
 import { abortable } from '../abortable.mts'
 import type { BackendLifetime } from '../backend-lifetime.mts'
 import { buildBase } from '../image-build/build-base.mts'
-import { buildContextMount, buildFromDockerfile, buildOutputMount, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
+import { buildFromDockerfile, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
+import { buildContextMount, buildOutputMount } from '../image-build/build-mounts.mts'
 import { failedCommandMessage } from '../image-build/failed-command.mts'
 import { readDockerfileAt } from '../image-build/read-dockerfile-at.mts'
 import { messageOf } from '../message-of.mts'
@@ -91,7 +92,7 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 			},
 			beforePack: () => Promise.resolve(),
 		}
-		await buildFromDockerfile({ dockerfile, sandbox, archive: build.archive, log: build.log, abortSignal })
+		await buildFromDockerfile({ dockerfile, sandbox, context: build.context, archive: build.archive, log: build.log, abortSignal })
 	} finally {
 		lifetime.untrack(name)
 		await lifetime.keep(removeSandboxAndSnapshots(name)).catch((error: unknown) => {

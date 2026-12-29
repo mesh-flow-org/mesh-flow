@@ -10,6 +10,7 @@ import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
 import type { Sandbox } from '../sandbox.mts'
 import { SandboxSpecification } from '../sandbox-specification.mts'
+import { oneBuildAtATime } from '../image-build/one-build-at-a-time.mts'
 import { buildImageOnGvisor } from './build-image.mts'
 import { writeBundle } from './bundle.mts'
 import { hasCheckpoint, isCheckpointName } from './checkpoint.mts'
@@ -47,6 +48,7 @@ const cleanupTimeout = duration.of('10s')
 export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 	const layout = new Layout(options.directory)
 	const lifetime = new BackendLifetime()
+	const buildTurn = oneBuildAtATime(lifetime)
 	const config: RunscConfig = {
 		command: options.runsc ?? ['runsc'],
 		root: layout.runscRoot,
@@ -164,7 +166,7 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 			return await images.has(reference, lifetime.bind(abortSignal))
 		},
 
-		buildImage: (build) => buildImageOnGvisor({ config, layout, images, lifetime }, build),
+		buildImage: (build) => buildTurn(build.abortSignal, () => buildImageOnGvisor({ config, layout, images, lifetime }, build)),
 
 		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
 			return await images.built(lifetime.bind(abortSignal))

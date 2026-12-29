@@ -1,12 +1,13 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { appImageDockerfile, appManifestFile, AppManifest } from '@mesh-flow/protocol'
+import { digestPrefix } from '@mesh-flow/sandbox-image'
 import { vi } from 'vitest'
 import type { BuildImage } from '../../src/app/sandbox-images.mts'
 import { builtApp } from './test-app.mts'
 
 /** A digest for a base image's tag, as its registry would answer it. */
-export const pinnedDigest = `sha256:${'1'.repeat(64)}`
+export const pinnedDigest = `${digestPrefix}${'1'.repeat(64)}`
 
 /** The hash of the image source a first deploy builds from. */
 export const firstSourceHash = 'a'.repeat(64)

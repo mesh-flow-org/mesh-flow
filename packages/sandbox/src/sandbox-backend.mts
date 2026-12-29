@@ -17,7 +17,9 @@ export interface BackendImageBuild {
 	 * rather than one it has from before. Without it, the tag as it stands.
 	 */
 	readonly baseDigest?: string
+	/** How many CPUs the build sandbox has. */
 	readonly cpus: number
+	/** How much memory the build sandbox has, in MB. */
 	readonly memoryMb: number
 	/**
 	 * The build proxy, the build sandbox's only way out: the sandbox has no network of its own, and
@@ -26,6 +28,7 @@ export interface BackendImageBuild {
 	readonly proxy: BuildProxyEndpoints
 	/** Hears what the build does, a line at a time, such as the engine's log. */
 	readonly log: (line: string) => void
+	/** Stops the build, and removes its sandbox, promptly. */
 	readonly abortSignal: AbortSignal
 }
 
@@ -55,9 +58,8 @@ export interface SandboxBackend {
 	/** Removes a sandbox by id, running or paused. Removing one that is already gone is fine. */
 	remove(id: string, abortSignal: AbortSignal): Promise<void>
 	/**
-	 * Makes the image in an OCI archive, a tar of an OCI image layout as `writeOciArchive`
-	 * (`@mesh-flow/sandbox-image`) writes it, or `podman save --format oci-archive` and
-	 * `docker save` do, known here as `reference`, which `builtImageReference` names. A sandbox
+	 * Makes the image in an OCI archive, a tar of an OCI image layout as the engine's builds write
+	 * it with `writeOciArchive` (`@mesh-flow/sandbox-image`), known here as `reference`, which `builtImageReference` names. A sandbox
 	 * can then be created from it with no registry. A built image's reference is its build's
 	 * own, so importing one that is already here does nothing.
 	 */

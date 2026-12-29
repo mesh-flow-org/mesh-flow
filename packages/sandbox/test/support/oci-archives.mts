@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { writeOciArchive } from '@mesh-flow/sandbox-image'
+import { digestPrefix, writeOciArchive } from '@mesh-flow/sandbox-image'
 import { temporaryDirectory } from '@mesh-flow/test-support'
+import { z } from 'zod'
 
 const run = promisify(execFile)
 
@@ -37,5 +38,18 @@ export async function repackedArchive(archive: string, edit: (layout: string) =>
 
 /** Where the blob `digest` is in the layout folder `layout`. */
 export function blobFile(layout: string, digest: string): string {
-	return path.join(layout, 'blobs', 'sha256', digest.slice('sha256:'.length))
+	return path.join(layout, 'blobs', 'sha256', digest.slice(digestPrefix.length))
+}
+
+const Index = z.object({ manifests: z.tuple([z.object({ digest: z.string() })]) })
+const Manifest = z.object({ config: z.object({ digest: z.string() }) })
+
+/** The image config in an OCI archive: its one manifest's config blob. */
+export async function configOf(archive: string, abortSignal: AbortSignal): Promise<unknown> {
+	const folder = await temporaryDirectory()
+	await run('tar', ['-xf', archive, '-C', folder], { signal: abortSignal })
+	const read = (file: string) => readFile(file, { encoding: 'utf8', signal: abortSignal })
+	const index = Index.parse(JSON.parse(await read(path.join(folder, 'index.json'))))
+	const manifest = Manifest.parse(JSON.parse(await read(blobFile(folder, index.manifests[0].digest))))
+	return JSON.parse(await read(blobFile(folder, manifest.config.digest)))
 }

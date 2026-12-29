@@ -6,7 +6,7 @@ import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { appImageDockerfile } from '@mesh-flow/protocol'
 import { isBuiltImage, type SandboxBackend, type SandboxSpecification } from '@mesh-flow/sandbox'
-import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
+import { digestPrefix, type BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { tarballFile, type DeployOptions } from '../src/app/deployment.mts'
@@ -17,7 +17,7 @@ import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
 
 const hello = { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) }
-const movedDigest = `sha256:${'2'.repeat(64)}`
+const movedDigest = `${digestPrefix}${'2'.repeat(64)}`
 const promptly = duration.of('2s')
 
 /** The sandbox `images` prepares for the app in `folder`, packed as a deploy packs it. */

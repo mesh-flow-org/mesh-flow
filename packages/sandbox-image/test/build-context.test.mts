@@ -3,7 +3,7 @@ import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
-import { contextFiles, type ContextFile } from '../src/build-context.mts'
+import { contextFiles, copyPatternMatches, type ContextFile } from '../src/build-context.mts'
 import type { Dockerfile } from '../src/dockerfile.mts'
 import { imageSourceHash } from '../src/image-source-hash.mts'
 
@@ -219,3 +219,23 @@ async function filesOf(directory: string, abortSignal: AbortSignal): Promise<rea
 	if (!reading.success) throw new Error(reading.problems.join('\n'))
 	return reading.files
 }
+
+describe('copyPatternMatches', () => {
+	test('gives the files and folders a pattern matches, dotfiles too, but not what is in a matched folder', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		await writeFiles(directory, {
+			'.dockerignore': 'config/*.log\n',
+			'config/.npmrc': 'registry\n',
+			'config/settings.json': '{}\n',
+			'config/old.log': 'old output\n',
+			'config/nested/deep.json': '{}\n',
+		})
+
+		// Act
+		const matches = await copyPatternMatches(directory, 'config/*', abortSignal)
+
+		// Assert
+		expect(matches).toEqual(['config/.npmrc', 'config/nested', 'config/settings.json'])
+	})
+})

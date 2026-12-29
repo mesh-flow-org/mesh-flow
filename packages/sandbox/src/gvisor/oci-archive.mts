@@ -30,12 +30,12 @@ const Index = z.object({ manifests: z.array(Descriptor).min(1) })
 /** An image manifest: its config and its layers, bottom first. */
 const Manifest = z.object({ config: Descriptor, layers: z.array(Descriptor) })
 
-/** How deep indexes in indexes go before an archive is taken to loop: `docker save` writes two. */
+/** How deep indexes in indexes go before an archive is taken to loop: an engine's archive has one. */
 const maximumIndexDepth = 4
 
 /**
- * Unpacks the image in an OCI archive, a tar of an OCI image layout as `podman save --format
- * oci-archive` or `docker save` (Docker 25 and newer) write it, into the empty folder `rootfs`:
+ * Unpacks the image in an OCI archive, a tar of an OCI image layout as the engine's builds write it
+ * with `writeOciArchive` (`@mesh-flow/sandbox-image`), into the empty folder `rootfs`:
  * the manifest for this machine's architecture, each layer in order, checked against its digest.
  * Needs GNU tar.
  */

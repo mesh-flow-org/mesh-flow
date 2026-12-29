@@ -7,7 +7,7 @@
  * @module
  */
 export { baseImageDigest, type BaseImageDigest } from '../base-image-digest.mts'
-export { contextFiles, type ContextFile, type ContextReading } from '../build-context.mts'
+export { contextFiles, copyPatternMatches, type ContextFile, type ContextReading } from '../build-context.mts'
 export {
 	anyHost,
 	internetOnly,
@@ -17,7 +17,7 @@ export {
 	type DestinationDecision,
 } from '../build-destination.mts'
 export { startBuildProxy, type BuildProxy, type BuildProxyEndpoints, type BuildProxyOptions } from '../build-proxy.mts'
-export { copySourcePath, isCopyPattern, leavesBuildContext } from '../copy-source.mts'
+export { copyPatternMatcher, copySourcePath, isCopyPattern, leavesBuildContext } from '../copy-source.mts'
 export type { Dockerfile, DockerfileStep } from '../dockerfile.mts'
 export { forwarderAddress, forwarderBinary, proxyEnvironment, type ForwarderArchitecture } from '../forwarder.mts'
 export { dockerHub, parseImageName, pinnedImage, type ImageName } from '../image-name.mts'

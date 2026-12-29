@@ -9,6 +9,9 @@ const destroyTimeout = duration.of('30s')
 /** The oldest Node.js major a sandbox image may have: the runtime's own `engines`. */
 const minimumNodeMajor = 26
 
+/** The exit code a check command gets when it couldn't run at all, which no process exits with. */
+const couldNotRun = -1
+
 /**
  * Makes the folders it's given and checks it can write in them, as the engine does when a run
  * starts. Run by the image's own `node`, which the check found first, so it needs no shell.
@@ -35,7 +38,7 @@ export async function checkSandboxImage(
 		sandbox.exec(command, { abortSignal }).catch((error: unknown) => {
 			// A check cut short says nothing about the image.
 			abortSignal.throwIfAborted()
-			return { exitCode: -1, stdout: '', stderr: messageOf(error) }
+			return { exitCode: couldNotRun, stdout: '', stderr: messageOf(error) }
 		})
 	try {
 		const result = await exec(['node', '--version'])

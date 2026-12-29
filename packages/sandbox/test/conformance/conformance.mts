@@ -42,6 +42,21 @@ export function conformanceEnabled(backend: BackendName): boolean {
 /** How long a step with a whole image, such as unpacking or importing it, may take. */
 const imageStep = duration.of('5m')
 
+/** How long a pause or a resume may take. */
+const pauseStep = duration.of('2m')
+
+/** How long a build of one of the tests' Dockerfiles may take. */
+const buildTimeout = duration.of('8m')
+
+/** How long a test may take that builds an image and starts a sandbox from it. */
+const buildTestTimeout = duration.of('15m')
+
+/** How long a test may take that builds or imports one image. */
+const imageTestTimeout = duration.of('10m')
+
+/** How long a test may take that stops a build halfway. */
+const stopTestTimeout = duration.of('5m')
+
 /** How long an aborted or closed build may take to settle: it only has its sandbox to remove. */
 const buildStops = duration.of('30s')
 
@@ -172,8 +187,8 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			const waiting = await step('wait for the stub to wait', () => pollJson(Waiting, sandbox, `${stateDirectory}/waiting.json`))
 
 			// Act
-			const paused = await step('pause', () => sandbox.pause(timeout(duration.of('2m'))))
-			const resumed = await step('resume', () => backend.resume(paused, timeout(duration.of('2m'))))
+			const paused = await step('pause', () => sandbox.pause(timeout(pauseStep)))
+			const resumed = await step('resume', () => backend.resume(paused, timeout(pauseStep)))
 			await step('write the answer', () =>
 				resumed.writeFile(`${stateDirectory}/answer.json`, JSON.stringify({ approved: true }), timeout()),
 			)
@@ -241,7 +256,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 		test('list shows a paused sandbox until it is removed', async () => {
 			// Arrange
 			const sandbox = await backend.create(specification, timeout())
-			await sandbox.pause(timeout(duration.of('2m')))
+			await sandbox.pause(timeout(pauseStep))
 
 			// Act
 			const before = await backend.list(timeout())
@@ -297,7 +312,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect(await backend.builtImages(timeout())).not.toContain(reference)
 				await expect(backend.create({ ...specification, image: reference }, timeout())).rejects.toThrow()
 			},
-			duration.of('10m').to('ms'),
+			imageTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -310,6 +325,9 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				await writeFile(path.join(context, 'greeting.txt'), 'from the context\n')
 				await writeFile(path.join(context, 'with space.txt'), 'spaced\n')
 				await writeFile(path.join(context, 'scripts', 'tool.sh'), '#!/bin/sh\necho tool ran\n', { mode: 0o755 })
+				await mkdir(path.join(context, 'config'))
+				await writeFile(path.join(context, 'config', '.npmrc'), 'fund=false\n')
+				await writeFile(path.join(context, 'config', 'app.json'), '{}\n')
 				const dockerfile = path.join(scratch, 'Dockerfile')
 				await writeFile(
 					dockerfile,
@@ -319,12 +337,16 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 						'ENV TOOL=installed',
 						'WORKDIR /workspace',
 						'COPY greeting.txt ./',
+						// A file that's there already takes the copy's mode.
+						'RUN mkdir /opt/scripts && echo old > /opt/scripts/tool.sh && chmod 600 /opt/scripts/tool.sh',
 						'COPY scripts/ /opt/scripts/',
 						'COPY ["with space.txt", "/spaced/"]',
+						'COPY config/* /etc/app/',
 						'RUN echo "$GREETING, $TOOL" > built && cat greeting.txt >> built',
 						`RUN node -e "fetch('https://registry.npmjs.org/-/ping').then((response) => console.log(response.status))" > reached`,
 						'USER nobody',
-						'RUN id -u > /tmp/uid',
+						'WORKDIR /tmp/made-for-nobody',
+						'RUN id -u > /tmp/uid && touch written-by-nobody',
 						'USER root',
 						'',
 					].join('\n'),
@@ -345,33 +367,71 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 						cpus: 1,
 						memoryMb: 1024,
 						log: (line) => log.push(line),
-						abortSignal: timeout(duration.of('8m')),
+						abortSignal: timeout(buildTimeout),
 					}),
 				)
-				await step('import the image', () => backend.importImage(archive, reference, timeout(duration.of('5m'))))
+				await step('import the image', () => backend.importImage(archive, reference, timeout(imageStep)))
 				onTestFinished(() => backend.removeImage(reference, timeout()))
 				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))
 				cleanUp(sandbox.id)
-				const built = await sandbox.exec(['cat', '/workspace/built', '/tmp/uid', '/spaced/with space.txt'], { abortSignal: timeout() })
+				const built = await sandbox.exec(['cat', '/workspace/built', '/tmp/uid', '/spaced/with space.txt', '/etc/app/.npmrc'], {
+					abortSignal: timeout(),
+				})
 				const reached = await sandbox.exec(['cat', '/workspace/reached'], { abortSignal: timeout() })
 				const tool = await sandbox.exec(['/opt/scripts/tool.sh'], { abortSignal: timeout() })
 				const environment = await sandbox.exec(['sh', '-c', 'echo "$TOOL $GREETING"'], { abortSignal: timeout() })
 				await sandbox.destroy(timeout())
 
 				// Assert
-				expect(built.stdout).toBe('hello, installed\nfrom the context\n65534\nspaced\n')
+				expect(built.stdout).toBe('hello, installed\nfrom the context\n65534\nspaced\nfund=false\n')
 				// Nothing of the build's own, or of the backend's, is in the layer.
 				expect((await layerEntries(archive, timeout())).filter((entry) => entry.includes('.mesh-flow'))).toEqual([])
 				expect(tool.stdout).toBe('tool ran\n')
 				// ENV stays in the image, and an ARG only in the build.
 				expect(environment.stdout).toBe('installed \n')
-				expect(log).toContain('Step 7 of 11: line 8, RUN')
+				expect(log).toContain('Step 9 of 14: line 10, RUN')
 				// A RUN reaches the internet only through the build proxy.
 				expect(reached.stdout).toBe('200\n')
 				// microsandbox tunnels to the address the VM resolved; the proxy goes by the name in the TLS handshake.
 				expect(proxyLog).toEqual(['Reached registry.npmjs.org:443.'])
 			},
-			duration.of('15m').to('ms'),
+			buildTestTimeout.to('ms'),
+		)
+
+		test.skipIf(!buildsImagesItself)(
+			'builds two images at once, one after the other',
+			async () => {
+				// Arrange
+				const proxy = await testBuildProxy(timeout(buildProxyLifetime))
+				const scratch = await temporaryDirectory()
+				const dockerfile = path.join(scratch, 'Dockerfile')
+				await writeFile(dockerfile, `FROM ${image}\nRUN sleep 3\n`)
+				const { promise: firstStepStarted, resolve: markFirstStepStarted } = Promise.withResolvers<undefined>()
+				const buildInto = (archive: string, log: (line: string) => void) =>
+					backend.buildImage({
+						dockerfile,
+						proxy,
+						context: scratch,
+						archive: path.join(scratch, archive),
+						cpus: 1,
+						memoryMb: 1024,
+						log,
+						abortSignal: timeout(buildTimeout),
+					})
+				const first = buildInto('first.tar', (line) => {
+					if (line.startsWith('Step 1 of 1')) markFirstStepStarted(undefined)
+				})
+				first.catch(() => undefined)
+				await Promise.race([firstStepStarted, first])
+
+				// Act
+				// A build starts by clearing what builds before it left, so it must not clear one that runs.
+				const second = buildInto('second.tar', () => undefined)
+
+				// Assert
+				await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined])
+			},
+			imageTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -396,7 +456,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 					cpus: 1,
 					memoryMb: 1024,
 					log: () => undefined,
-					abortSignal: timeout(duration.of('8m')),
+					abortSignal: timeout(buildTimeout),
 				})
 
 				// Assert
@@ -404,7 +464,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// The proxy refuses it; microsandbox already keeps the VM off the metadata address itself.
 				expect(proxyLog.filter((line) => line.startsWith('Reached '))).toEqual([])
 			},
-			duration.of('10m').to('ms'),
+			imageTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -431,14 +491,14 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 					cpus: 1,
 					memoryMb: 1024,
 					log: (line) => log.push(line),
-					abortSignal: timeout(duration.of('8m')),
+					abortSignal: timeout(buildTimeout),
 				})
 
 				// Assert
 				expect(log).toContain(`Pulling ${pinned}.`)
 				expect(await backend.hasImage(pinned, timeout())).toBe(false)
 			},
-			duration.of('10m').to('ms'),
+			imageTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -471,7 +531,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 					cpus: 1,
 					memoryMb: 1024,
 					log: () => undefined,
-					abortSignal: timeout(duration.of('8m')),
+					abortSignal: timeout(buildTimeout),
 				})
 
 				// Assert
@@ -480,7 +540,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect(answer.stdout).toBe('still here\n')
 				expect(await backend.hasImage(pinned, timeout())).toBe(true)
 			},
-			duration.of('10m').to('ms'),
+			imageTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -496,7 +556,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// Assert
 				await expect(settlesWithin(building, buildStops)).rejects.toThrow('Shutting down.')
 			},
-			duration.of('5m').to('ms'),
+			stopTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -505,7 +565,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// Arrange
 				const own = open()
 				onTestFinished(() => own.close(timeout()))
-				const { building } = await longBuild(own, image, timeout(duration.of('5m')))
+				const { building } = await longBuild(own, image, timeout(imageStep))
 
 				let buildSettled = false
 				building
@@ -523,7 +583,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect(buildSettled).toBe(true)
 				await expect(building).rejects.toThrow('The sandbox backend was closed.')
 			},
-			duration.of('5m').to('ms'),
+			stopTestTimeout.to('ms'),
 		)
 	})
 }
