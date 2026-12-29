@@ -306,7 +306,8 @@ async function importChecked({ backend, archive, specification, remember, layout
 /** Unpacks what the image is built from out of the app's tarball into `workFolder`, and reads its Dockerfile. */
 async function unpackImageSource(tarball: string, workFolder: string, abortSignal: AbortSignal): Promise<Dockerfile> {
 	abortSignal.throwIfAborted()
-	const unpacking = tar.x({ cwd: workFolder, filter: (entry) => isInFolder(entry, appImageFolder) })
+	// Strict, or a file that can't be written is only warned about, and left out of the build.
+	const unpacking = tar.x({ strict: true, cwd: workFolder, filter: (entry) => isInFolder(entry, appImageFolder) })
 	await pipeline(createReadStream(tarball), unpacking, { signal: abortSignal })
 	await setContextModes(path.join(workFolder, appImageContext), abortSignal)
 	const text = await readFile(path.join(workFolder, appImageDockerfile), { encoding: 'utf8', signal: abortSignal }).catch(
