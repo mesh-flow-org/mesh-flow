@@ -110,7 +110,7 @@ export async function runscOrThrow(config: RunscConfig, commandArguments: readon
 }
 
 /** The last {@link logTailLines} lines of a file. */
-function tailOf(file: string): string {
+export function tailOf(file: string): string {
 	try {
 		return readFileSync(file, 'utf8').trimEnd().split('\n').slice(-logTailLines).join('\n')
 	} catch {

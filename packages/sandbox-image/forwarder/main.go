@@ -26,8 +26,8 @@ import (
 // waitInterval is how long apart -wait tries to connect.
 const waitInterval = 50 * time.Millisecond
 
-// acceptRetryLongest is the longest serve waits before it accepts again after a failure, such as
-// running out of file descriptors; it starts at acceptRetryFirst and doubles, as net/http does.
+// The back-off serve waits before it accepts again after a failure, such as running out of file
+// descriptors: it starts at acceptRetryFirst and doubles up to acceptRetryLongest, as net/http does.
 const (
 	acceptRetryFirst   = 5 * time.Millisecond
 	acceptRetryLongest = time.Second

@@ -29,8 +29,9 @@ export type CheckDestination = (destination: BuildDestination, abortSignal: Abor
  * Subnets that aren't the internet: this machine, its local networks, link-local, shared and
  * benchmarking address space, IETF protocol assignments, multicast, the unspecified address, the
  * IPv6 forms that hold an IPv4 address (`::/96`, which also takes the unspecified address and
- * loopback, and `::ffff:0:0:0/96`), and those that reach IPv4 through a gateway (NAT64, 6to4 and Teredo). A build that reached them
- * could talk to the engine's own ports, or to services on the network the engine runs in.
+ * loopback, and `::ffff:0:0:0/96`), those that reach IPv4 through a gateway (NAT64, 6to4, its relay
+ * address and Teredo), and the old IPv6 site-local range. A build that reached them could talk to
+ * the engine's own ports, or to services on the network the engine runs in.
  */
 const localSubnets: readonly (readonly [address: string, prefix: number, family: 'ipv4' | 'ipv6'])[] = [
 	['0.0.0.0', 8, 'ipv4'],

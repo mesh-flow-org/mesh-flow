@@ -15,7 +15,7 @@ import type { BackendImageBuild } from '../sandbox-backend.mts'
 import { writeBundle } from './bundle.mts'
 import type { Layout } from './layout.mts'
 import { imageMarker, type RootfsCache } from './rootfs.mts'
-import { runsc, runscOrThrow, type RunscConfig } from './runsc.mts'
+import { runsc, runscOrThrow, tailOf, type RunscConfig } from './runsc.mts'
 
 /** What a gVisor build works with: the backend's own runsc, folders and images. */
 export interface GvisorBuildBackend {
@@ -33,6 +33,14 @@ const buildInit = ['sh', '-c', 'while :; do sleep 3600; done']
 
 /** How long the forwarder may take to listen, once started. */
 const forwarderStartTimeout = duration.of('10s')
+
+/** How a build runs a command as root in its container. */
+interface AsRootOptions {
+	/** Whether the command goes on in the background once runsc is done, as the forwarder does. */
+	readonly detach?: boolean
+	/** Where runsc writes the command's output: a file, so it outlives a detached command. */
+	readonly logFile?: string
+}
 
 /** How many random bytes name a build's container. */
 const buildIdBytes = 6
@@ -89,20 +97,25 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 			hostSockets: true,
 			logFile: path.join(directory, 'init.log'),
 		})
-		const asRoot = async (command: readonly string[], { detach = false, logFile }: { detach?: boolean; logFile?: string } = {}) => {
+		const asRoot = async (command: readonly string[], { detach = false, logFile }: AsRootOptions = {}) => {
 			const flags = ['--user=0:0', ...(detach ? ['--detach'] : [])]
 			const result = await runsc(config, ['exec', ...flags, id, ...command], {
 				abortSignal,
 				hostSockets: true,
 				...(logFile === undefined ? {} : { logFile }),
 			})
-			if (result.exitCode !== 0) throw new Error(failedCommandMessage(result.exitCode, `${result.stdout}${result.stderr}`))
+			if (result.exitCode === 0) return
+			const output = logFile === undefined ? `${result.stdout}${result.stderr}` : tailOf(logFile)
+			throw new Error(failedCommandMessage(result.exitCode, output))
 		}
 		const proxySocket = path.posix.join(proxySocketMount, path.basename(build.proxy.socket))
-		// Its output goes to a file, which outlives this call: a pipe would close under it once runsc is done.
-		await asRoot([forwarderMount, forwarderAddress, proxySocket], { detach: true, logFile: path.join(directory, 'forwarder.log') })
+		const forwarderLog = path.join(directory, 'forwarder.log')
+		await asRoot([forwarderMount, forwarderAddress, proxySocket], { detach: true, logFile: forwarderLog })
 		// The forwarder takes its timeout as a Go duration, which whole milliseconds are.
-		await asRoot([forwarderMount, '-wait', forwarderAddress, `${String(forwarderStartTimeout.to('ms'))}ms`])
+		await asRoot([forwarderMount, '-wait', forwarderAddress, `${String(forwarderStartTimeout.to('ms'))}ms`]).catch((error: unknown) => {
+			// Why it doesn't listen is in its own log, which goes with the build's folder.
+			throw new Error(`The build's forwarder didn't start: ${messageOf(error)}\n${tailOf(forwarderLog)}`, { cause: error })
+		})
 		const proxyVariables = proxyEnvironment()
 		const sandbox: BuildSandbox = {
 			base: rootfs,

@@ -58,5 +58,6 @@ export async function nameInFirstBytes(client: Duplex, head: Buffer, abortSignal
 	client.on('data', onData)
 	client.once('end', onEnd)
 	read()
+	if (client.readableEnded) onEnd()
 	return await promise
 }

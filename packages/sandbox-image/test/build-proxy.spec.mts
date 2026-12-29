@@ -1,6 +1,6 @@
 import { once } from 'node:events'
 import { readdir } from 'node:fs/promises'
-import { createServer as createHttpServer, request, type IncomingMessage } from 'node:http'
+import { createServer as createHttpServer, request, type IncomingMessage, type RequestListener } from 'node:http'
 import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { setTimeout } from 'node:timers/promises'
@@ -85,16 +85,35 @@ async function upperCaseServer(): Promise<{ readonly port: number; readonly conn
 	return { port: portOf(server), connections }
 }
 
-/** An HTTP server on loopback that answers with the `Host` it was sent and the path it was asked for. */
-async function echoingHttpServer(): Promise<{ readonly port: number }> {
-	const server = createHttpServer((incoming, response) => response.end(`${incoming.headers.host ?? ''} ${incoming.url ?? ''}`))
-	server.listen(0, '127.0.0.1')
+/**
+ * An HTTP server that answers with `handler`, on IPv4 loopback, or on every interface for a test
+ * that reaches it by the name `localhost`, which may resolve to IPv6 first. It closes once the test is done.
+ */
+async function httpServer(handler: RequestListener, { everyInterface = false } = {}): Promise<{ readonly port: number }> {
+	const server = createHttpServer(handler)
+	if (everyInterface) server.listen(0)
+	else server.listen(0, '127.0.0.1')
 	await once(server, 'listening')
 	onTestFinished(() => {
 		server.close()
 		server.closeAllConnections()
 	})
 	return { port: portOf(server) }
+}
+
+/** An HTTP server on loopback that answers with the `Host` it was sent and the path it was asked for. */
+async function echoingHttpServer(): Promise<{ readonly port: number }> {
+	return await httpServer((incoming, response) => response.end(`${incoming.headers.host ?? ''} ${incoming.url ?? ''}`))
+}
+
+/** A plain connection to the proxy's loopback address, destroyed once the test is done. */
+function connectThroughLoopback(address: string): Socket {
+	const [host, port] = address.split(':')
+	const socket = connect({ host, port: Number(port) })
+	onTestFinished(() => {
+		socket.destroy()
+	})
+	return socket
 }
 
 /** What a `CONNECT` through the proxy's Unix socket answered: its status, and the tunnel's socket. */
@@ -184,29 +203,19 @@ describe('startBuildProxy', () => {
 	test('sends a body that came in chunks on in chunks, also with a GET, so it is no request of its own', async ({ abortSignal }) => {
 		// Arrange
 		const asked: string[] = []
-		const server = createHttpServer((incoming, response) => {
+		const server = await httpServer((incoming, response) => {
 			asked.push(`${incoming.method ?? ''} ${incoming.url ?? ''}`)
 			incoming.resume()
 			response.end('answered')
 		})
-		server.listen(0, '127.0.0.1')
-		await once(server, 'listening')
-		onTestFinished(() => {
-			server.close()
-			server.closeAllConnections()
-		})
 		const proxy = await testProxy({ abortSignal })
-		const [host, port] = proxy.address.split(':')
 		const smuggled = 'GET /secret HTTP/1.1\r\nHost: other.example\r\n\r\n'
-		const client = connect({ host, port: Number(port) })
-		onTestFinished(() => {
-			client.destroy()
-		})
+		const client = connectThroughLoopback(proxy.address)
 
 		// Act
 		client.write(
 			[
-				`GET http://127.0.0.1:${String(portOf(server))}/ HTTP/1.1`,
+				`GET http://127.0.0.1:${String(server.port)}/ HTTP/1.1`,
 				'Host: proxy.example',
 				'Transfer-Encoding: chunked',
 				'Connection: close',
@@ -245,14 +254,9 @@ describe('startBuildProxy', () => {
 
 	test('reaches the host a tunnel to an address names in its first bytes, never the address', async ({ abortSignal }) => {
 		// Arrange
-		const server = createHttpServer((incoming, response) => response.end(`got ${incoming.headers.host ?? ''}`))
-		server.listen(0)
-		await once(server, 'listening')
-		onTestFinished(() => {
-			server.close()
-			server.closeAllConnections()
+		const { port } = await httpServer((incoming, response) => response.end(`got ${incoming.headers.host ?? ''}`), {
+			everyInterface: true,
 		})
-		const port = portOf(server)
 		const lines: string[] = []
 		const proxy = await testProxy({ log: (line) => lines.push(line), abortSignal })
 
@@ -451,23 +455,17 @@ describe('startBuildProxy', () => {
 
 	test('cuts a plain HTTP answer off when the destination breaks off mid-answer', async ({ abortSignal }) => {
 		// Arrange
-		const server = createHttpServer((_incoming, response) => {
+		const server = await httpServer((_incoming, response) => {
 			response.writeHead(ok, { 'content-length': String(promisedLength) })
 			response.write('partial')
 			setImmediate(() => response.socket?.destroy())
-		})
-		server.listen(0, '127.0.0.1')
-		await once(server, 'listening')
-		onTestFinished(() => {
-			server.close()
-			server.closeAllConnections()
 		})
 		const proxy = await testProxy({ abortSignal })
 		const [host, port] = proxy.address.split(':')
 
 		// Act
 		const answering = Promise.withResolvers<IncomingMessage>()
-		request({ host, port: Number(port), path: `http://127.0.0.1:${String(portOf(server))}/` }, answering.resolve).end()
+		request({ host, port: Number(port), path: `http://127.0.0.1:${String(server.port)}/` }, answering.resolve).end()
 		const answer = await answering.promise
 		// The cut-off answer errors, and is read to its end.
 		answer.on('error', () => undefined)

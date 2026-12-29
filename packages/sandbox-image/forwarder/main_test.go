@@ -76,7 +76,7 @@ func TestForwardsAfterADialFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer upstream.Close()
+	t.Cleanup(func() { _ = upstream.Close() })
 	go func() {
 		connection, err := upstream.Accept()
 		if err != nil {
@@ -91,7 +91,7 @@ func TestForwardsAfterADialFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the forwarder stopped after the failed connection: %v", err)
 	}
-	defer connection.Close()
+	t.Cleanup(func() { _ = connection.Close() })
 	_, _ = connection.Write([]byte("ping"))
 	closeWrite(connection)
 	echoed, _ := io.ReadAll(connection)
