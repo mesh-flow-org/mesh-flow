@@ -1,6 +1,6 @@
 import { hostPatternProblem, type BuildNetworkRule } from '@mesh-flow/protocol'
 
-/** Checks every pattern, and throws for the first that isn't a host pattern. */
+/** Makes a frozen `kind` rule of `patterns`, and throws when there are none or one isn't a host pattern. */
 function rule(kind: BuildNetworkRule['kind'], patterns: readonly string[]): BuildNetworkRule {
 	if (patterns.length === 0) throw new Error(`${kind} names no host: give it one or more, such as ${kind}('example.org').`)
 	for (const pattern of patterns) {
@@ -11,9 +11,9 @@ function rule(kind: BuildNetworkRule['kind'], patterns: readonly string[]): Buil
 }
 
 /**
- * Lets a sandbox build's `RUN` steps reach these hosts: host names, such as `deb.debian.org`, or
- * `*.` and one, such as `*.example.org` for every subdomain of `example.org`. A pattern that isn't
- * one throws.
+ * Lets a sandbox build's `RUN` steps reach these hosts, on any port: host names, such as
+ * `deb.debian.org`, or `*.` and one, such as `*.example.org` for every subdomain of `example.org`.
+ * A pattern that isn't one throws.
  *
  * ```ts
  * dockerfile({

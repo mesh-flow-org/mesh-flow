@@ -18,19 +18,25 @@ const rootDot = /\.$/
 /**
  * Why `pattern` isn't a host pattern, or `undefined` when it is one: a host name in lower case,
  * such as `deb.debian.org`, or `*.` and one, such as `*.example.org`, which matches every
- * subdomain of `example.org` but not `example.org` itself. Addresses aren't patterns: a build
+ * subdomain of `example.org` but not `example.org` itself, so name a domain of your own there, not
+ * one such as `*.github.io` that anyone has a subdomain of. Addresses aren't patterns: a build
  * reaches hosts by name.
  */
 export function hostPatternProblem(pattern: string): string | undefined {
 	const name = pattern.startsWith(anySubdomain) ? pattern.slice(anySubdomain.length) : pattern
-	const labels = name.split('.')
+	if (pattern !== pattern.toLowerCase() && hostPatternProblem(pattern.toLowerCase()) === undefined) {
+		return `${JSON.stringify(pattern)} is in upper case: write it as ${pattern.toLowerCase()}.`
+	}
+	if (rootDot.test(pattern) && hostPatternProblem(pattern.replace(rootDot, '')) === undefined) {
+		return `${JSON.stringify(pattern)} ends in a dot: write it as ${pattern.replace(rootDot, '')}.`
+	}
 	if (!isHostName(name)) {
 		return `${JSON.stringify(pattern)} isn't a host pattern: write a host name in lower case, such as deb.debian.org, or *. and one, such as *.example.org.`
 	}
 	if (looksLikeAddress(name)) {
 		return `${JSON.stringify(pattern)} is an address: a build reaches hosts by name, so name the host.`
 	}
-	if (labels.length < 2 && pattern.startsWith(anySubdomain)) {
+	if (name.split('.').length < 2 && pattern.startsWith(anySubdomain)) {
 		return `${JSON.stringify(pattern)} would match a whole top-level domain: name the domain under it, such as *.example.org.`
 	}
 	return undefined

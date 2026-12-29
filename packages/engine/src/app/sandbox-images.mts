@@ -9,6 +9,7 @@ import {
 	appImageFolder,
 	isDockerfileSandbox,
 	type AppManifest,
+	type BuildNetworkRule,
 	type DockerfileSandboxDescription,
 } from '@mesh-flow/protocol'
 import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
@@ -213,7 +214,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 			const baseDigest = base.success ? base.digest : undefined
 			const builtImages = await readBuiltImages(recordFile, log, abortSignal)
 			const builtBefore = builtImages[imageSource.hash]
-			const network = JSON.stringify(sandbox.network)
+			const network = networkKey(sandbox.network)
 			const reusable = builtBefore?.network === network && (baseDigest === undefined || builtBefore.baseDigest === baseDigest)
 			if (prepareOptions.rebuild !== true && reusable && (await backend.hasImage(builtBefore.reference, abortSignal))) {
 				if (!base.success) log(`${base.problem} The sandbox image built before from the same Dockerfile, files and network is used.`)
@@ -359,4 +360,15 @@ function withRefusals(error: unknown, refusals: readonly string[], abortSignal: 
 	const more = distinct.length - shown.length
 	const lines = more === 0 ? shown : [...shown, `and ${String(more)} more`]
 	return new Error(`${messageOf(error)}\nWhat the build's network refused:\n${lines.join('\n')}`, { cause: error })
+}
+
+/**
+ * What a build's network rules decide, as the text a built image is recorded with: the hosts they
+ * allow and deny, sorted and once each, so the same rules in another order or split another way
+ * reuse the image, and any change to what they let through builds it again.
+ */
+function networkKey(rules: readonly BuildNetworkRule[]): string {
+	const hostsOf = (kind: BuildNetworkRule['kind']) =>
+		[...new Set(rules.filter((rule) => rule.kind === kind).flatMap((rule) => rule.hosts))].toSorted()
+	return JSON.stringify({ allow: hostsOf('allow'), deny: hostsOf('deny') })
 }

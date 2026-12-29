@@ -45,4 +45,18 @@ describe('hostPatternProblem', () => {
 		// Assert
 		expect(taken).toEqual([true, true, true, false, false, false])
 	})
+	test('says how to write a pattern in upper case or with a trailing dot', () => {
+		// Arrange
+		const patterns = ['Example.org', 'example.org.', '*.Example.org']
+
+		// Act
+		const problems = patterns.map((pattern) => hostPatternProblem(pattern))
+
+		// Assert
+		expect(problems).toEqual([
+			'"Example.org" is in upper case: write it as example.org.',
+			'"example.org." ends in a dot: write it as example.org.',
+			'"*.Example.org" is in upper case: write it as *.example.org.',
+		])
+	})
 })

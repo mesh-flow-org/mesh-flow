@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { uniqueRegistries, type BuildNetworkRule, type DockerfileSandboxDescription, type PackageRegistry } from '@mesh-flow/protocol'
+import { allow, deny } from './build-network.mts'
 import { defaultBuildNetwork } from './default-build-network.mts'
 import { defaultCpus, defaultMemoryMb } from './sandbox-defaults.mts'
 
@@ -70,7 +71,8 @@ export function dockerfile(options: DockerfileOptions): DockerfileSandboxDescrip
 		cpus: options.cpus ?? defaultCpus,
 		memoryMb: options.memoryMb ?? defaultMemoryMb,
 		registries: Object.freeze(uniqueRegistries(options.registries ?? [])),
-		network: Object.freeze([...(options.network ?? defaultBuildNetwork())]),
+		// Checked again, so a rule written by hand, not with allow() or deny(), throws here as theirs do.
+		network: Object.freeze((options.network ?? defaultBuildNetwork()).map((rule) => (rule.kind === 'allow' ? allow : deny)(...rule.hosts))),
 	})
 }
 

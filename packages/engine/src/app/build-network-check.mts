@@ -1,7 +1,7 @@
 import { buildNetworkDecision, matchableHost, type BuildNetworkRefusal, type BuildNetworkRule } from '@mesh-flow/protocol'
 import type { CheckHost } from '@mesh-flow/sandbox-image'
 
-/** Why the network refuses `host`, by why its rules didn't allow it. */
+/** The reason a build is given for each kind of refusal, about `host`. */
 const refusalReasons: Record<BuildNetworkRefusal, (host: string) => string> = {
 	denied: (host) => `${host} is denied by the \`network\` of \`dockerfile()\`, and a deny wins over an allow.`,
 	'not-allowed': (host) => `${host} isn't allowed by the \`network\` of \`dockerfile()\`: allow('${host}') lets a build reach it.`,

@@ -18,8 +18,8 @@ type AddressLookup = { readonly addresses: readonly string[] } | { readonly prob
 type CheckOutcome = { readonly decision: DestinationDecision } | { readonly problem: string }
 
 /**
- * What {@link destinationDecider} decides with: the proxy's own options, with a signal that also
- * aborts once it closes, and where it logs and keeps a refusal.
+ * What {@link destinationDecider} decides with: the proxy's own options, with an abort signal that
+ * also aborts once it closes, and where it logs and keeps a refusal.
  */
 export interface DeciderOptions extends Pick<ProxyContext, 'refuse'> {
 	readonly checkHost: CheckHost

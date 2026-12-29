@@ -351,6 +351,34 @@ describe('sandboxImages', () => {
 		expect(build).toHaveBeenCalledTimes(2)
 	})
 
+	test('reuses the image for the same network rules in another order, or split another way', async ({ abortSignal }) => {
+		// Arrange
+		const { build } = countingBuild()
+		const images = await testSandboxImages({ build })
+		const folder = await dockerfileApp(hello)
+		const manifest = await manifestOf(folder)
+		const withNetwork = (network: readonly { readonly kind: 'allow' | 'deny'; readonly hosts: readonly string[] }[]) => ({
+			...manifest,
+			description: { ...manifest.description, sandbox: { ...manifest.description.sandbox, network } },
+		})
+		const together = withNetwork([{ kind: 'allow', hosts: ['deb.debian.org', 'registry.npmjs.org'] }])
+		const split = withNetwork([
+			{ kind: 'allow', hosts: ['registry.npmjs.org'] },
+			{ kind: 'allow', hosts: ['deb.debian.org'] },
+		])
+
+		// Act
+		const [first, again] = await withPackedApp(
+			folder,
+			async (tarball) => [await images.prepare(tarball, together, {}, abortSignal), await images.prepare(tarball, split, {}, abortSignal)],
+			abortSignal,
+		)
+
+		// Assert
+		expect(again.image).toBe(first.image)
+		expect(build).toHaveBeenCalledOnce()
+	})
+
 	test("builds with the backend's own builder when no build is given", async ({ abortSignal }) => {
 		// Arrange
 		const backend = hostBackend(await temporaryDirectory())

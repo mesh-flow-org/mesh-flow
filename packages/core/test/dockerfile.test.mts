@@ -25,7 +25,7 @@ describe('dockerfile', () => {
 		})
 	})
 
-	test('takes a context and resources of its own', () => {
+	test('takes a context, resources and an empty network of its own', () => {
 		// Arrange
 		const options = { path: './sandbox/../sandbox/Dockerfile', context: './', cpus: 4, memoryMb: 4096, network: [] }
 
@@ -81,6 +81,17 @@ describe('dockerfile', () => {
 
 		// Assert
 		expect(making).toThrow("dockerfile's path has / between folders, also on Windows: ./sandbox\\Dockerfile")
+	})
+
+	test('refuses a network rule written by hand whose host is no host pattern', () => {
+		// Arrange
+		const network = [{ kind: 'allow', hosts: ['Deb.debian.org'] }] as const
+
+		// Act
+		const defining = () => dockerfile({ path: './Dockerfile', network })
+
+		// Assert
+		expect(defining).toThrow('allow: "Deb.debian.org" is in upper case: write it as deb.debian.org.')
 	})
 
 	test('takes the network rules it is given, in their order', () => {
