@@ -10,6 +10,9 @@ import { unbracketed } from './unbracketed.mts'
 /** The port of a plain HTTP request that names none. */
 const httpPort = 80
 
+/** The lowest status of a whole answer: one below it only announces an answer, or isn't a status at all. */
+const lowestAnswerStatus = 200
+
 /** Headers that are for the proxy or this one connection, and never go on to the destination. */
 const hopByHopHeaders = new Set([
 	'connection',
@@ -28,8 +31,9 @@ const hopByHopHeaders = new Set([
  * the first checked address of its host that answers, on a connection of its own. The `Host` it
  * sends is the one the URL names, which is the one checked, whatever the client's own `Host` said.
  * A body the client sent in chunks goes on in chunks, whatever the method, so it can't pass for a
- * request of its own. An upstream that fails before it answers gets the client a 502; one that
- * fails mid-answer cuts the client's answer off, so it can't be taken for a whole one.
+ * request of its own. An upstream that fails before it answers, or answers with something that can't
+ * be passed on, gets the client a 502; one that fails mid-answer cuts the client's answer off, so it
+ * can't be taken for a whole one.
  */
 export function forwardRequest(request: IncomingMessage, response: ServerResponse, context: ProxyContext): void {
 	const target = request.url ?? ''
@@ -40,7 +44,12 @@ export function forwardRequest(request: IncomingMessage, response: ServerRespons
 	}
 	const host = unbracketed(url.hostname)
 	const port = url.port === '' ? httpPort : Number(url.port)
-	void (async () => {
+	const fail = (error: unknown) => {
+		// An answer that has started can only be cut off.
+		if (response.headersSent) response.destroy()
+		else response.writeHead(badGateway, plainText).end(`${messageOf(error)}\n`)
+	}
+	const forward = async () => {
 		const decision = await context.decide(host, port)
 		if (response.destroyed || context.closeAbortSignal.aborted) return
 		if ('refused' in decision) {
@@ -57,7 +66,7 @@ export function forwardRequest(request: IncomingMessage, response: ServerRespons
 			socket = await connectToFirst(decision.addresses, port, upstreamAbortSignal)
 		} catch (error) {
 			// The client may have gone while the proxy connected.
-			if (!clientGoneAbortController.signal.aborted) response.writeHead(badGateway, plainText).end(`${messageOf(error)}\n`)
+			if (!clientGoneAbortController.signal.aborted) fail(error)
 			return
 		}
 		const transferEncoding = request.headers['transfer-encoding'] === undefined ? {} : { 'transfer-encoding': 'chunked' }
@@ -71,22 +80,40 @@ export function forwardRequest(request: IncomingMessage, response: ServerRespons
 				signal: upstreamAbortSignal,
 			},
 			(upstreamResponse) => {
-				response.writeHead(upstreamResponse.statusCode ?? badGateway, endToEndHeaders(upstreamResponse.headers))
+				const { statusCode = 0 } = upstreamResponse
+				try {
+					if (statusCode < lowestAnswerStatus) throw new Error(`${host} answered with status ${String(statusCode)}.`)
+					response.writeHead(statusCode, endToEndHeaders(upstreamResponse.headers))
+				} catch (error) {
+					// The parser takes statuses and headers that can't be written again. Thrown here it would end the engine.
+					upstreamResponse.destroy()
+					fail(error)
+					return
+				}
 				// A pipeline destroys the client's answer when the upstream's breaks off.
 				pipeline(upstreamResponse, response).catch(() => undefined)
 			},
 		)
 		upstream.on('error', (error) => {
 			// Once the answer has started, the pipeline cuts it off.
-			if (response.headersSent) return
-			response.writeHead(badGateway, plainText).end(`${messageOf(error)}\n`)
+			if (!response.headersSent) fail(error)
+		})
+		// The rest of an upload the destination didn't wait for is read and dropped, so the client gets to the answer.
+		upstream.once('close', () => {
+			request.unpipe(upstream)
+			request.resume()
 		})
 		request.pipe(upstream)
-	})()
+	}
+	forward().catch(fail)
 }
 
-/** `headers` without the hop-by-hop ones, and without those its `connection` header names. */
+/**
+ * `headers` without the hop-by-hop ones, and without those its `connection` header names. The length
+ * always goes on: without it, a body could pass for a request of its own.
+ */
 function endToEndHeaders(headers: IncomingHttpHeaders): IncomingHttpHeaders {
 	const named = new Set((headers.connection ?? '').split(',').map((name) => name.trim().toLowerCase()))
+	named.delete('content-length')
 	return Object.fromEntries(Object.entries(headers).filter(([name]) => !hopByHopHeaders.has(name) && !named.has(name)))
 }

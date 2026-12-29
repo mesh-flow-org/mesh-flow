@@ -1,6 +1,7 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import type { BuildDestination, CheckDestination, CheckHost, DestinationDecision } from './build-destination.mts'
+import type { BuildDestination, DestinationDecision } from './build-destination.mts'
+import type { BuildProxyOptions } from './build-proxy.mts'
 import { messageOf } from './message-of.mts'
 import type { ProxyContext } from './proxy-context.mts'
 import { badGateway, forbidden } from './proxy-status.mts'
@@ -21,12 +22,7 @@ type CheckOutcome = { readonly decision: DestinationDecision } | { readonly prob
  * What {@link destinationDecider} decides with: the proxy's own options, with an abort signal that
  * also aborts once it closes, and where it logs and keeps a refusal.
  */
-export interface DeciderOptions extends Pick<ProxyContext, 'refuse'> {
-	readonly checkHost: CheckHost
-	readonly checkDestination: CheckDestination
-	readonly log: (line: string) => void
-	readonly abortSignal: AbortSignal
-}
+export type DeciderOptions = BuildProxyOptions & Pick<ProxyContext, 'refuse'>
 
 /**
  * How the proxy decides on a destination: it asks the host check, then resolves the name itself,
