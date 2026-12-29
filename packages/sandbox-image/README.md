@@ -65,6 +65,29 @@ await buildImageWith({
 })
 ```
 
+## The build proxy
+
+A build reaches the network only through a build proxy, which the engine starts for each build. It checks each destination after resolving it, connects to the address it checked, and logs what it reached and what it refused. `internetOnly` refuses this machine and its local networks, such as the cloud's metadata address. A backend gets its endpoints: a Unix socket (a named pipe on Windows), which the forwarder in a build sandbox forwards `127.0.0.1:3128` to, and a loopback address for a backend that proxies a sandbox's connections itself.
+
+```ts
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { duration } from '@mesh-flow/duration'
+import { internetOnly, startBuildProxy } from '@mesh-flow/sandbox-image'
+
+const proxy = await startBuildProxy({
+	folder: await mkdtemp(path.join(tmpdir(), 'mesh-flow-build-proxy-')),
+	check: internetOnly,
+	log: console.log,
+	abortSignal: duration.of('10m').toAbortSignal(),
+})
+console.log(proxy.socket, proxy.address)
+await proxy.close()
+```
+
+The forwarder is a static Linux binary, built from Go for amd64 and arm64 with the package (Go 1.24 or newer). `forwarderBinary()` is the path of the one for this machine's architecture, and `proxyEnvironment()` is what a build step's environment needs to use it.
+
 ## Pack a built image
 
 A builder that ends with a root filesystem in a folder packs it for the sandbox backends. It needs GNU tar, which keeps owners, modes and special files:

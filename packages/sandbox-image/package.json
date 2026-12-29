@@ -18,6 +18,7 @@
 	},
 	"files": [
 		"dist",
+		"forwarder/bin",
 		"README.md"
 	],
 	"type": "module",
@@ -35,10 +36,11 @@
 		"registry": "https://registry.npmjs.org/"
 	},
 	"scripts": {
-		"build": "tsdown",
+		"build": "tsdown && node scripts/build-forwarder.mts",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"typecheck": "tsc -p tsconfig.json"
+		"typecheck": "tsc -p tsconfig.json",
+		"build:forwarder": "node scripts/build-forwarder.mts"
 	},
 	"dependencies": {
 		"@balena/dockerignore": "^1.0.2",
