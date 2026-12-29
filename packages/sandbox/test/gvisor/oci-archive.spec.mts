@@ -19,8 +19,12 @@ async function readLayoutJson<Value>(schema: z.ZodType<Value>, file: string): Pr
 /** The file of the first layer of the only image in the layout folder `layout`. */
 async function layerFile(layout: string): Promise<string> {
 	const index = await readLayoutJson(Index, path.join(layout, 'index.json'))
-	const manifest = await readLayoutJson(Manifest, blobFile(layout, index.manifests[0]?.digest))
-	return blobFile(layout, manifest.layers[0]?.digest)
+	const [manifestDescriptor] = index.manifests
+	if (manifestDescriptor === undefined) throw new Error('The layout has no manifest.')
+	const manifest = await readLayoutJson(Manifest, blobFile(layout, manifestDescriptor.digest))
+	const [layer] = manifest.layers
+	if (layer === undefined) throw new Error('The manifest has no layer.')
+	return blobFile(layout, layer.digest)
 }
 
 /** An empty folder to unpack a root filesystem into. */
@@ -81,6 +85,27 @@ describe.skipIf(process.platform !== 'linux')('unpackOciArchive', () => {
 
 		// Assert
 		await expect(unpacking).rejects.toThrow(`came in with the digest ${tampered}`)
+	})
+
+	test('refuses a manifest whose content does not match its digest', async ({ abortSignal }) => {
+		// Arrange
+		const archive = await repackedArchive(
+			await archiveOf({ marker: 'mine\n' }, abortSignal),
+			async (layout) => {
+				const index = await readLayoutJson(Index, path.join(layout, 'index.json'))
+				const [manifest] = index.manifests
+				if (manifest === undefined) throw new Error('The layout has no manifest.')
+				const file = blobFile(layout, manifest.digest)
+				await writeFile(file, `${await readFile(file, 'utf8')} `)
+			},
+			abortSignal,
+		)
+
+		// Act
+		const unpacking = unpackOciArchive(archive, await emptyRootfs(), abortSignal)
+
+		// Assert
+		await expect(unpacking).rejects.toThrow('came in with the digest')
 	})
 
 	test('refuses a blob that is a symbolic link', async ({ abortSignal }) => {
