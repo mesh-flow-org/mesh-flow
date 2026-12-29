@@ -34,7 +34,7 @@ export type ContextReading =
 const createIgnore = createRequire(import.meta.url)('@balena/dockerignore') as () => Ignore
 
 /** The file in the build context that leaves files out of it, as `docker build` reads it. */
-export const dockerignoreFile = '.dockerignore'
+const dockerignoreFile = '.dockerignore'
 
 /** The executable bits of a file's mode, for its owner, its group and the rest. */
 const anyExecute = 0o111
@@ -44,6 +44,9 @@ const regularMode = 0o644
 
 /** The mode of an executable file in the context. */
 const executableMode = 0o755
+
+/** How Docker matches a `COPY` pattern: names that start with a `.` too, and no braces, extglobs or negation. */
+const patternOptions: picomatch.PicomatchOptions = { dot: true, nobrace: true, noextglob: true, nonegate: true }
 
 /** What the context holds, apart from what `.dockerignore` leaves out, by its path in the context. */
 type ContextEntry =
@@ -123,11 +126,8 @@ function folderPaths(relative: string): string[] {
 
 /** Why a source that takes a symbolic link is refused. */
 function linkProblem(relative: string): string {
-	return `takes ${relative}, a symbolic link: copy what it points at.`
+	return `takes ${relative}, a symbolic link: copy what it points at, or leave it out in .dockerignore.`
 }
-
-/** How Docker matches a `COPY` pattern: names that start with a `.` too, and no braces, extglobs or negation. */
-const patternOptions: picomatch.PicomatchOptions = { dot: true, nobrace: true, noextglob: true, nonegate: true }
 
 type Reached = { readonly entries: readonly ContextEntry[] } | { readonly problem: string }
 
