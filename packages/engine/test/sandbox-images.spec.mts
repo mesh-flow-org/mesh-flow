@@ -147,7 +147,7 @@ describe('sandboxImages', () => {
 		expect(offline).toEqual(built)
 		expect(build).toHaveBeenCalledTimes(1)
 		expect(lines).toContain(
-			'ghcr.io wants a sign-in to look up node:26-slim. The sandbox image built before from the same Dockerfile and files is used.',
+			'ghcr.io wants a sign-in to look up node:26-slim. The sandbox image built before from the same Dockerfile, files and network is used.',
 		)
 	})
 
@@ -297,7 +297,68 @@ describe('sandboxImages', () => {
 
 		// Assert
 		expect(statuses).toEqual([403])
-		expect(lines).toContain("Refused localhost:9: the sandbox's dockerfile has no network, so a build reaches nothing.")
+		expect(lines).toContain("Refused localhost:9: the app's `dockerfile()` has `network: []`, so a build reaches nothing.")
+	})
+
+	test('fails a build with what its network refused, as a step that fails for want of a host only says it failed', async ({
+		abortSignal,
+	}) => {
+		// Arrange
+		const images = sandboxImages({
+			layout: hostSandboxLayout,
+			backend: hostBackend(await temporaryDirectory()),
+			folder: await temporaryDirectory(),
+			log: () => undefined,
+			build: async ({ proxy }) => {
+				await connectStatus(proxy.address, 'localhost:9')
+				throw new Error('Line 2 of the Dockerfile failed: it exited with 22.')
+			},
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+		})
+		const folder = await dockerfileApp(hello)
+
+		// Act
+		const preparing = withPackedApp(
+			folder,
+			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
+			abortSignal,
+		)
+
+		// Assert
+		await expect(preparing).rejects.toThrow(
+			"Line 2 of the Dockerfile failed: it exited with 22.\nThe build's network refused:\nRefused localhost:9: the app's `dockerfile()` has `network: []`, so a build reaches nothing.",
+		)
+	})
+
+	test('builds again when the network changed, as the image may have fetched what it now may not', async ({ abortSignal }) => {
+		// Arrange
+		const { build } = countingBuild()
+		const images = sandboxImages({
+			layout: hostSandboxLayout,
+			backend: hostBackend(await temporaryDirectory()),
+			folder: await temporaryDirectory(),
+			log: () => undefined,
+			build,
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+		})
+		const folder = await dockerfileApp(hello)
+		const manifest = await manifestOf(folder)
+		const sandbox = { ...manifest.description.sandbox, network: [{ kind: 'deny', hosts: ['legacy.example.org'] }] } as const
+		const tightened = { ...manifest, description: { ...manifest.description, sandbox } }
+
+		// Act
+		const [first, again] = await withPackedApp(
+			folder,
+			async (tarball) => [
+				await images.prepare(tarball, manifest, {}, abortSignal),
+				await images.prepare(tarball, tightened, {}, abortSignal),
+			],
+			abortSignal,
+		)
+
+		// Assert
+		expect(again.image).not.toBe(first.image)
+		expect(build).toHaveBeenCalledTimes(2)
 	})
 
 	test("builds with the backend's own builder when no build is given", async ({ abortSignal }) => {

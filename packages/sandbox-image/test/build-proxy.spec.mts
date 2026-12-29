@@ -196,6 +196,7 @@ describe('startBuildProxy', () => {
 		// Assert
 		expect(opened.status).toBe(forbidden)
 		expect(lines).toEqual([`Refused localhost:${String(discardPort)}: blocked by a test.`])
+		expect(proxy.refusals()).toEqual(lines)
 	})
 
 	test('reaches the host a tunnel to an address names in its first bytes, never the address', async ({ abortSignal }) => {

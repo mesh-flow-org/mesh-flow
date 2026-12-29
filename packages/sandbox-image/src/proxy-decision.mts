@@ -15,8 +15,12 @@ type ProxyRefusalStatus = typeof forbidden | typeof badGateway
 /** What a check decided, or why it failed to decide. */
 type CheckOutcome = { readonly decision: DestinationDecision } | { readonly problem: string }
 
-/** What {@link destinationDecider} decides with: the proxy's own options, with a signal that also aborts once it closes. */
-export type DeciderOptions = Pick<BuildProxyOptions, 'checkHost' | 'checkDestination' | 'log' | 'abortSignal'>
+/**
+ * What {@link destinationDecider} decides with: the proxy's own options, with a signal that also
+ * aborts once it closes, and where it logs and keeps a refusal.
+ */
+export type DeciderOptions = Pick<BuildProxyOptions, 'checkHost' | 'checkDestination' | 'log' | 'abortSignal'> &
+	Pick<ProxyContext, 'refuse'>
 
 /**
  * How the proxy decides on a destination: it asks the host check, then resolves the name itself,
@@ -32,7 +36,7 @@ export function destinationDecider(options: DeciderOptions): ProxyContext['decid
 		const destination = `${host}:${String(port)}`
 		const refuse = (reason: string, status: ProxyRefusalStatus): ProxyDecision => {
 			// A refusal once the proxy is closing comes from the closing, not from the build, so it isn't logged.
-			if (!options.abortSignal.aborted) options.log(`Refused ${destination}: ${reason}`)
+			if (!options.abortSignal.aborted) options.refuse(`Refused ${destination}: ${reason}`)
 			return { refused: reason, status }
 		}
 		const hostChecked = checkedHost(options, host, port)

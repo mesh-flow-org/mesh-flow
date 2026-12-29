@@ -33,6 +33,8 @@ export interface BuildProxyEndpoints {
 export interface BuildProxy extends BuildProxyEndpoints {
 	/** Stops listening, drops every connection, and removes its socket's folder. */
 	readonly close: () => Promise<void>
+	/** What it refused so far, as it logged it, in order: what a failed build may have needed. */
+	readonly refusals: () => readonly string[]
 }
 
 /** What the proxy's folder is called, before its random part. */
@@ -57,9 +59,14 @@ const loopback = '127.0.0.1'
 export async function startBuildProxy(options: BuildProxyOptions): Promise<BuildProxy> {
 	options.abortSignal.throwIfAborted()
 	const stopping = new AbortController()
+	const refusals: string[] = []
+	const refuse = (line: string) => {
+		refusals.push(line)
+		options.log(line)
+	}
 	// The check hears the proxy close too, not only the caller's abort.
-	const decide = destinationDecider({ ...options, abortSignal: AbortSignal.any([options.abortSignal, stopping.signal]) })
-	const context: ProxyContext = { decide, log: options.log, stopping: stopping.signal }
+	const decide = destinationDecider({ ...options, refuse, abortSignal: AbortSignal.any([options.abortSignal, stopping.signal]) })
+	const context: ProxyContext = { decide, refuse, stopping: stopping.signal }
 	const createProxyServer = (): Server =>
 		createServer((request, response) => {
 			forwardRequest(request, response, context)
@@ -93,7 +100,7 @@ export async function startBuildProxy(options: BuildProxyOptions): Promise<Build
 	// An abort while it started never fired the listener.
 	if (options.abortSignal.aborted) await close()
 	options.abortSignal.throwIfAborted()
-	return { socket, address: `${loopback}:${String(listeningAddress(loopbackServer).port)}`, close }
+	return { socket, address: `${loopback}:${String(listeningAddress(loopbackServer).port)}`, close, refusals: () => [...refusals] }
 }
 
 /**

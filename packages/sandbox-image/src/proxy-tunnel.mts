@@ -57,7 +57,7 @@ export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, c
 		const named = toAddress ? await nameInFirstBytes(client, head, leaving) : { name: target.host, firstBytes: head }
 		if (left()) return
 		if ('problem' in named) {
-			context.log(`Refused a connection to port ${String(target.port)}: ${named.problem}`)
+			context.refuse(`Refused a connection to port ${String(target.port)}: ${named.problem}`)
 			refuse(badRequest, named.problem)
 			return
 		}

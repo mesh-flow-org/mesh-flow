@@ -4,8 +4,8 @@ import type { ProxyDecision } from './proxy-decision.mts'
 export interface ProxyContext {
 	/** Looks the host up, asks the check, and logs what it decided. Never rejects. */
 	readonly decide: (host: string, port: number) => Promise<ProxyDecision>
-	/** Where the proxy logs what it refused before it could decide, such as a tunnel that named no host. */
-	readonly log: (line: string) => void
+	/** Logs and keeps a refusal, such as of a tunnel that named no host. */
+	readonly refuse: (line: string) => void
 	/** Aborted once the proxy closes: nothing new is opened, and what is open is dropped. */
 	readonly stopping: AbortSignal
 }

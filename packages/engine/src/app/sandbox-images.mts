@@ -25,7 +25,7 @@ export interface SandboxImages {
 	/**
 	 * The sandbox a run of the app in `tarball` gets. For an image on a registry that's the image as
 	 * the app names it. For a Dockerfile, it's the image built from it, which is built, imported into
-	 * the backend and checked first, unless one from the same Dockerfile, files and base image is
+	 * the backend and checked first, unless one from the same Dockerfile, files, base image and network is
 	 * there and `rebuild` doesn't ask for a new one.
 	 */
 	readonly prepare: (
@@ -67,7 +67,12 @@ export interface SandboxImagesOptions {
 }
 
 /** An image built from one source: what it's called, and the base image digest it was built on. */
-const BuiltImage = z.object({ reference: z.string(), baseDigest: z.string().optional() })
+const BuiltImage = z.object({
+	reference: z.string(),
+	baseDigest: z.string().optional(),
+	/** The network rules it was built with, as JSON: a build under other rules may have fetched otherwise. */
+	network: z.string(),
+})
 type BuiltImage = z.infer<typeof BuiltImage>
 
 /** The images built so far, by the hash of their source. */
@@ -141,9 +146,10 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 			const baseDigest = base.success ? base.digest : undefined
 			const built = await readBuiltImages(recordFile, log, abortSignal)
 			const last = built[imageSource.hash]
-			const reusable = last !== undefined && (baseDigest === undefined || last.baseDigest === baseDigest)
+			const network = JSON.stringify(sandbox.network)
+			const reusable = last?.network === network && (baseDigest === undefined || last.baseDigest === baseDigest)
 			if (prepareOptions.rebuild !== true && reusable && (await backend.hasImage(last.reference, abortSignal))) {
-				if (!base.success) log(`${base.problem} The sandbox image built before from the same Dockerfile and files is used.`)
+				if (!base.success) log(`${base.problem} The sandbox image built before from the same Dockerfile, files and network is used.`)
 				return { image: last.reference, ...resources }
 			}
 			if (!base.success) log(`${base.problem} The sandbox image is built on the base image as its tag stands.`)
@@ -178,11 +184,13 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 							abortSignal,
 						}),
 						abortSignal,
-					)
+					).catch((error: unknown) => {
+						throw withRefusals(error, proxy.refusals(), abortSignal)
+					})
 				} finally {
 					await proxy.close()
 				}
-				const record: BuiltImage = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }) }
+				const record: BuiltImage = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }), network }
 				const remember = () =>
 					replaceFile(recordFile, JSON.stringify({ ...built, [imageSource.hash]: record }, null, '\t'), { abortSignal })
 				await importChecked({ backend, archive, specification, remember, layout, abortSignal })
@@ -275,4 +283,13 @@ async function unpackImageSource(tarball: string, workFolder: string, abortSigna
 	const reading = readDockerfile(text)
 	if (!reading.success) throw new EngineError('invalid', `The app's Dockerfile can't be built:\n${reading.problems.join('\n')}`)
 	return reading.dockerfile
+}
+
+/**
+ * `error`, with what the build's network refused added to its message, since a step that fails
+ * for want of a host says so only as a failed download. An abort stays as it is.
+ */
+function withRefusals(error: unknown, refusals: readonly string[], abortSignal: AbortSignal): unknown {
+	if (abortSignal.aborted || refusals.length === 0) return error
+	return new Error(`${messageOf(error)}\nThe build's network refused:\n${refusals.join('\n')}`, { cause: error })
 }
