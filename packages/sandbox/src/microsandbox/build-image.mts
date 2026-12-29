@@ -22,6 +22,9 @@ type Mount = InstanceType<typeof MountBuilder>
 /** What a build VM is named before its random part: never a sandbox id, so the backend's `list` leaves it out. */
 const buildVmPrefix = 'mesh-flow-build-'
 
+/** The folder in a VM's root that microsandbox's own agent keeps its files in, and may write in at any time. */
+const guestFolder = '/.msb'
+
 /** How many random bytes name a build VM after its prefix. */
 const buildIdBytes = 6
 
@@ -71,6 +74,7 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 		const sandbox: BuildSandbox = {
 			base: imageStartOf({ environment: config?.env, workingDirectory: config?.workingDir, user: config?.user }),
 			outputFolder,
+			backendFolders: [guestFolder],
 			run: async (command, runAbortSignal) => {
 				const [program, ...commandArguments] = command.command
 				if (program === undefined) throw new Error('A build command needs a program.')

@@ -45,6 +45,8 @@ export interface BuildSandbox {
 	readonly run: (command: BuildCommand, abortSignal: AbortSignal) => Promise<{ readonly output: string }>
 	/** The host folder at {@link buildOutputMount}. */
 	readonly outputFolder: string
+	/** The backend's own folders in the sandbox's root, as absolute paths: it writes there as it runs, and the image goes without them. */
+	readonly backendFolders: readonly string[]
 }
 
 /** What each step runs in, besides the state the steps before it left. */
@@ -105,7 +107,13 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 
 	log('Packing the image.')
 	await sandbox.run(
-		{ command: ['tar', ...packArguments], environment: {}, workingDirectory: '/', ...rootUser, network: false },
+		{
+			command: ['tar', ...sandbox.backendFolders.map(leftOut), ...packArguments],
+			environment: {},
+			workingDirectory: '/',
+			...rootUser,
+			network: false,
+		},
 		abortSignal,
 	)
 	await writeOciArchive({
@@ -209,10 +217,7 @@ const packArguments = [
 	'-cf',
 	`${buildOutputMount}/${layerFile}`,
 	'--numeric-owner',
-	`--exclude=.${buildContextMount}`,
-	`--exclude=.${buildOutputMount}`,
-	`--exclude=.${forwarderMount}`,
-	`--exclude=.${proxySocketMount}`,
+	...[buildContextMount, buildOutputMount, forwarderMount, proxySocketMount].map(leftOut),
 	'--exclude=./proc/*',
 	'--exclude=./sys/*',
 	'--exclude=./dev/*',
@@ -220,6 +225,11 @@ const packArguments = [
 	'/',
 	'.',
 ]
+
+/** The argument with which GNU tar leaves out `folder`, an absolute path, when it packs the root folder. */
+function leftOut(folder: string): string {
+	return `--exclude=.${folder}`
+}
 
 /** A `KEY=value` entry as its key and value. */
 function splitEntry(entry: string): [string, string] {

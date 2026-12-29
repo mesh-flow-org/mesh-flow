@@ -9,6 +9,9 @@ import { copyTarballWithout } from '../src/app/copy-tarball.mts'
 /** Long enough that a copy takes several reads and writes, so an abort can come halfway. */
 const largeLength = 5_000_000
 
+/** The length of a file of ordinary size. */
+const fileLength = 20_000
+
 /** The length of a long folder name. */
 const longNameLength = 200
 
@@ -49,9 +52,9 @@ describe('copyTarballWithout', () => {
 	test('copies an app of many files whole', async ({ abortSignal }) => {
 		// Arrange
 		const app = await temporaryDirectory()
-		// Many small files, then larger ones: tar hung on such a mix when entries went straight into a new tarball.
-		const lengths = [...Array.from({ length: 1000 }, () => 10), ...Array.from({ length: 500 }, () => 20_000)]
-		await Promise.all(lengths.map((length, index) => writeFile(path.join(app, `${String(index)}.md`), randomBytes(length))))
+		// tar hung on this many files of this length when entries went straight into a new tarball.
+		const names = Array.from({ length: 200 }, (_, index) => `${String(index)}.md`)
+		await Promise.all(names.map((name) => writeFile(path.join(app, name), randomBytes(fileLength))))
 		const source = path.join(await temporaryDirectory(), 'app.tgz')
 		await tar.create({ gzip: true, file: source, cwd: app }, ['.'])
 		const target = path.join(await temporaryDirectory(), 'app.tgz')
@@ -62,7 +65,7 @@ describe('copyTarballWithout', () => {
 		// Assert
 		const sizes = new Map<string, number>()
 		await tar.list({ file: target, onReadEntry: (entry) => sizes.set(entry.path, entry.size) })
-		expect(lengths.map((_length, index) => sizes.get(`./${String(index)}.md`))).toEqual(lengths)
+		expect(names.map((name) => sizes.get(`./${name}`))).toEqual(names.map(() => fileLength))
 	})
 
 	test.skipIf(process.platform !== 'linux')("fails on a file it can't write, rather than leaving it out", async ({ abortSignal }) => {

@@ -67,6 +67,7 @@ async function recordingSandbox(
 			...(options.baseUser === undefined ? {} : { user: options.baseUser }),
 		},
 		outputFolder,
+		backendFolders: ['/.backend'],
 		run: async (command) => {
 			commands.push(command)
 			if (options.fails?.(command) === true) throw new Error('it exited with 1:\nE: Unable to locate package nothing')
@@ -82,6 +83,18 @@ async function recordingSandbox(
 }
 
 describe('buildFromDockerfile', () => {
+	test("packs the image without the backend's own folders, which may change meanwhile", async ({ abortSignal }) => {
+		// Arrange
+		const { sandbox, commands } = await recordingSandbox()
+
+		// Act
+		const { building } = await buildOf(dockerfileOf('FROM node:26-slim\nRUN true\n'), sandbox, abortSignal)
+		await building
+
+		// Assert
+		expect(commands.at(-1)?.command).toEqual(expect.arrayContaining(['tar', '--exclude=./.backend']))
+	})
+
 	test('runs each step with what the steps before it set, and packs the image with what they leave', async ({ abortSignal }) => {
 		// Arrange
 		const dockerfile = dockerfileOf(
