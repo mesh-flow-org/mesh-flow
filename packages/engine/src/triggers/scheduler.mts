@@ -1,6 +1,7 @@
 import type { TriggerDescription } from '@mesh-flow/protocol'
 import { Cron } from 'croner'
 import type { DeploymentVersion } from '../app/deployment.mts'
+import { isImageBuilding } from '../app/image-building-error.mts'
 import { startRunTimeout, type Engine } from '../engine/engine.mts'
 import { wakeAt } from '../engine/wake-at.mts'
 import { messageOf } from '../errors.mts'
@@ -69,7 +70,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 			})
 		} catch (error) {
 			// Disarmed meanwhile, as on shutdown: the engine turning the run down is expected then.
-			if (!abortSignal.aborted) log(`Starting schedule ${schedule.id} at ${at.toISOString()} failed: ${messageOf(error)}`)
+			if (abortSignal.aborted) return
+			if (isImageBuilding(error)) log(`Skipped schedule ${schedule.id} at ${at.toISOString()}: ${messageOf(error)}`)
+			else log(`Starting schedule ${schedule.id} at ${at.toISOString()} failed: ${messageOf(error)}`)
 		} finally {
 			starting.delete(schedule.id)
 		}

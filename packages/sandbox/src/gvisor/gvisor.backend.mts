@@ -5,11 +5,13 @@ import { duration } from '@mesh-flow/duration'
 import { z } from 'zod'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
+import { oneBuildAtATime } from '../image-build/one-build-at-a-time.mts'
 import { PausedSandbox } from '../paused-sandbox.mts'
 import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
 import type { Sandbox } from '../sandbox.mts'
 import { SandboxSpecification } from '../sandbox-specification.mts'
+import { buildImageOnGvisor } from './build-image.mts'
 import { writeBundle } from './bundle.mts'
 import { hasCheckpoint, isCheckpointName } from './checkpoint.mts'
 import type { GvisorContext } from './gvisor.context.mts'
@@ -35,15 +37,18 @@ const cleanupTimeout = duration.of('10s')
 
 /**
  * The local backend without a hypervisor: gVisor's `runsc`, Linux only, as root. No Docker: images
- * are pulled from Docker Hub and unpacked by this package.
+ * are pulled from Docker Hub and unpacked by this package, and an image the engine built is
+ * unpacked from its OCI archive.
  *
- * Sandboxes have no network (`--network=none`), only loopback.
+ * Sandboxes have no network (`--network=none`), only loopback. The sandbox that builds a Dockerfile
+ * has none either: its `RUN` steps reach the build proxy through a forwarder on its loopback.
  *
  * Unlike E2B, timers inside the sandbox do count paused time here.
  */
 export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 	const layout = new Layout(options.directory)
 	const lifetime = new BackendLifetime()
+	const buildTurn = oneBuildAtATime(lifetime)
 	const config: RunscConfig = {
 		command: options.runsc ?? ['runsc'],
 		root: layout.runscRoot,
@@ -151,6 +156,24 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 			assertSandboxId(id)
 			await removeFromDisk(id, lifetime.bind(abortSignal))
 			lifetime.untrack(id)
+		},
+
+		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
+			await images.import(archive, reference, lifetime.bind(abortSignal))
+		},
+
+		async hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean> {
+			return await images.has(reference, lifetime.bind(abortSignal))
+		},
+
+		buildImage: (build) => buildTurn(build.abortSignal, () => buildImageOnGvisor({ config, layout, images, lifetime }, build)),
+
+		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
+			return await images.built(lifetime.bind(abortSignal))
+		},
+
+		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
+			await images.remove(reference, lifetime.bind(abortSignal))
 		},
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),

@@ -1,8 +1,9 @@
-import { uniqueRegistries, type PackageRegistry, type SandboxDescription } from '@mesh-flow/protocol'
+import { uniqueRegistries, type ImageSandboxDescription, type PackageRegistry } from '@mesh-flow/protocol'
+import { defaultCpus, defaultMemoryMb } from './sandbox-defaults.mts'
 
 /** The sandbox of {@link image}: an OCI image and what it may use. */
 export interface ImageOptions {
-	/** An OCI image reference with Node.js 26.18 or newer, such as `node:26-slim`. */
+	/** An OCI image reference with Node.js 26 or newer, such as `node:26-slim`. */
 	readonly name: string
 	/** The CPUs the sandbox gets. Default: 2. */
 	readonly cpus?: number
@@ -17,9 +18,6 @@ export interface ImageOptions {
 	readonly registries?: readonly PackageRegistry[]
 }
 
-const defaultCpus = 2
-const defaultMemoryMb = 2048
-
 /**
  * Runs the app in a sandbox made from an OCI image. The engine adds the built app; the image only
  * needs Node.js.
@@ -28,6 +26,9 @@ const defaultMemoryMb = 2048
  * work for the registries listed here: the run serves them a proxy on `HTTPS_PROXY`, and every
  * fetch through it is a call to the gateway, which fetches the package on the host, with the
  * connector's credential for a connector's registry. Any other host is refused.
+ *
+ * To build the image from a Dockerfile in the app's repository instead, without a registry, see
+ * `dockerfile`.
  *
  * ```ts
  * import { npmRegistry } from '@mesh-flow/toolchain-node'
@@ -44,7 +45,7 @@ const defaultMemoryMb = 2048
  * })
  * ```
  */
-export function image(options: ImageOptions): SandboxDescription {
+export function image(options: ImageOptions): ImageSandboxDescription {
 	return Object.freeze({
 		image: options.name,
 		cpus: options.cpus ?? defaultCpus,

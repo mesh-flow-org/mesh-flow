@@ -1,13 +1,14 @@
 import { followStream } from './follow-stream.mts'
 
 /**
- * What changed in the engine: one run, one sign-in, one connector's session, or anything, after a
- * reconnect or a refresh while the stream is down.
+ * What changed in the engine: one run, one sign-in, one connector's session, a sandbox image build
+ * that started or ended, or anything, after a reconnect or a refresh while the stream is down.
  */
 export type EngineChange =
 	| { readonly kind: 'run'; readonly id: string }
 	| { readonly kind: 'sign-in'; readonly connector: string }
 	| { readonly kind: 'session'; readonly connector: string }
+	| { readonly kind: 'building' }
 	| { readonly kind: 'all' }
 
 const listeners = new Set<(change: EngineChange) => void>()
@@ -67,6 +68,9 @@ function followEngine(): void {
 			session: (data) => {
 				const connector = textField(data, 'connector')
 				announce(connector === undefined ? { kind: 'all' } : { kind: 'session', connector })
+			},
+			building: () => {
+				announce({ kind: 'building' })
 			},
 		},
 		connected: changedEverything,

@@ -6,6 +6,7 @@ import { duration } from '@mesh-flow/duration'
 import { openGateway, type CredentialStore, type GatewayHome } from '@mesh-flow/gateway'
 import type { SandboxBackend } from '@mesh-flow/sandbox'
 import { openDeployment, type Deployment } from '../app/deployment.mts'
+import { sandboxImages } from '../app/sandbox-images.mts'
 import type { LoadedConnector } from '../connectors/load-connectors.mts'
 import { controlApi } from '../control/control-api.mts'
 import { controlSocketPath, listenOnControlSocket } from '../control/control-socket.mts'
@@ -104,7 +105,13 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 			tools: connectors.flatMap((connector) => connector.tools),
 			registries: Object.fromEntries(connectors.flatMap(({ name, registries }) => (registries === undefined ? [] : [[name, registries]]))),
 		})
-		deployment = await openDeployment(path.join(options.home, 'app'), options.abortSignal, log)
+		const images = sandboxImages({
+			backend: options.backend,
+			folder: path.join(options.home, 'sandbox-images'),
+			log,
+			...(options.layout ? { layout: options.layout } : {}),
+		})
+		deployment = await openDeployment(path.join(options.home, 'app'), options.abortSignal, { log, images })
 		engine = await Engine.open(
 			{
 				backend: options.backend,
@@ -139,6 +146,20 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 		void api(request, response)
 	}
 
+	/**
+	 * Closes both at once: a deploy may be importing an image, which only the backend's close stops,
+	 * and waiting for it first would take the time that running runs have to pause.
+	 */
+	const closeDeploymentAndEngine = async (deadlines: CloseDeadlines) => {
+		const deploymentClosed = settleWithin(deployment.close(), deadlines.backend)
+		try {
+			await engine.close(deadlines)
+		} finally {
+			// A deploy that was under way when the servers closed ends before the home is let go.
+			await deploymentClosed
+		}
+	}
+
 	let webhooks: { server: Server; url: string } | undefined
 	if (options.webhooks) {
 		const secrets = openWebhookSecrets(gatewayHome.credentials)
@@ -151,8 +172,7 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 		} catch (error) {
 			scheduler.close()
 			await closeServer(server)
-			await deployment.close()
-			await engine.close({ pause: closeStep.toAbortSignal(), backend: closeStep.toAbortSignal() })
+			await closeDeploymentAndEngine({ pause: closeStep.toAbortSignal(), backend: closeStep.toAbortSignal() })
 			await unlock()
 			throw error
 		}
@@ -163,9 +183,7 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 		try {
 			await Promise.all([closeServer(server), webhooks ? closeServer(webhooks.server) : undefined])
 			scheduler.close()
-			// A deploy that was under way when the servers closed finishes before the home is let go.
-			await settleWithin(deployment.close(), deadlines.backend)
-			await engine.close(deadlines)
+			await closeDeploymentAndEngine(deadlines)
 		} finally {
 			// Reported, not thrown: an error closing the engine is the one to see.
 			await unlock().catch((error: unknown) => {

@@ -18,8 +18,10 @@ import {
 	type WakeRequest,
 	type WorkflowsDescription,
 } from '@mesh-flow/protocol'
-import { abortable, SandboxSpecification, type PausedSandbox, type Sandbox, type SandboxBackend } from '@mesh-flow/sandbox'
+import { abortable, isBuiltImage, type PausedSandbox, type Sandbox, type SandboxBackend } from '@mesh-flow/sandbox'
 import { noAppMessage, type Deployment, type DeploymentVersion } from '../app/deployment.mts'
+import { imageBuildingError } from '../app/image-building-error.mts'
+import { countedKeys } from '../counted-keys.mts'
 import { messageOf } from '../errors.mts'
 import { SandboxChannel } from '../mailbox/sandbox-channel.mts'
 import type { ShownConnector } from '../control/shown-connector.mts'
@@ -31,6 +33,7 @@ import { watchedRunStore, type RunWriteFeed } from '../runs/watched-run-store.mt
 import type { ConnectorSessions } from './connector-sessions.mts'
 import type { ConnectorSettingsCheck } from './connector-settings-check.mts'
 import { EngineError } from './engine-error.mts'
+import { imagesInUse } from './images-in-use.mts'
 import { reconcile } from './reconcile.mts'
 import { defaultSandboxLayout, type SandboxLayout } from './sandbox-layout.mts'
 import { setUpRuntime } from './set-up-runtime.mts'
@@ -134,6 +137,12 @@ interface LiveUsageSave {
 	again: boolean
 }
 
+/** The statuses a run can be restarted from. */
+const restartableStatuses = ['restartable', 'failed', 'stopped'] as const
+
+/** What a run that's archived can't have done once its sandbox image is gone. */
+type ArchivedRunAction = 'restarted' | 'taken out of the archive'
+
 /**
  * The host process's view of runs: it starts each run in its own sandbox, relays requests and
  * answers through the sandbox's mailbox, pauses everything on shutdown and reconciles on start.
@@ -170,6 +179,11 @@ export class Engine {
 	readonly #keyed = new Map<string, Promise<RunRecord>>()
 	/** The runs whose live usage is being saved. */
 	readonly #liveUsageSaves = new Map<RunId, LiveUsageSave>()
+	/**
+	 * Sandbox images kept while a run starts, restarts, is archived or is taken out of the archive, when
+	 * its record alone doesn't keep them, with how many calls claim each.
+	 */
+	readonly #claimedImages = countedKeys()
 	#closing: Promise<void> | undefined
 
 	private constructor(options: EngineOptions) {
@@ -207,6 +221,10 @@ export class Engine {
 			const record = await engine.#update(id, change)
 			engine.#log(`Run ${id} is restartable: ${record.error ?? 'its sandbox is gone.'}`)
 		}
+		options.deployment.onDeployEnded(() => {
+			engine.#removeUnusedImages()
+		}, engine.#lifetime.signal)
+		engine.#removeUnusedImages()
 		return engine
 	}
 
@@ -241,6 +259,14 @@ export class Engine {
 	 */
 	onSignInChange(listener: (connector: string) => void, abortSignal: AbortSignal): void {
 		this.#signIns?.onChange(listener, this.#withLifetime(abortSignal))
+	}
+
+	/**
+	 * Calls `listener` each time a sandbox image build for a deploy starts or ends, until
+	 * `abortSignal` aborts or the engine shuts down. For views that show the build.
+	 */
+	onBuildingChange(listener: () => void, abortSignal: AbortSignal): void {
+		this.#deployment.onBuildingChange(listener, this.#withLifetime(abortSignal))
 	}
 
 	/** The connectors the engine loaded, with each one's session where the connector can tell. */
@@ -348,10 +374,6 @@ export class Engine {
 		if (listed === undefined) {
 			throw new EngineError('not-found', `Version ${deployed.version} of the app has no ${kind} trigger ${triggerId}.`)
 		}
-		const sandbox = SandboxSpecification.safeParse(deployed.manifest.description.sandbox)
-		if (!sandbox.success) {
-			throw new EngineError('invalid', `Version ${deployed.version} of the app asks for a sandbox this engine can't make: deploy it again.`)
-		}
 		const missing = await this.missingSettings(deployed.manifest.description, waitAbortSignal)
 		if (missing.length > 0) {
 			throw new EngineError(
@@ -366,7 +388,7 @@ export class Engine {
 		const app: RunApp = {
 			version: deployed.version,
 			entry: deployed.manifest.entry,
-			sandbox: sandbox.data,
+			sandbox: deployed.sandbox,
 			tools: deployed.manifest.description.tools,
 			registries: [...deployed.manifest.description.sandbox.registries],
 			providers: deployed.manifest.description.providers,
@@ -375,6 +397,14 @@ export class Engine {
 	}
 
 	async #create(options: StartRunOptions): Promise<RunRecord> {
+		this.#assertNotBuilding()
+		// The image of the version `withCurrent` takes, which is current now: kept until the record names it.
+		const image = this.#deployment.current()?.sandbox.image
+		if (image === undefined) return this.#createFromCurrent(options)
+		return this.#withClaimedImage(image, () => this.#createFromCurrent(options))
+	}
+
+	async #createFromCurrent(options: StartRunOptions): Promise<RunRecord> {
 		const waitAbortSignal = this.#withLifetime(options.abortSignal)
 		const id = newRunId()
 		// Held until the run has its copy, so a deploy meanwhile doesn't remove the version under it.
@@ -448,6 +478,7 @@ export class Engine {
 	/** Resumes a paused run where it was, with every request it was waiting on. */
 	async resume(id: string, abortSignal: AbortSignal): Promise<RunRecord> {
 		this.#assertOpen()
+		this.#assertNotBuilding()
 		const record = this.#requireStatus(id, ['paused'])
 		const paused = record.paused
 		if (!paused) throw new EngineError('conflict', `Run ${id} has no paused sandbox.`)
@@ -483,8 +514,20 @@ export class Engine {
 	 */
 	async restart(id: string, abortSignal: AbortSignal): Promise<RunRecord> {
 		this.#assertOpen()
+		this.#assertNotBuilding()
 		abortSignal.throwIfAborted()
-		const record = this.#requireStatus(id, ['restartable', 'failed', 'stopped'])
+		const record = this.#requireStatus(id, restartableStatuses)
+		// Only an archived run's image can be gone. Any other restart changes the status before it awaits anything.
+		if (record.archivedAt === undefined) return this.#restart(record)
+		const { image } = record.app.sandbox
+		return this.#withClaimedImage(image, async () => {
+			await this.#assertImageThere(id, image, 'restarted', this.#withLifetime(abortSignal))
+			// Again after the wait: a second restart meanwhile made it starting.
+			return this.#restart(this.#requireStatus(id, restartableStatuses))
+		})
+	}
+
+	#restart(record: RunRecord): Promise<RunRecord> {
 		const leftOver = record.sandbox
 		// The status changes and the drive starts before anything is awaited, so a second restart
 		// is refused and a stop sees the run as taken.
@@ -518,16 +561,80 @@ export class Engine {
 		abortSignal.throwIfAborted()
 		const record = this.#requireStatus(id, [...finishedStatuses])
 		if (record.archivedAt !== undefined) return record
-		return this.#update(record.id, { archivedAt: this.#now().toISOString() })
+		const archivedAt = this.#now().toISOString()
+		// Claimed until the archive is saved: until then the run still uses its image, and its
+		// release removes the image once nothing else does.
+		return this.#withClaimedImage(record.app.sandbox.image, () => this.#saveArchivedAt(record, archivedAt))
 	}
 
 	/** Takes a run out of the archive, so lists show it again. */
 	async unarchive(id: string, abortSignal: AbortSignal): Promise<RunRecord> {
 		this.#assertOpen()
 		abortSignal.throwIfAborted()
-		const record = this.get(id)
-		if (record.archivedAt === undefined) return record
-		return this.#update(record.id, { archivedAt: undefined })
+		const { image } = this.get(id).app.sandbox
+		return this.#withClaimedImage(image, async () => {
+			if (this.get(id).archivedAt !== undefined) {
+				await this.#assertImageThere(id, image, 'taken out of the archive', this.#withLifetime(abortSignal))
+			}
+			// Again after the wait: a second call meanwhile may have taken it out already.
+			const record = this.get(id)
+			if (record.archivedAt === undefined) return record
+			return this.#saveArchivedAt(record, undefined)
+		})
+	}
+
+	/**
+	 * Saves when `record` was archived, or that it isn't any more. When that isn't saved it's as it was:
+	 * a removal goes by it, and mustn't take the image of a run that isn't archived.
+	 */
+	async #saveArchivedAt(record: RunRecord, archivedAt: string | undefined): Promise<RunRecord> {
+		try {
+			return await this.#update(record.id, { archivedAt })
+		} catch (error) {
+			const current = this.get(record.id)
+			if (current.archivedAt === archivedAt) this.#records.set(record.id, { ...current, archivedAt: record.archivedAt })
+			throw error
+		}
+	}
+
+	/**
+	 * Refuses to go on with a run whose sandbox image the engine built and has removed since, which
+	 * happens once the run is archived and nothing else uses it. It looks once a removal under way
+	 * is done, so an image it finds stays: the caller has claimed it.
+	 */
+	async #assertImageThere(id: string, image: string, action: ArchivedRunAction, abortSignal: AbortSignal): Promise<void> {
+		if (!isBuiltImage(image)) return
+		const imageThere = await this.#deployment.afterImageRemoval(
+			(lookAbortSignal) => abortable(this.#backend.hasImage(image, lookAbortSignal), lookAbortSignal),
+			abortSignal,
+		)
+		if (imageThere) return
+		throw new EngineError(
+			'conflict',
+			`Run ${id} can't be ${action}: its sandbox image was removed after it was archived. Start a new run instead.`,
+		)
+	}
+
+	/**
+	 * Calls `use`, and keeps `image` from being removed until what it returns settles: while a run
+	 * starts, is archived or is brought back, its record alone doesn't keep it. An image nothing uses any more once it's let
+	 * go is removed then.
+	 */
+	async #withClaimedImage<Result>(image: string, use: () => Promise<Result>): Promise<Result> {
+		const release = this.#claimedImages.hold(image)
+		try {
+			return await use()
+		} finally {
+			if (release() && image !== this.#deployment.current()?.sandbox.image) this.#removeUnusedImages()
+		}
+	}
+
+	/**
+	 * Removes, in the background, the built sandbox images that no deployed version and no run uses.
+	 * An archived run counts as one that's done with its image.
+	 */
+	#removeUnusedImages(): void {
+		void this.#deployment.removeUnusedImages(() => imagesInUse(this.#records.values(), this.#claimedImages.keys()))
 	}
 
 	/**
@@ -947,7 +1054,8 @@ export class Engine {
 
 	/**
 	 * Removes a sandbox no run needs any more. A failure is only logged, and a sandbox on another
-	 * backend is left alone: the next start's reconcile on its backend removes it.
+	 * backend is left alone: the next start's reconcile on its backend removes it. Once an archived
+	 * run's sandbox is gone, images nothing uses are removed again.
 	 */
 	async #discard(id: RunId, sandbox: SandboxReference): Promise<void> {
 		if (sandbox.backend !== this.#backend.name) {
@@ -957,6 +1065,8 @@ export class Engine {
 		await this.#backend.remove(sandbox.id, this.#cleanupAbortSignal()).catch((error: unknown) => {
 			this.#log(`Removing sandbox ${sandbox.id} of run ${id} failed: ${messageOf(error)}`)
 		})
+		// A removal while this sandbox was still there may have had to leave its image.
+		if (this.#records.get(id)?.archivedAt !== undefined) this.#removeUnusedImages()
 	}
 
 	/** Bounds cleanup that has to finish whatever the caller does, up to a shutdown. */
@@ -982,6 +1092,11 @@ export class Engine {
 	/** The caller's signal, aborted on shutdown as well. */
 	#withLifetime(abortSignal: AbortSignal): AbortSignal {
 		return AbortSignal.any([abortSignal, this.#lifetime.signal])
+	}
+
+	/** Runs don't start or continue while a deploy builds the sandbox image they may need. */
+	#assertNotBuilding(): void {
+		if (this.#deployment.building() !== undefined) throw imageBuildingError()
 	}
 
 	/** Refuses new work once a shutdown has begun. */

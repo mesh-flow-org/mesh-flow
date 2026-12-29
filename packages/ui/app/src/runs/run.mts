@@ -240,6 +240,9 @@ export const RunPage = component<RunPageOptions>({
 					const sent = z.object({ connector: z.string() }).safeParse(data)
 					announce(sent.success ? { kind: 'sign-in', connector: sent.data.connector } : { kind: 'all' })
 				},
+				building: () => {
+					announce({ kind: 'building' })
+				},
 			},
 			connected: () => {
 				feed.connected()

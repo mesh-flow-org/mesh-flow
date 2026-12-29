@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { openDeployment } from '../src/app/deployment.mts'
 import type { SignInContext } from '../src/connectors/load-connectors.mts'
@@ -8,12 +9,11 @@ import { openSignIns } from '../src/engine/sign-ins.mts'
 import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore } from '../src/runs/run-store.mts'
 import { approvableSignIn, prompt } from './support/approvable-sign-in.mts'
+import { closeDeadlines } from './support/close-deadlines.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
-import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal
-const deadlines = () => ({ pause: duration.of('5s').toAbortSignal(), backend: duration.of('10s').toAbortSignal() })
 /** How long a shutdown may take while a sign-in never settles. */
 const promptly = duration.of('5s')
 
@@ -32,7 +32,7 @@ async function openEngine(signIn: (context: SignInContext) => Promise<void>, hom
 		},
 		abortSignal,
 	)
-	onTestFinished(() => engine.close(deadlines()))
+	onTestFinished(() => engine.close(closeDeadlines()))
 	return { engine, deployment, home: directory }
 }
 
@@ -126,7 +126,7 @@ describe.skipIf(process.platform !== 'linux')('runs that wait for a sign-in', ()
 		const { id } = await opened.engine.startRun({ ...userRun('cloud'), abortSignal })
 		await untilPending(opened.engine, id, 'login-1')
 		await untilCalled(first.signIn)
-		await opened.engine.close(deadlines())
+		await opened.engine.close(closeDeadlines())
 		const second = approvableSignIn({ honoursAbort: false })
 		const reopened = await openEngine(second.signIn, opened.home)
 
@@ -150,7 +150,7 @@ describe.skipIf(process.platform !== 'linux')('runs that wait for a sign-in', ()
 		await untilCalled(signIn)
 
 		// Act
-		await settlesWithin(engine.close(deadlines()), promptly)
+		await settlesWithin(engine.close(closeDeadlines()), promptly)
 
 		// Assert
 		expect(contexts[0]?.abortSignal.aborted).toBe(true)

@@ -27,8 +27,8 @@ async function watchedApp(changed: () => Promise<void> = () => Promise.resolve()
 	onTestFinished(() => {
 		controller.abort()
 	})
-	await watchApp({ directory, changed: calls, log, stopped: () => undefined, abortSignal: controller.signal })
-	return { directory, calls, log, controller }
+	const callNow = await watchApp({ directory, changed: calls, log, stopped: () => undefined, abortSignal: controller.signal })
+	return { directory, calls, log, controller, callNow }
 }
 
 // Recursive watches need Linux, macOS or Windows; the CI runs Linux and Windows.
@@ -77,6 +77,22 @@ describe('watchApp', () => {
 			expect(calls).toHaveBeenCalledTimes(2)
 		}, waitForCall.to('ms'))
 		expect(log).toHaveBeenCalledWith('Rebuilding failed: broken build')
+	})
+
+	test('calls when asked, and once more for a change while that call is going', async () => {
+		// Arrange
+		const first = deferred<undefined>()
+		const { directory, calls, callNow } = await watchedApp(() => (calls.mock.calls.length === 1 ? first.promise : Promise.resolve()))
+
+		// Act
+		const calling = callNow()
+		await writeFile(path.join(directory, 'main.mts'), '1')
+		await delay(settled.to('ms'))
+		first.resolve(undefined)
+		await calling
+
+		// Assert
+		expect(calls).toHaveBeenCalledTimes(2)
 	})
 
 	test('watches a folder made after it started', async () => {

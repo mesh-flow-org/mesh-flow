@@ -35,6 +35,9 @@ import { watchApp } from './watch-app.mts'
 /** How long a CLI command waits for the engine. */
 const requestTimeout = duration.of('5m')
 
+/** How long a deploy may take: one that builds a Dockerfile app's sandbox image can take many minutes. */
+const deployTimeout = duration.of('1h')
+
 /** How long a build may take, installing native dependencies included. */
 const buildTimeout = duration.of('10m')
 
@@ -129,16 +132,21 @@ export async function main(argv: readonly string[]): Promise<void> {
 	program
 		.command('deploy')
 		.description(
-			'Hands a built app to the engine on this machine as its new current version. Its webhooks and schedules follow it; runs keep the version they started on.',
+			'Hands a built app to the engine on this machine as its new current version. A Dockerfile sandbox is built first, when its Dockerfile, files, base image or network changed; runs wait meanwhile. Its webhooks and schedules follow it; runs keep the version they started on.',
 		)
 		.argument('[folder]', 'the built app', defaultOut)
 		.addOption(directoryOption())
-		.action(async (folder: string, options: { directory: string }) => {
+		.option(
+			'--rebuild',
+			"builds a Dockerfile app's sandbox image even when one from the same Dockerfile, files, base image and network is there",
+		)
+		.action(async (folder: string, options: { directory: string; rebuild?: boolean }) => {
 			const directory = path.resolve(options.directory)
+			const deployAbortSignal = deployTimeout.toAbortSignal()
 			const deployed = await withPackedApp(
 				path.resolve(directory, folder),
-				(tarball) => client().deploy(tarball, requestAbortSignal()),
-				requestAbortSignal(),
+				(tarball) => client().deploy(tarball, deployAbortSignal, { rebuild: options.rebuild === true }),
+				deployAbortSignal,
 			)
 			console.log(deployed.version)
 			reportMissing(deployed.missing)
@@ -182,24 +190,22 @@ export async function main(argv: readonly string[]): Promise<void> {
 			try {
 				const abortSignal = AbortSignal.any([stopping.signal, buildTimeout.toAbortSignal()])
 				await buildApp({ directory, out, platform: sandboxPlatform(cpu), check: modelProblems, abortSignal })
-				const deployed = await withPackedApp(out, (tarball) => client().deploy(tarball, abortSignal), abortSignal)
+				const deployAbortSignal = AbortSignal.any([stopping.signal, deployTimeout.toAbortSignal()])
+				const deployed = await withPackedApp(out, (tarball) => client().deploy(tarball, deployAbortSignal), deployAbortSignal)
 				log(`Deployed ${deployed.version}.`)
 				reportMissing(deployed.missing)
 			} catch (error) {
 				if (!stopping.signal.aborted) log(`Not deployed: ${messageOf(error)}`)
 			}
 		}
-		await buildAndDeploy()
-		// After the first deploy, so it listens where the app's config says.
-		if (serveUi && !stopping.signal.aborted) {
-			const listening = uiListening({}, await configuredUi(stopping.signal))
-			servedUi = await serveUi({ home: home(), keychain: keychain(), ...listening, abortSignal: stopping.signal })
-			log(`The UI is on ${servedUi.url}`)
-		}
-		log('Watching for changes. Ctrl+C stops.')
-		await watchApp({
+		const firstDeploy = Promise.withResolvers<undefined>()
+		// Before the first deploy, which may take minutes to build an image: what changes meanwhile is deployed after it.
+		const buildNow = await watchApp({
 			directory,
-			changed: buildAndDeploy,
+			changed: async () => {
+				await buildAndDeploy()
+				firstDeploy.resolve(undefined)
+			},
 			log,
 			stopped: () => {
 				process.exitCode = 1
@@ -207,6 +213,15 @@ export async function main(argv: readonly string[]): Promise<void> {
 			},
 			abortSignal: stopping.signal,
 		})
+		log('Watching for changes. Ctrl+C stops.')
+		void buildNow()
+		await firstDeploy.promise
+		// After the first deploy, so it listens where the app's config says.
+		if (serveUi && !stopping.signal.aborted) {
+			const listening = uiListening({}, await configuredUi(stopping.signal))
+			servedUi = await serveUi({ home: home(), keychain: keychain(), ...listening, abortSignal: stopping.signal })
+			log(`The UI is on ${servedUi.url}`)
+		}
 	})
 
 	program

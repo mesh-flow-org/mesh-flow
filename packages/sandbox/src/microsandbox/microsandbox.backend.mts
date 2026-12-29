@@ -1,23 +1,36 @@
-import { Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
+import { Image, Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
+import { assertBuiltImage, builtImageIn, isBuiltImage } from '../built-image.mts'
+import { oneBuildAtATime } from '../image-build/one-build-at-a-time.mts'
+import { keyedWorkQueue } from '../keyed-work-queue.mts'
 import { PausedSandbox } from '../paused-sandbox.mts'
 import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
 import type { Sandbox } from '../sandbox.mts'
 import { SandboxSpecification } from '../sandbox-specification.mts'
+import { buildImageOnMicrosandbox } from './build-image.mts'
+import { hasImage } from './has-image.mts'
 import { MicrosandboxSandbox } from './microsandbox.sandbox.mts'
 import { noNetwork } from './no-network.mts'
+import { removeImageIfThere } from './remove-image.mts'
 import { ownedSnapshots } from './snapshots.mts'
 import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mts'
 
 /**
  * The local backend with a hypervisor: microVMs through the `microsandbox` npm package, with no
- * daemon. VMs and snapshots live under `~/.microsandbox`. VMs have no network, only loopback.
+ * daemon. VMs and snapshots live under `~/.microsandbox`. VMs have no network, only loopback, and
+ * the VM that builds a Dockerfile sends every connection to the build proxy.
  */
 export function microsandboxBackend(): SandboxBackend {
 	const lifetime = new BackendLifetime()
+	/**
+	 * Imports and removals on each image, in the order they were asked for, so an import and a
+	 * removal never cross, and an import after an import finds the image there.
+	 */
+	const queue = keyedWorkQueue(lifetime)
+	const buildTurn = oneBuildAtATime(lifetime)
 
 	/**
 	 * The SDK takes no signals: a create or restore keeps going after an abort. `close` waits for
@@ -46,6 +59,8 @@ export function microsandboxBackend(): SandboxBackend {
 				.memory(specification.memoryMb)
 				.envs({ ...specification.environment })
 				.network(noNetwork)
+			// An image the engine built is there because it was imported: there is nowhere to pull it from.
+			if (isBuiltImage(specification.image)) builder.pullPolicy('never')
 			return await start(builder.create(), specification, bound)
 		},
 
@@ -82,6 +97,45 @@ export function microsandboxBackend(): SandboxBackend {
 			lifetime.untrack(id)
 		},
 
+		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
+			assertBuiltImage(reference)
+			const bound = lifetime.bind(abortSignal)
+			await abortable(
+				queue(reference, bound, () => loadIfMissing(archive, reference, lifetime)),
+				bound,
+			)
+		},
+
+		hasImage: (reference, abortSignal) => hasImage(reference, lifetime, lifetime.bind(abortSignal)),
+
+		buildImage: (build) => buildTurn(build.abortSignal, () => buildImageOnMicrosandbox(lifetime, build)),
+
+		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
+			const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))
+			return images.flatMap((image) => {
+				const reference = builtImageIn(image.reference)
+				return reference === undefined ? [] : [reference]
+			})
+		},
+
+		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
+			const bound = lifetime.bind(abortSignal)
+			await abortable(
+				// The work itself is stopped only by close, so the next work on this image waits for it.
+				queue(reference, bound, () => removeImageIfThere(reference, lifetime, lifetime.closing)),
+				bound,
+			)
+		},
+
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),
 	}
+}
+
+/**
+ * Loads the image in an OCI archive, unless it's there: a built image's name is its build's own, so
+ * one already here is that build. Stopped only by close.
+ */
+async function loadIfMissing(archive: string, reference: string, lifetime: BackendLifetime): Promise<void> {
+	if (await hasImage(reference, lifetime, lifetime.closing)) return
+	await Image.load(archive, { tag: reference })
 }
