@@ -54,8 +54,8 @@ export interface SandboxImagesOptions {
 	readonly folder: string
 	readonly log: (message: string) => void
 	/**
-	 * How an image is built here. Default: the backend's own builder, so a build is the same on
-	 * every machine and reaches the network only through the build proxy.
+	 * A stand-in for the backend's own builder, for tests. Default: `backend.buildImage`, so a build
+	 * is the same on every machine and reaches the network only through the build proxy.
 	 */
 	readonly build?: ImageBuild
 	/** How a base image's current digest is looked up. Default: its registry. */

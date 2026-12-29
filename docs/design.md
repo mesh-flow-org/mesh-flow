@@ -320,8 +320,9 @@ export default defineMeshFlow({
   outside the sandbox. E2B doesn't take a Dockerfile app yet.
 - **The engine builds that image on deploy.** `mesh-flow build` checks the Dockerfile and packs it
   with the files its `COPY` steps take into the tarball. The engine builds it on the sandbox backend
-  itself, the same on every machine, and not with Docker or Podman, and imports it into the
-  backend, so no registry is involved. An image without Node.js 26 or newer fails the deploy.
+  itself, the same on every machine, and imports it into the backend, so no registry is involved.
+  Docker and Podman aren't used (see decisions), so a base image has to be pullable without
+  credentials, and on gVisor it has to come from Docker Hub. An image without Node.js 26 or newer fails the deploy.
   While it builds, runs don't start or continue: a webhook delivery is answered 503 with
   `Retry-After`, and a schedule's tick is skipped.
 - **A build reaches the network only through the engine's build proxy.** The build sandbox has no

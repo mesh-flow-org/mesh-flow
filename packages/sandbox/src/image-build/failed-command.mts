@@ -1,4 +1,5 @@
-import { failedOutputLines } from '@mesh-flow/sandbox-image'
+/** How many of a failed command's last lines its error shows. */
+const failedOutputLines = 20
 
 /** Why a command in a build failed: its exit code and the end of what it wrote. */
 export function failedCommandMessage(exitCode: number, written: string): string {

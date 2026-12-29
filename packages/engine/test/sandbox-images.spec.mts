@@ -300,7 +300,7 @@ describe('sandboxImages', () => {
 		expect(lines).toContain("Refused localhost:9: the sandbox's dockerfile has no network, so a build reaches nothing.")
 	})
 
-	test("builds with the backend's own builder", async ({ abortSignal }) => {
+	test("builds with the backend's own builder when no build is given", async ({ abortSignal }) => {
 		// Arrange
 		const backend = hostBackend(await temporaryDirectory())
 		const buildImage = vi.spyOn(backend, 'buildImage')
