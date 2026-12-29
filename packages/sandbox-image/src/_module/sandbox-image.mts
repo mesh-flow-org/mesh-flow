@@ -2,7 +2,8 @@
  * Sandbox images from a Dockerfile in a mesh-flow app: the Dockerfile subset every sandbox backend
  * builds the same, the files of its build context and the hash of that source, the digest its base
  * image's tag points at, the build proxy a backend's build reaches the network through, and the
- * OCI archive a backend imports, with the pieces of the OCI image spec that backends read it with.
+ * OCI archive a backend imports, with the pieces of the OCI image spec that backends read it with,
+ * and how far packing it has come.
  *
  * @module
  */
@@ -28,4 +29,16 @@ export { imageStartOf, type ImageStart } from '../image-start.mts'
 export { digestPattern, digestPrefix, indexMediaTypes, manifestAccept, ociArchitecture, ociOperatingSystem } from '../oci.mts'
 export { writeOciArchive, type OciArchiveOptions } from '../oci-archive.mts'
 export { fileDigest, ociBlobPath } from '../oci-blob.mts'
+export {
+	countedBytes,
+	followFileGrowth,
+	followTask,
+	noProgress,
+	type CountedBytes,
+	type FileGrowth,
+	type FollowedTask,
+	type Progress,
+	type ProgressListener,
+	type ProgressState,
+} from '../progress.mts'
 export { readDockerfile, type DockerfileReading } from '../read-dockerfile.mts'

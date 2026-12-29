@@ -6,7 +6,7 @@ Sandbox images from a Dockerfile in a mesh-flow app. An app whose sandbox is `do
 - `contextFiles(directory, dockerfile, abortSignal)` finds the files of the build context that the `COPY` steps take, without what `.dockerignore` leaves out. Patterns match as Docker's do, names that start with a `.` too, and a symbolic link a `COPY` would take is refused, also a folder on its way. Only the context's own `.dockerignore` is read, not one named after the Dockerfile, and it's read as Docker does on Linux, whatever the machine;
 - `copyPatternMatches(directory, source, abortSignal)` gives what one `COPY` pattern matches in the context, as paths, so a build can copy each, also a name that starts with a `.`;
 - `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice;
-- `writeOciArchive(options)` packs a built root filesystem as an OCI archive with one layer, what the gVisor and microsandbox backends import.
+- `writeOciArchive(options)` packs a built root filesystem as an OCI archive with one layer, what the gVisor and microsandbox backends import, and says how far it has come.
 
 Which base image digest the image is built on is under [The base image](#the-base-image), and how a build reaches the network under [The build proxy](#the-build-proxy).
 
@@ -116,5 +116,40 @@ await writeOciArchive({
 	workingDirectory: '/',
 	archive: '/var/lib/mesh-flow/build/image.tar',
 	abortSignal: duration.of('10m').toAbortSignal(),
+})
+```
+
+Packing an image reads and writes all of it more than once, which takes a while for a big one, so `progress` hears how far each of its tasks has come: copying the layer, hashing it and writing the archive, or packing the `rootfs` first. Each update names its `task`, what it did so far as `doneBytes`, `totalBytes` when that's known, and its `state`: `running`, then `done` or `failed` as the last. `followFileGrowth` reports work that writes a file without saying how far it is, such as `tar`, by the file's size, `followTask` reports work that can't say at all as it starts and ends, and `countedBytes` is a stream for a `pipeline` that counts what flows through it.
+
+```ts
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { duration } from '@mesh-flow/duration'
+import { followFileGrowth, writeOciArchive, type ProgressListener } from '@mesh-flow/sandbox-image'
+
+const execFileAsync = promisify(execFile)
+const abortSignal = duration.of('10m').toAbortSignal()
+const progress: ProgressListener = ({ task, doneBytes, totalBytes, state }) => {
+	console.log(task, doneBytes, totalBytes, state)
+}
+
+await followFileGrowth({
+	file: '/var/lib/mesh-flow/build/layer.tar',
+	task: 'Packing the root filesystem',
+	totalBytes: 2_000_000_000,
+	work: execFileAsync('tar', ['-cf', 'layer.tar', '--numeric-owner', '-C', '/var/lib/mesh-flow/build/rootfs', '.'], {
+		cwd: '/var/lib/mesh-flow/build',
+		signal: abortSignal,
+	}),
+	progress,
+	abortSignal,
+})
+await writeOciArchive({
+	layer: '/var/lib/mesh-flow/build/layer.tar',
+	environment: ['PATH=/usr/local/bin:/usr/bin:/bin'],
+	workingDirectory: '/',
+	archive: '/var/lib/mesh-flow/build/image.tar',
+	progress,
+	abortSignal,
 })
 ```

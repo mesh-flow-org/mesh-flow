@@ -1,13 +1,14 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants, createWriteStream } from 'node:fs'
+import { constants, createReadStream, createWriteStream } from 'node:fs'
 import { lstat, mkdir, mkdtemp, open, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { hasErrorCode } from './has-error-code.mts'
 import type { ImageStart } from './image-start.mts'
-import { fileDigest, ociBlobPath } from './oci-blob.mts'
+import { ociBlobPath } from './oci-blob.mts'
+import { countedBytes, followFileGrowth, noProgress, type ProgressListener } from './progress.mts'
 import { digestPrefix, ociArchitecture, ociMediaTypes, ociOperatingSystem } from './oci.mts'
 
 const execFileAsync = promisify(execFile)
@@ -34,6 +35,8 @@ const layerOpenFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_N
 export type OciArchiveOptions = ImageStart & {
 	/** The archive to write: a tar of an OCI image layout. */
 	readonly archive: string
+	/** Hears how far each task of the packing has come, a file's worth of bytes at a time. Default: nothing hears it. */
+	readonly progress?: ProgressListener
 	/** Stops the packing; nothing is left of the archive or its layout. */
 	readonly abortSignal: AbortSignal
 } & (
@@ -57,6 +60,7 @@ export type OciArchiveOptions = ImageStart & {
  */
 export async function writeOciArchive(options: OciArchiveOptions): Promise<void> {
 	const { abortSignal } = options
+	const progress = options.progress ?? noProgress
 	const layout = await mkdtemp(`${options.archive}.layout-`)
 	// In the layout folder, so two packings of one archive never write the same file.
 	const partial = path.join(layout, archiveFileName)
@@ -65,8 +69,8 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 		await mkdir(blobs, { recursive: true })
 		const layer =
 			'layer' in options
-				? await copyIntoBlobs(options.layer, layout, abortSignal)
-				: await moveIntoBlobs(await packLayer(options.rootfs, layout, abortSignal), layout, abortSignal)
+				? await copyIntoBlobs(options.layer, layout, progress, abortSignal)
+				: await moveIntoBlobs(await packLayer(options.rootfs, layout, progress, abortSignal), layout, progress, abortSignal)
 		const platform = { architecture: ociArchitecture(), os: ociOperatingSystem }
 		const config = await writeJsonBlob(
 			layout,
@@ -102,7 +106,14 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 			{ signal: abortSignal },
 		)
 		// The archive is named from the layout folder: GNU tar, which Git brings on Windows, takes the `C:` of a full path for a host.
-		await execFileAsync('tar', ['-cf', archiveFileName, 'oci-layout', 'index.json', 'blobs'], { cwd: layout, signal: abortSignal })
+		await followFileGrowth({
+			file: partial,
+			task: 'Writing the image archive',
+			totalBytes: layer.size,
+			work: execFileAsync('tar', ['-cf', archiveFileName, 'oci-layout', 'index.json', 'blobs'], { cwd: layout, signal: abortSignal }),
+			progress,
+			abortSignal,
+		})
 		await rename(partial, options.archive)
 	} finally {
 		await rm(layout, { recursive: true, force: true, maxRetries: removeMaxRetries })
@@ -116,18 +127,25 @@ interface Descriptor {
 }
 
 /** Packs the folder `rootfs` as a layer in the layout, keeping owners, modes and special files. */
-async function packLayer(rootfs: string, layout: string, abortSignal: AbortSignal): Promise<string> {
-	// Run in the layout folder, as GNU tar takes the `C:` of a full path to the archive for a host. So `rootfs` has to be a full path.
-	await execFileAsync('tar', ['-cf', layerFileName, '--numeric-owner', '-C', path.resolve(rootfs), '.'], {
-		cwd: layout,
-		signal: abortSignal,
+async function packLayer(rootfs: string, layout: string, progress: ProgressListener, abortSignal: AbortSignal): Promise<string> {
+	const layer = path.join(layout, layerFileName)
+	await followFileGrowth({
+		file: layer,
+		task: 'Packing the root filesystem',
+		// Run in the layout folder, as GNU tar takes the `C:` of a full path to the archive for a host. So `rootfs` has to be a full path.
+		work: execFileAsync('tar', ['-cf', layerFileName, '--numeric-owner', '-C', path.resolve(rootfs), '.'], {
+			cwd: layout,
+			signal: abortSignal,
+		}),
+		progress,
+		abortSignal,
 	})
-	return path.join(layout, layerFileName)
+	return layer
 }
 
 /** Moves `file` into the layout's blobs, named by its digest. */
-async function moveIntoBlobs(file: string, layout: string, abortSignal: AbortSignal): Promise<Descriptor> {
-	const descriptor = await describeBlob(file, abortSignal)
+async function moveIntoBlobs(file: string, layout: string, progress: ProgressListener, abortSignal: AbortSignal): Promise<Descriptor> {
+	const descriptor = await describeBlob(file, progress, abortSignal)
 	await rename(file, path.join(layout, ociBlobPath(descriptor.digest)))
 	return descriptor
 }
@@ -138,7 +156,7 @@ async function moveIntoBlobs(file: string, layout: string, abortSignal: AbortSig
  * swapped for a link between the check and the copy. Windows opens through a link whatever the
  * flags, which the first look catches.
  */
-async function copyIntoBlobs(file: string, layout: string, abortSignal: AbortSignal): Promise<Descriptor> {
+async function copyIntoBlobs(file: string, layout: string, progress: ProgressListener, abortSignal: AbortSignal): Promise<Descriptor> {
 	const linkRefused = `The image's layer ${file} is a link, which isn't taken.`
 	const seen = await lstat(file)
 	if (seen.isSymbolicLink()) throw new Error(linkRefused)
@@ -152,17 +170,26 @@ async function copyIntoBlobs(file: string, layout: string, abortSignal: AbortSig
 			throw new Error(`The image's layer ${file} was replaced while it was read.`)
 		}
 		const copy = path.join(layout, layerFileName)
-		await pipeline(handle.createReadStream({ autoClose: false }), createWriteStream(copy), { signal: abortSignal })
-		return await moveIntoBlobs(copy, layout, abortSignal)
+		await pipeline(
+			handle.createReadStream({ autoClose: false }),
+			countedBytes({ task: 'Copying the layer', totalBytes: status.size, progress }),
+			createWriteStream(copy),
+			{ signal: abortSignal },
+		)
+		return await moveIntoBlobs(copy, layout, progress, abortSignal)
 	} finally {
 		await handle.close()
 	}
 }
 
 /** The digest and size of `file`. */
-async function describeBlob(file: string, abortSignal: AbortSignal): Promise<Descriptor> {
+async function describeBlob(file: string, progress: ProgressListener, abortSignal: AbortSignal): Promise<Descriptor> {
 	const { size } = await stat(file)
-	return { digest: await fileDigest(file, abortSignal), size }
+	const hash = createHash('sha256')
+	await pipeline(createReadStream(file), countedBytes({ task: 'Hashing the layer', totalBytes: size, progress }), hash, {
+		signal: abortSignal,
+	})
+	return { digest: `${digestPrefix}${hash.digest('hex')}`, size }
 }
 
 /** Writes `value` as JSON into the layout's blobs, named by its digest. */
