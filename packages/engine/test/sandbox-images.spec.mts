@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
+import { appImageDockerfile } from '@mesh-flow/protocol'
 import { isBuiltImage, type SandboxBackend, type SandboxSpecification } from '@mesh-flow/sandbox'
 import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
@@ -525,7 +526,7 @@ describe('sandboxImages', () => {
 		})
 		const app = await dockerfileApp(hello)
 		await preparePacked(images, app, abortSignal)
-		const leftOver = path.join(folder, 'builds', 'cut-short', 'image.tar')
+		const leftOver = path.join(folder, 'builds', 'cut-short', 'left-over')
 		await mkdir(path.dirname(leftOver), { recursive: true })
 		await writeFile(leftOver, 'written after the deploy gave up')
 
@@ -534,6 +535,29 @@ describe('sandboxImages', () => {
 
 		// Assert
 		expect(existsSync(leftOver)).toBe(false)
+	})
+
+	test('refuses an app whose Dockerfile is missing or not a file, asking to build it again', async ({ abortSignal }) => {
+		// Arrange
+		const { build } = countingBuild()
+		const images = sandboxImages({
+			layout: hostSandboxLayout,
+			backend: hostBackend(await temporaryDirectory()),
+			folder: await temporaryDirectory(),
+			log: () => undefined,
+			build,
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+		})
+		const app = await dockerfileApp(hello)
+		await rm(path.join(app, appImageDockerfile))
+		await mkdir(path.join(app, appImageDockerfile))
+
+		// Act
+		const preparing = preparePacked(images, app, abortSignal)
+
+		// Assert
+		await expect(preparing).rejects.toThrow(`The app has no ${appImageDockerfile}: build it again.`)
+		expect(build).not.toHaveBeenCalled()
 	})
 
 	test('removes an image it imported and checked but could not record', async ({ abortSignal }) => {

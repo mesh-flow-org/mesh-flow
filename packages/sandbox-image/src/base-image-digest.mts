@@ -14,8 +14,8 @@ export type BaseImageDigest = { readonly success: true; readonly digest: string 
  * built again once the tag moves, such as `node:26-slim` after a Node.js release. One `HEAD` request,
  * with an anonymous pull token where the registry asks for one. A reference pinned by digest is
  * its own answer. A registry that wants a sign-in, or that can't be reached, is a problem, which
- * the caller decides what to do with. So is a registry that doesn't answer within `timeout`, 30 seconds unless given; an abort of
- * `abortSignal` rejects.
+ * the caller decides what to do with. So is a registry that doesn't answer within `timeout`, 30
+ * seconds unless given; an abort of `abortSignal` rejects.
  */
 export async function baseImageDigest(
 	image: string,

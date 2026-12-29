@@ -64,7 +64,7 @@ export interface SandboxImages {
 export interface SandboxImagesOptions {
 	/** The backend the images are imported into and checked on. */
 	readonly backend: SandboxBackend
-	/** A folder of its own: builds in progress, emptied as each one ends, and the images built so far. */
+	/** A folder of its own: builds in progress, cleared as each one starts and ends, and the images built so far. */
 	readonly folder: string
 	/** Where each build's output, and what went wrong, is reported. */
 	readonly log: (message: string) => void
@@ -115,6 +115,9 @@ const imageNameBytes = 16
  */
 export const shownRefusals = 20
 
+/** How often removing a build folder is tried again, when a tool that ignored an abort still writes in it. */
+const removeMaxRetries = 3
+
 /** How long removing an image that didn't pass may take, also once the deploy was cut short. */
 const removeTimeout = duration.of('1m')
 
@@ -143,13 +146,14 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 		workFolder,
 		remember,
 		baseDigest,
+		network,
 		abortSignal,
 	}: BuildImportedOptions): Promise<SandboxSpecification> => {
 		log(`Building the sandbox image from ${sandbox.dockerfile.path}.`)
+		const resources = { cpus: sandbox.cpus, memoryMb: sandbox.memoryMb }
 		const specification: SandboxSpecification = {
 			image: builtImageReference(randomBytes(imageNameBytes).toString('hex')),
-			cpus: sandbox.cpus,
-			memoryMb: sandbox.memoryMb,
+			...resources,
 		}
 		const archive = path.join(workFolder, archiveFile)
 		const contextFolder = path.join(workFolder, appImageContext)
@@ -168,8 +172,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 					context: contextFolder,
 					archive,
 					...(baseDigest === undefined ? {} : { baseDigest }),
-					cpus: sandbox.cpus,
-					memoryMb: sandbox.memoryMb,
+					...resources,
 					proxy,
 					log,
 					abortSignal,
@@ -181,7 +184,6 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 		} finally {
 			await proxy.close()
 		}
-		const network = JSON.stringify(sandbox.network)
 		const record: BuiltImage = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }), network }
 		await importChecked({ backend, archive, specification, remember: () => remember(record), layout, abortSignal })
 		log(`Built the sandbox image ${specification.image}.`)
@@ -202,7 +204,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 		}
 		// Prepares run one at a time, and one engine per home: whatever is here was left by a build
 		// that the engine stopped halfway, or cut short while its tool kept writing.
-		await rm(buildsRoot, { recursive: true, force: true })
+		await rm(buildsRoot, { recursive: true, force: true, maxRetries: removeMaxRetries })
 		const workFolder = path.join(buildsRoot, randomBytes(workFolderNameBytes).toString('hex'))
 		await mkdir(workFolder, { recursive: true })
 		try {
@@ -227,6 +229,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 					remember: (record) =>
 						replaceFile(recordFile, JSON.stringify({ ...builtImages, [imageSource.hash]: record }, null, '\t'), { abortSignal }),
 					...(baseDigest === undefined ? {} : { baseDigest }),
+					network,
 					abortSignal,
 				})
 			} finally {
@@ -234,7 +237,10 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 				changes.announce(undefined)
 			}
 		} finally {
-			await rm(workFolder, { recursive: true, force: true })
+			// A tool that ignores the abort may still write here: retry, and never hide the deploy's own error.
+			await rm(workFolder, { recursive: true, force: true, maxRetries: removeMaxRetries }).catch((error: unknown) => {
+				log(`Removing the build folder ${workFolder} failed, so the next deploy removes it: ${messageOf(error)}`)
+			})
 		}
 	}
 
@@ -275,6 +281,8 @@ interface BuildImportedOptions {
 	readonly remember: (record: BuiltImage) => Promise<void>
 	/** The digest the base image is pinned to, when it could be looked up. */
 	readonly baseDigest?: string
+	/** The network rules, as JSON, which the image's record keeps. */
+	readonly network: string
 	readonly abortSignal: AbortSignal
 }
 
@@ -326,7 +334,7 @@ async function unpackImageSource(tarball: string, workFolder: string, abortSigna
 	const text = await readFile(path.join(workFolder, appImageDockerfile), { encoding: 'utf8', signal: abortSignal }).catch(
 		(error: unknown) => {
 			abortSignal.throwIfAborted()
-			if (hasErrorCode(error, 'ENOENT')) return undefined
+			if (hasErrorCode(error, 'ENOENT') || hasErrorCode(error, 'EISDIR')) return undefined
 			throw error
 		},
 	)
