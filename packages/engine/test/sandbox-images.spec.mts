@@ -60,7 +60,7 @@ async function testSandboxImages(options: Partial<SandboxImagesOptions>): Promis
 describe('sandboxImages', () => {
 	test('gives an app on a registry its image as it names it, building nothing', async ({ abortSignal }) => {
 		// Arrange
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const images = await testSandboxImages({ build })
 		const folder = await builtApp(hello)
 
@@ -74,7 +74,7 @@ describe('sandboxImages', () => {
 
 	test('builds a Dockerfile app once, and again when its base image moved or when asked to', async ({ abortSignal }) => {
 		// Arrange
-		const { build } = countingBuild()
+		const build = countingBuild()
 		let current = pinnedDigest
 		const lookUpBaseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: current })
 		const backend = hostBackend(await temporaryDirectory())
@@ -139,7 +139,7 @@ describe('sandboxImages', () => {
 
 	test('uses the image built before from the same files when the base image cannot be looked up', async ({ abortSignal }) => {
 		// Arrange
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const lines: string[] = []
 		let lookUp: BaseImageDigest = { success: true, digest: pinnedDigest }
 		const images = await testSandboxImages({
@@ -171,7 +171,7 @@ describe('sandboxImages', () => {
 
 	test('builds on the base image as its tag stands when it cannot be looked up and nothing was built yet', async ({ abortSignal }) => {
 		// Arrange
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const lines: string[] = []
 		const images = await testSandboxImages({
 			log: (line) => lines.push(line),
@@ -194,7 +194,7 @@ describe('sandboxImages', () => {
 
 	test('refuses a Dockerfile app on E2B before it builds anything', async ({ abortSignal }) => {
 		// Arrange
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const images = await testSandboxImages({
 			backend: { ...hostBackend(await temporaryDirectory()), name: 'e2b' },
 			build,
@@ -218,7 +218,7 @@ describe('sandboxImages', () => {
 			create: (specification, createAbortSignal) =>
 				failCreate ? Promise.reject(new Error('No room for a sandbox.')) : backend.create(specification, createAbortSignal),
 		}
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const images = await testSandboxImages({
 			backend: flaky,
 			build,
@@ -337,7 +337,7 @@ describe('sandboxImages', () => {
 
 	test('builds again when the network changed, as the image may have fetched what it now may not', async ({ abortSignal }) => {
 		// Arrange
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const images = await testSandboxImages({ build })
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -361,7 +361,7 @@ describe('sandboxImages', () => {
 
 	test('reuses the image for the same network rules in another order, or split another way', async ({ abortSignal }) => {
 		// Arrange
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const images = await testSandboxImages({ build })
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -448,7 +448,7 @@ describe('sandboxImages', () => {
 				return { ...sandbox, exec: () => Promise.resolve({ exitCode: 0, stdout: 'v22.12.0\n', stderr: '' }) }
 			},
 		}
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const images = await testSandboxImages({
 			backend: oldNode,
 			build,
@@ -497,7 +497,7 @@ describe('sandboxImages', () => {
 
 	test('builds again when the record of built images is damaged', async ({ abortSignal }) => {
 		// Arrange
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const log = vi.fn<(message: string) => void>()
 		const imagesFolder = await temporaryDirectory()
 		await writeFile(path.join(imagesFolder, builtImagesFile), '{"a":')
@@ -528,7 +528,7 @@ describe('sandboxImages', () => {
 
 	test('clears what a build cut short left behind before the next deploy, not only after a restart', async ({ abortSignal }) => {
 		// Arrange
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const folder = await temporaryDirectory()
 		const images = await testSandboxImages({
 			folder,
@@ -558,7 +558,7 @@ describe('sandboxImages', () => {
 		},
 	])('refuses an app whose Dockerfile is $kind, asking to build it again', async ({ replace }, { abortSignal }) => {
 		// Arrange
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const images = await testSandboxImages({ build })
 		const app = await dockerfileApp(hello)
 		await replace(path.join(app, appImageDockerfile))
@@ -574,7 +574,7 @@ describe('sandboxImages', () => {
 	test('removes an image it imported and checked but could not record', async ({ abortSignal }) => {
 		// Arrange
 		const backend = hostBackend(await temporaryDirectory())
-		const { build } = countingBuild()
+		const build = countingBuild()
 		const imagesFolder = await temporaryDirectory()
 		// A folder with something in it where the record goes, so it can't be written.
 		await mkdir(path.join(imagesFolder, builtImagesFile, 'in-the-way'), { recursive: true })

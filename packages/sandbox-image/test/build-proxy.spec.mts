@@ -15,8 +15,11 @@ import { maximumRecordLength, recordHeaderLength } from '../src/server-name-in.m
 /** How soon the proxy has to have stopped, or dropped a connection. */
 const promptly = duration.of('2s')
 
-/** How long a check that settles late gets to open something, if it wrongly could, and how long a slow client waits. */
+/** How long a check that settles late gets to open something, if it wrongly could. */
 const settleTime = duration.of('500ms')
+
+/** How long a slow client waits before it reads: long enough for the other end to send all and close. */
+const slowClientPause = duration.of('500ms')
 
 /** A port nothing is expected to listen on, for a target the check refuses anyway. */
 const discardPort = 9
@@ -32,6 +35,9 @@ const contentTooLarge = 413
 
 /** More than the sockets between a client and a server hold, so an upload that isn't read stops. */
 const largeUploadLength = 30_000_000
+
+/** A download that takes a slow client many reads. */
+const largeDownloadLength = 3_000_000
 
 /** Downloads around what the sockets of a tunnel hold, some of which end while a slow client still has bytes to read. */
 const slowDownloadLengths = Array.from({ length: 100 }, (_, index) => 8 * 1024 * (index + 1))
@@ -265,6 +271,7 @@ describe('startBuildProxy', () => {
 
 	test("sends a body's length on when Connection names it, so the body is no request of its own", async ({ abortSignal }) => {
 		// Arrange
+		const smuggled = 'GET /secret HTTP/1.1\r\nHost: other.example\r\n\r\n'
 		let received = ''
 		const server = await rawServer((socket) => {
 			socket.on('data', (data) => {
@@ -273,7 +280,6 @@ describe('startBuildProxy', () => {
 			})
 		})
 		const proxy = await testProxy({ abortSignal })
-		const smuggled = 'GET /secret HTTP/1.1\r\nHost: other.example\r\n\r\n'
 		const client = connectThroughLoopback(proxy.address)
 
 		// Act
@@ -293,13 +299,16 @@ describe('startBuildProxy', () => {
 		expect(received).toContain(`content-length: ${String(smuggled.length)}\r\n`)
 	})
 
-	test("answers 502 for an answer that can't be passed on, and goes on", async ({ abortSignal }) => {
+	test("answers 502 for an answer that can't be passed on", async ({ abortSignal }) => {
 		// Arrange
 		const proxy = await testProxy({ abortSignal })
 		const servers = await Promise.all(
-			['099 Low', '000 None', '101 Switching Protocols'].map((status) =>
-				rawServer((socket) => socket.once('data', () => socket.end(`HTTP/1.1 ${status}\r\n\r\n`))),
-			),
+			[
+				'HTTP/1.1 099 Low',
+				'HTTP/1.1 000 None',
+				'HTTP/1.1 101 Switching Protocols',
+				'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: other',
+			].map((head) => rawServer((socket) => socket.once('data', () => socket.end(`${head}\r\n\r\n`)))),
 		)
 
 		// Act
@@ -308,7 +317,7 @@ describe('startBuildProxy', () => {
 		)
 
 		// Assert
-		expect(answers.map(({ status }) => status)).toEqual([badGateway, badGateway, badGateway])
+		expect(answers.map(({ status }) => status)).toEqual([badGateway, badGateway, badGateway, badGateway])
 	})
 
 	test("takes the rest of an upload the destination doesn't wait for", async ({ abortSignal }) => {
@@ -347,11 +356,35 @@ describe('startBuildProxy', () => {
 
 		// Act
 		for (const socket of tunnels) socket.pause()
-		await setTimeout(settleTime.to('ms'))
+		await setTimeout(slowClientPause.to('ms'))
 		const received = await Promise.all(tunnels.map(async (socket) => Buffer.concat(await socket.toArray()).length))
 
 		// Assert
 		expect(received).toEqual(slowDownloadLengths)
+	})
+
+	test('gives a slow client all of it, also when it still sends after the other end closed', async ({ abortSignal }) => {
+		// Arrange
+		const { port } = await rawServer((socket) => socket.resume().end(Buffer.alloc(largeDownloadLength)))
+		const proxy = await testProxy({ abortSignal })
+		const client = connectThroughLoopback(proxy.address)
+		client.write(`CONNECT localhost:${String(port)} HTTP/1.1\r\n\r\n`)
+		let received = 0
+
+		// Act
+		await settlesWithin(
+			(async () => {
+				for await (const chunk of client as AsyncIterable<Buffer>) {
+					received += chunk.length
+					client.write('.')
+					await setTimeout(1)
+				}
+			})(),
+			duration.of('10s'),
+		)
+
+		// Assert
+		expect(received).toBeGreaterThan(largeDownloadLength)
 	})
 
 	test('refuses what its check refuses, with the reason, and logs it', async ({ abortSignal }) => {

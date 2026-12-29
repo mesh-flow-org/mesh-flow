@@ -11,7 +11,7 @@ const run = promisify(execFile)
 /** What a process starts with in every archive {@link archiveOf} writes. */
 export const archiveStart = { environment: ['PATH=/usr/bin', 'TOOL=installed'], workingDirectory: '/workspace' }
 
-/** An OCI archive of a root filesystem with `files` in it, as the engine's builders write one. */
+/** An OCI archive of a root filesystem with `files` in it, as a backend's build writes one. */
 export async function archiveOf(files: Readonly<Record<string, string>>, abortSignal: AbortSignal): Promise<string> {
 	const directory = await temporaryDirectory()
 	const rootfs = path.join(directory, 'rootfs')

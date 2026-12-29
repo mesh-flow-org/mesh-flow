@@ -75,8 +75,9 @@ export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, c
 		// An upstream that fails closes too, which drops the client.
 		upstream.on('error', () => undefined)
 		upstream.once('close', () => {
-			// One that ended may have left bytes the client is still to read.
-			if (upstream.readableEnded) client.end(drop)
+			// One that ended may have left bytes the client is still to read, so the client closes when it's
+			// done. What it still sends is read and dropped: unread, it would reset the connection.
+			if (upstream.readableEnded) client.end().resume()
 			else drop()
 		})
 		if (!toAddress) client.write(tunnelOpened)
