@@ -2,12 +2,14 @@ import { execFile } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { temporaryDirectory, test } from '@mesh-flow/test-support'
+import { duration } from '@mesh-flow/duration'
+import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import type { BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
-import { rootfsSize } from '../../src/image-build/rootfs-size.mts'
+import { rootfsBytes } from '../../src/image-build/rootfs-bytes.mts'
 
 const execFileAsync = promisify(execFile)
+const promptly = duration.of('2s')
 
 /** A build sandbox whose commands write `output`, or fail with `failure`. */
 function answering(answer: { readonly output?: string; readonly failure?: Error }): Pick<BuildSandbox, 'run'> {
@@ -19,10 +21,10 @@ function answering(answer: { readonly output?: string; readonly failure?: Error 
 	}
 }
 
-describe('rootfsSize', () => {
+describe('rootfsBytes', () => {
 	test('takes the bytes GNU du counts', async ({ abortSignal }) => {
 		// Act
-		const size = await rootfsSize(answering({ output: 'bytes 123456\n' }), [], abortSignal)
+		const size = await rootfsBytes(answering({ output: 'bytes 123456\n' }), [], abortSignal)
 
 		// Assert
 		expect(size).toBe(123_456)
@@ -30,7 +32,7 @@ describe('rootfsSize', () => {
 
 	test("takes the KiB of a du that can't count bytes, such as BusyBox's", async ({ abortSignal }) => {
 		// Act
-		const size = await rootfsSize(answering({ output: 'kibibytes 2\n' }), [], abortSignal)
+		const size = await rootfsBytes(answering({ output: 'kibibytes 2\n' }), [], abortSignal)
 
 		// Assert
 		expect(size).toBe(2048)
@@ -39,9 +41,9 @@ describe('rootfsSize', () => {
 	test('says nothing when the image has no du, the command fails, or it counts nothing', async ({ abortSignal }) => {
 		// Act
 		const sizes = await Promise.all([
-			rootfsSize(answering({ output: '' }), [], abortSignal),
-			rootfsSize(answering({ output: 'bytes 0\n' }), [], abortSignal),
-			rootfsSize(answering({ failure: new Error('it exited with 127') }), [], abortSignal),
+			rootfsBytes(answering({ output: '' }), [], abortSignal),
+			rootfsBytes(answering({ output: 'bytes 0\n' }), [], abortSignal),
+			rootfsBytes(answering({ failure: new Error('it exited with 127') }), [], abortSignal),
 		])
 
 		// Assert
@@ -69,7 +71,7 @@ describe('rootfsSize', () => {
 			}
 
 			// Act
-			const size = await rootfsSize(inRoot, [path.join(root, 'left-out')], abortSignal)
+			const size = await rootfsBytes(inRoot, [path.join(root, 'left-out')], abortSignal)
 
 			// Assert
 			expect(size).toBeGreaterThanOrEqual(10_000)
@@ -77,15 +79,16 @@ describe('rootfsSize', () => {
 		},
 	)
 
-	test('rejects with the abort when the build is stopped', async () => {
+	test('stops when its abort signal aborts, also when the run never settles', async () => {
 		// Arrange
 		const controller = new AbortController()
-		controller.abort(new Error('Shutting down.'))
+		const hanging: Pick<BuildSandbox, 'run'> = { run: () => neverSettles() }
+		const counting = rootfsBytes(hanging, [], controller.signal)
 
 		// Act
-		const sizing = rootfsSize(answering({ failure: new Error('aborted') }), [], controller.signal)
+		controller.abort(new Error('Shutting down.'))
 
 		// Assert
-		await expect(sizing).rejects.toThrow('aborted')
+		await expect(settlesWithin(counting, promptly)).rejects.toThrow('Shutting down.')
 	})
 })

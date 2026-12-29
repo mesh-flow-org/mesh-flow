@@ -20,8 +20,11 @@ export {
 export { startBuildProxy, type BuildProxy, type BuildProxyEndpoints, type BuildProxyOptions } from '../build-proxy.mts'
 export { contextFileMode, contextFolderMode } from '../context-mode.mts'
 export { copySourcePath, isCopyPattern, leavesBuildContext } from '../copy-source.mts'
+export { countedBytes, type CountedBytes } from '../counted-bytes.mts'
 export type { Dockerfile, DockerfileStep } from '../dockerfile.mts'
 export { expandDockerfileValue } from '../dockerfile-value.mts'
+export { followFileGrowth, type FileGrowth } from '../follow-file-growth.mts'
+export { followTask, type FollowedTask } from '../follow-task.mts'
 export { forwarderAddress, forwarderBinary, proxyEnvironment, type ForwarderArchitecture } from '../forwarder.mts'
 export { dockerHub, parseImageName, pinnedImage, type ImageName } from '../image-name.mts'
 export { imageSourceHash } from '../image-source-hash.mts'
@@ -29,16 +32,5 @@ export { imageStartOf, type ImageStart } from '../image-start.mts'
 export { digestPattern, digestPrefix, indexMediaTypes, manifestAccept, ociArchitecture, ociOperatingSystem } from '../oci.mts'
 export { writeOciArchive, type OciArchiveOptions } from '../oci-archive.mts'
 export { fileDigest, ociBlobPath } from '../oci-blob.mts'
-export {
-	countedBytes,
-	followFileGrowth,
-	followTask,
-	noProgress,
-	type CountedBytes,
-	type FileGrowth,
-	type FollowedTask,
-	type Progress,
-	type ProgressListener,
-	type ProgressState,
-} from '../progress.mts'
+export { noProgress, type Progress, type ProgressListener, type ProgressState } from '../progress.mts'
 export { readDockerfile, type DockerfileReading } from '../read-dockerfile.mts'

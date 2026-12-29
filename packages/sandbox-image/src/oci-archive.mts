@@ -1,15 +1,17 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants, createReadStream, createWriteStream } from 'node:fs'
+import { constants, createWriteStream } from 'node:fs'
 import { lstat, mkdir, mkdtemp, open, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
+import { countedBytes } from './counted-bytes.mts'
+import { followFileGrowth } from './follow-file-growth.mts'
 import { hasErrorCode } from './has-error-code.mts'
 import type { ImageStart } from './image-start.mts'
-import { ociBlobPath } from './oci-blob.mts'
-import { countedBytes, followFileGrowth, noProgress, type ProgressListener } from './progress.mts'
 import { digestPrefix, ociArchitecture, ociMediaTypes, ociOperatingSystem } from './oci.mts'
+import { fileDigest, ociBlobPath } from './oci-blob.mts'
+import { noProgress, type ProgressListener } from './progress.mts'
 
 const execFileAsync = promisify(execFile)
 
@@ -185,11 +187,7 @@ async function copyIntoBlobs(file: string, layout: string, progress: ProgressLis
 /** The digest and size of `file`. */
 async function describeBlob(file: string, progress: ProgressListener, abortSignal: AbortSignal): Promise<Descriptor> {
 	const { size } = await stat(file)
-	const hash = createHash('sha256')
-	await pipeline(createReadStream(file), countedBytes({ task: 'Hashing the layer', totalBytes: size, progress }), hash, {
-		signal: abortSignal,
-	})
-	return { digest: `${digestPrefix}${hash.digest('hex')}`, size }
+	return { digest: await fileDigest(file, abortSignal, { task: 'Hashing the layer', totalBytes: size, progress }), size }
 }
 
 /** Writes `value` as JSON into the layout's blobs, named by its digest. */

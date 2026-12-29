@@ -7,6 +7,7 @@ import { duration } from '@mesh-flow/duration'
 import { undeclaredModels, type CredentialStore, type MissingSetting } from '@mesh-flow/gateway'
 import { AppPlatform, TriggerKind, type UiSettings, type WorkflowsDescription } from '@mesh-flow/protocol'
 import { BackendName } from '@mesh-flow/sandbox'
+import { isCI } from 'ci-info'
 import { Command, InvalidArgumentError, Option } from 'commander'
 import envPaths from 'env-paths'
 import { openConnectorSettings } from '../connectors/connector-settings.mts'
@@ -72,17 +73,12 @@ const actionDescriptions = {
  */
 const output = progressOutput({
 	stream: process.stderr,
-	interactive: process.stderr.isTTY && !runsInCi(),
+	// A CI log can look like a terminal, but nothing in it is drawn again.
+	interactive: process.stderr.isTTY && !isCI,
 })
 
 function log(message: string): void {
 	output.log(message)
-}
-
-/** Whether this runs in CI, as most CI services say in `CI`: its log is a file, also when it looks like a terminal. */
-function runsInCi(): boolean {
-	const said = process.env['CI']
-	return said !== undefined && said !== '' && said !== 'false' && said !== '0'
 }
 
 function requestAbortSignal(): AbortSignal {

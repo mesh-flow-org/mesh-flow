@@ -123,32 +123,37 @@ Packing an image reads and writes all of it more than once, which takes a while 
 
 ```ts
 import { execFile } from 'node:child_process'
+import path from 'node:path'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
 import { followFileGrowth, writeOciArchive, type ProgressListener } from '@mesh-flow/sandbox-image'
 
 const execFileAsync = promisify(execFile)
 const abortSignal = duration.of('10m').toAbortSignal()
+const buildFolder = '/var/lib/mesh-flow/build'
+const layer = path.join(buildFolder, 'layer.tar')
+// What the root filesystem takes, as `du` counted it: an estimate.
+const rootfsBytes = 2_000_000_000
 const progress: ProgressListener = ({ task, doneBytes, totalBytes, state }) => {
 	console.log(task, doneBytes, totalBytes, state)
 }
 
 await followFileGrowth({
-	file: '/var/lib/mesh-flow/build/layer.tar',
+	file: layer,
 	task: 'Packing the root filesystem',
-	totalBytes: 2_000_000_000,
-	work: execFileAsync('tar', ['-cf', 'layer.tar', '--numeric-owner', '-C', '/var/lib/mesh-flow/build/rootfs', '.'], {
-		cwd: '/var/lib/mesh-flow/build',
+	totalBytes: rootfsBytes,
+	work: execFileAsync('tar', ['-cf', 'layer.tar', '--numeric-owner', '-C', path.join(buildFolder, 'rootfs'), '.'], {
+		cwd: buildFolder,
 		signal: abortSignal,
 	}),
 	progress,
 	abortSignal,
 })
 await writeOciArchive({
-	layer: '/var/lib/mesh-flow/build/layer.tar',
+	layer,
 	environment: ['PATH=/usr/local/bin:/usr/bin:/bin'],
 	workingDirectory: '/',
-	archive: '/var/lib/mesh-flow/build/image.tar',
+	archive: path.join(buildFolder, 'image.tar'),
 	progress,
 	abortSignal,
 })

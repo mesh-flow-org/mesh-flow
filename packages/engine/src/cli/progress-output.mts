@@ -4,6 +4,7 @@ import prettyBytes from 'pretty-bytes'
 
 /** What {@link progressOutput} writes to, such as `process.stderr`. */
 export interface ProgressStream {
+	/** Writes `text` as it is, without a line break of its own. */
 	write(text: string): unknown
 	/** How wide the terminal is, when it is one. */
 	readonly columns?: number
@@ -11,6 +12,7 @@ export interface ProgressStream {
 
 /** What {@link progressOutput} writes to, and how. */
 export interface ProgressOutputOptions {
+	/** Where the log and the progress go. */
 	readonly stream: ProgressStream
 	/**
 	 * Whether the stream is a terminal a line can be drawn again on: a task then shows as a bar that
@@ -25,25 +27,33 @@ export interface ProgressOutputOptions {
 
 /** Where the CLI writes what an engine reports: its log, a line at a time, and how far its long tasks have come. */
 export interface ProgressOutput {
+	/** Writes a line of the log, above the bar when one is drawn. */
 	readonly log: (line: string) => void
+	/** Shows an update of a long task, as a bar or as a line now and then. */
 	readonly progress: ProgressListener
 }
 
 /** What a task that isn't done showed so far. */
 interface ShownTask {
 	readonly startedAt: Date
-	latest: Progress
+	readonly latest: Progress
 	/** When it next shows a line, where nothing is drawn again. */
 	nextLineAt: Date
 }
 
 const defaultLineEvery = duration.of('10s')
 
-/** How often a bar is drawn again on its own, so the time it shows goes on while no update comes. */
-const drawEvery = duration.of('1s')
+/**
+ * How often the output looks at its tasks on its own: a bar is drawn again, so the time it shows
+ * goes on while no update comes, and a task due a line where nothing is drawn again gets it.
+ */
+const tickEvery = duration.of('1s')
 
 /** How many characters wide the bar itself is, between its brackets. */
-const barWidth = 20
+const barCharacters = 20
+
+/** A whole task, in percent. */
+const wholePercent = 100
 
 /** Moves to the start of the line and clears it, in a terminal. */
 const clearLine = '\r\u001B[2K'
@@ -69,6 +79,7 @@ export function progressOutput(options: ProgressOutputOptions): ProgressOutput {
 	const write = (text: string) => {
 		stream.write(text)
 	}
+	// One short of the width, so a terminal that wraps at its last column doesn't start a new line.
 	// A terminal that doesn't say how wide it is has no columns, or 0 of them.
 	const fitted = (line: string) => (stream.columns === undefined || stream.columns <= 0 ? line : line.slice(0, stream.columns - 1))
 	const drawBar = () => {
@@ -90,9 +101,9 @@ export function progressOutput(options: ProgressOutputOptions): ProgressOutput {
 			write(`${statusLine(task, moment)}\n`)
 		}
 	}
-	const keepTicking = () => {
+	const updateTicker = () => {
 		if (shown.size > 0 && ticker === undefined) {
-			ticker = setInterval(tick, (interactive ? drawEvery : lineEvery).to('ms'))
+			ticker = setInterval(tick, tickEvery.to('ms'))
 			// Drawing doesn't keep the process alive: a task that never ends is a bug elsewhere.
 			ticker.unref()
 		}
@@ -115,23 +126,26 @@ export function progressOutput(options: ProgressOutputOptions): ProgressOutput {
 			const startedAt = known?.startedAt ?? moment
 			shown.delete(update.task)
 			if (interactive) clearBar()
-			if (barTask === update.task) barTask = undefined
+			// The bar goes to the task that still runs and moved last, if there is one.
+			if (barTask === update.task) barTask = [...shown.keys()].at(-1)
 			write(`${endLine(update, startedAt, moment)}\n`)
 			if (interactive) drawBar()
-			keepTicking()
+			updateTicker()
 			return
 		}
 		if (known === undefined) {
 			shown.set(update.task, { startedAt: moment, latest: update, nextLineAt: lineEvery.after(moment) })
 			if (!interactive) write(`${update.task}.\n`)
 		} else {
-			known.latest = update
+			// Last in the map is the task that moved last.
+			shown.delete(update.task)
+			shown.set(update.task, { ...known, latest: update })
 		}
 		if (interactive) {
 			barTask = update.task
 			drawBar()
 		}
-		keepTicking()
+		updateTicker()
 	}
 
 	return { log, progress }
@@ -143,8 +157,8 @@ function barLine(task: ShownTask, moment: Date): string {
 	const elapsed = elapsedText(task.startedAt, moment)
 	const percent = percentOf(latest)
 	if (percent === undefined) return [latest.task, sizeText(latest), elapsed].filter((part) => part !== '').join('  ')
-	const filled = Math.floor((percent / 100) * barWidth)
-	const bar = `${'='.repeat(filled)}${filled < barWidth ? '>' : ''}`.padEnd(barWidth, ' ').slice(0, barWidth)
+	const filled = Math.floor((percent / wholePercent) * barCharacters)
+	const bar = `${'='.repeat(filled)}${filled < barCharacters ? '>' : ''}`.padEnd(barCharacters, ' ').slice(0, barCharacters)
 	return `${latest.task}  [${bar}]  ${String(percent)}%  ${sizeText(latest)}  ${elapsed}`
 }
 
@@ -167,15 +181,23 @@ function endLine(update: Progress, startedAt: Date, moment: Date): string {
 	return `${update.task}: done${size} in ${elapsed}.`
 }
 
-/** How far a task is, as a whole percentage short of done, when its total is known and not passed. */
-function percentOf({ doneBytes, totalBytes }: Progress): number | undefined {
-	if (totalBytes === undefined || totalBytes === 0 || doneBytes > totalBytes) return undefined
-	return Math.min(Math.floor((doneBytes / totalBytes) * 100), mostPercent)
+/** A task's total, when it's known and the task hasn't passed it: an estimate can be passed. */
+function knownTotalBytes({ doneBytes, totalBytes }: Progress): number | undefined {
+	return totalBytes === undefined || totalBytes === 0 || doneBytes > totalBytes ? undefined : totalBytes
+}
+
+/** How far a task is, as a whole percentage short of done, when its total is known. */
+function percentOf(update: Progress): number | undefined {
+	const totalBytes = knownTotalBytes(update)
+	if (totalBytes === undefined) return undefined
+	return Math.min(Math.floor((update.doneBytes / totalBytes) * wholePercent), mostPercent)
 }
 
 /** What a task did so far: `512 MB of 1.2 GB`, or `512 MB` without a total, or nothing when it counts no bytes. */
-function sizeText({ doneBytes, totalBytes }: Progress): string {
-	if (totalBytes === undefined || totalBytes === 0 || doneBytes > totalBytes) return doneBytes > 0 ? prettyBytes(doneBytes) : ''
+function sizeText(update: Progress): string {
+	const { doneBytes } = update
+	const totalBytes = knownTotalBytes(update)
+	if (totalBytes === undefined) return doneBytes > 0 ? prettyBytes(doneBytes) : ''
 	return `${prettyBytes(doneBytes)} of ${prettyBytes(totalBytes)}`
 }
 

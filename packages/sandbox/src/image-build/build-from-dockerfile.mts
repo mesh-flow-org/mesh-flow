@@ -4,6 +4,7 @@ import {
 	copySourcePath,
 	expandDockerfileValue,
 	followFileGrowth,
+	followTask,
 	isCopyPattern,
 	leavesBuildContext,
 	noProgress,
@@ -20,7 +21,7 @@ import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
 import { copyIntoFolder, copyOntoPath, copyScript } from './copy-script.mts'
 import { platformArguments } from './platform-arguments.mts'
-import { rootfsSize } from './rootfs-size.mts'
+import { rootfsBytes } from './rootfs-bytes.mts'
 import { workdirScript } from './workdir-script.mts'
 
 /** The line a step from the base image's config is on: it's on none of the Dockerfile's. */
@@ -112,7 +113,14 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 		}
 	}
 
-	const totalBytes = await rootfsSize(sandbox, [...buildMounts, ...sandbox.backendFolders], abortSignal)
+	log('Packing the image.')
+	// Counting can take a while on a big image too, so it's a task of its own.
+	const totalBytes = await followTask({
+		task: 'Sizing the root filesystem',
+		work: rootfsBytes(sandbox, [...buildMounts, ...sandbox.backendFolders], abortSignal),
+		progress,
+		abortSignal,
+	})
 	await followFileGrowth({
 		file: path.join(sandbox.outputFolder, layerFile),
 		task: 'Packing the root filesystem',

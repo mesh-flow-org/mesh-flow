@@ -10,6 +10,7 @@ import { afterRunScript } from '../../src/image-build/after-run-script.mts'
 import { buildFromDockerfile, type BuildCommand, type BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
 import { scriptName, shell } from '../../src/image-build/build-shell.mts'
 import { copyIntoFolder, copyOntoPath } from '../../src/image-build/copy-script.mts'
+import { rootfsBytesScript } from '../../src/image-build/rootfs-bytes.mts'
 import { configOf } from '../support/oci-archives.mts'
 
 const execFileAsync = promisify(execFile)
@@ -95,13 +96,13 @@ describe('buildFromDockerfile', () => {
 		expect(commands.at(-1)?.command).toEqual(expect.arrayContaining(['tar', '--exclude=./.backend']))
 	})
 
-	test('reports packing the image, the root filesystem with the size du gives first', async ({ abortSignal }) => {
+	test('reports packing the image, after sizing the root filesystem with du', async ({ abortSignal }) => {
 		// Arrange
 		const { sandbox } = await recordingSandbox()
 		const sized: BuildSandbox = {
 			...sandbox,
 			run: async (command, runAbortSignal) =>
-				command.command.join(' ').includes('du -s') ? { output: 'bytes 4096\n' } : sandbox.run(command, runAbortSignal),
+				command.command.includes(rootfsBytesScript) ? { output: 'bytes 4096\n' } : sandbox.run(command, runAbortSignal),
 		}
 		const updates: Progress[] = []
 
@@ -119,9 +120,15 @@ describe('buildFromDockerfile', () => {
 		})
 
 		// Assert
-		expect(updates[0]).toEqual({ task: 'Packing the root filesystem', doneBytes: 0, totalBytes: 4096, state: 'running' })
+		expect(updates).toContainEqual({ task: 'Packing the root filesystem', doneBytes: 0, totalBytes: 4096, state: 'running' })
 		const ends = updates.filter(({ state }) => state !== 'running').map(({ task }) => task)
-		expect(ends).toEqual(['Packing the root filesystem', 'Copying the layer', 'Hashing the layer', 'Writing the image archive'])
+		expect(ends).toEqual([
+			'Sizing the root filesystem',
+			'Packing the root filesystem',
+			'Copying the layer',
+			'Hashing the layer',
+			'Writing the image archive',
+		])
 	})
 
 	test('runs each step with what the steps before it set, and packs the image with what they leave', async ({ abortSignal }) => {
