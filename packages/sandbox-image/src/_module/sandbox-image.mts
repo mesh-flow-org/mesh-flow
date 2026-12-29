@@ -20,6 +20,7 @@ export { startBuildProxy, type BuildProxy, type BuildProxyEndpoints, type BuildP
 export { contextFileMode, contextFolderMode } from '../context-mode.mts'
 export { copySourcePath, isCopyPattern, leavesBuildContext } from '../copy-source.mts'
 export type { Dockerfile, DockerfileStep } from '../dockerfile.mts'
+export { expandDockerfileValue } from '../dockerfile-value.mts'
 export { forwarderAddress, forwarderBinary, proxyEnvironment, type ForwarderArchitecture } from '../forwarder.mts'
 export { dockerHub, parseImageName, pinnedImage, type ImageName } from '../image-name.mts'
 export { imageSourceHash } from '../image-source-hash.mts'

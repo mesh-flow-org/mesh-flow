@@ -3,12 +3,13 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
-import { readDockerfile, type Dockerfile } from '@mesh-flow/sandbox-image'
+import { ociArchitecture, readDockerfile, type Dockerfile } from '@mesh-flow/sandbox-image'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { buildFromDockerfile, type BuildCommand, type BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
 import { shell } from '../../src/image-build/build-shell.mts'
-import { copyIntoFolder } from '../../src/image-build/copy-script.mts'
+import { copyIntoFolder, copyOntoPath } from '../../src/image-build/copy-script.mts'
+import { endProcessesScript } from '../../src/image-build/end-processes-script.mts'
 import { configOf } from '../support/oci-archives.mts'
 
 const execFileAsync = promisify(execFile)
@@ -117,10 +118,57 @@ describe('buildFromDockerfile', () => {
 			groupId: 0,
 			network: true,
 		})
-		expect(commands[5]).toMatchObject({ command: ['tool', '--version'], userId: 1000, groupId: 50, network: true })
+		expect(commands[6]).toMatchObject({ command: ['tool', '--version'], userId: 1000, groupId: 50, network: true })
 		expect(await configOf(archive, abortSignal)).toMatchObject({
 			config: { Env: ['PATH=/opt/tool/bin:/usr/bin', 'BASE=yes', 'TOOL_HOME=/opt/tool'], WorkingDir: '/opt/tool', User: 'app:staff' },
 		})
+	})
+
+	test('ends what a RUN leaves running, as root and without the network', async ({ abortSignal }) => {
+		// Arrange
+		const { sandbox, commands } = await recordingSandbox({ baseUser: '101' })
+
+		// Act
+		const { building } = await buildOf(dockerfileOf('FROM node:26-slim\nRUN service start\n'), sandbox, abortSignal)
+		await building
+
+		// Assert
+		const [run, end] = commands.slice(-3)
+		expect(run?.command).toEqual([...shell, 'service start'])
+		expect(end).toMatchObject({ command: [...shell, endProcessesScript], userId: 0, network: false })
+	})
+
+	test('gives the platform arguments a value once an ARG names them, unless it has a default', async ({ abortSignal }) => {
+		// Arrange
+		const text = 'FROM node:26-slim\nARG TARGETARCH\nARG TARGETOS=other\nARG UNSET\nRUN true\n'
+		const { sandbox, commands } = await recordingSandbox()
+
+		// Act
+		const { building } = await buildOf(dockerfileOf(text), sandbox, abortSignal)
+		await building
+
+		// Assert
+		expect(commands[0]?.environment).toEqual({ PATH: '/usr/bin', BASE: 'yes', TARGETARCH: ociArchitecture(), TARGETOS: 'other' })
+	})
+
+	test('copies the one file a pattern matches onto the destination, and several into it', async ({ abortSignal }) => {
+		// Arrange
+		const context = await temporaryDirectory()
+		for (const file of ['app-1.jar', 'a.txt', 'b.txt']) await writeFile(path.join(context, file), '')
+		const { sandbox, commands } = await recordingSandbox()
+
+		// Act
+		const { building } = await buildOf(
+			dockerfileOf('FROM node:26-slim\nCOPY app-*.jar /app.jar\nCOPY *.txt /texts\n'),
+			sandbox,
+			abortSignal,
+			context,
+		)
+		await building
+
+		// Assert
+		expect(scriptArgumentsOf(commands[0])).toEqual([copyOntoPath, '/app.jar', 'app-1.jar'])
+		expect(scriptArgumentsOf(commands[1])).toEqual([copyIntoFolder, '/texts', 'a.txt', 'b.txt'])
 	})
 
 	test("runs RUN steps as the base image's user, and WORKDIR and COPY as root, with the WORKDIR that user's", async ({ abortSignal }) => {

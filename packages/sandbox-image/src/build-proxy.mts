@@ -50,8 +50,8 @@ const windowsPipes = '\\\\.\\pipe\\'
 const loopback = '127.0.0.1'
 
 /**
- * Starts the proxy every build step reaches the network through, as `HTTP_PROXY` and
- * `HTTPS_PROXY`: `CONNECT` tunnels for HTTPS and any other TCP, and plain HTTP requests in absolute
+ * Starts the proxy every build step reaches the network through: on gVisor as `HTTP_PROXY` and
+ * `HTTPS_PROXY`, on microsandbox for every connection. It takes `CONNECT` tunnels for HTTPS and any other TCP, and plain HTTP requests in absolute
  * form. It resolves each host itself and asks the check before it connects, so a build reaches only
  * what the check allows, by the addresses it checked. Its socket goes in a folder of its own, right
  * in the system's temporary folder, since a Unix socket's path has to be short.

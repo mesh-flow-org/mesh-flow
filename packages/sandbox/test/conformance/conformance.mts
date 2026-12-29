@@ -5,7 +5,7 @@ import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
-import { baseImageDigest, pinnedImage, writeOciArchive } from '@mesh-flow/sandbox-image'
+import { baseImageDigest, ociArchitecture, pinnedImage, writeOciArchive } from '@mesh-flow/sandbox-image'
 import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { afterAll, describe, expect, onTestFinished, test } from 'vitest'
 import ts from 'typescript'
@@ -63,8 +63,8 @@ const buildStops = duration.of('30s')
 /** How long a build step runs before the tests that stop a build halfway stop it. */
 const stepRunsFor = duration.of('2s')
 
-/** The hash the image built from a Dockerfile is named by: any will do, as nothing else builds it. */
-const builtImageHash = 'e'.repeat(64)
+/** The tag the image built from a Dockerfile is named by: any will do, as nothing else builds it. */
+const builtImageTag = 'e'.repeat(64)
 
 /** How long a test's build proxy may live: longer than any build test runs. */
 const buildProxyLifetime = duration.of('20m')
@@ -363,7 +363,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 						'COPY scripts/ /opt/scripts/',
 						'COPY ["with space.txt", "/spaced/"]',
 						'COPY config/* /etc/app/',
-						// The image's /bin is a link to usr/bin, which a COPY writes through, as Docker does.
+						// The image's /bin is a link to usr/bin, which a COPY keeps, and writes through.
 						'COPY overlay/ /',
 						'RUN echo "$GREETING, $TOOL" > built && cat greeting.txt >> built',
 						`RUN node -e "fetch('https://registry.npmjs.org/-/ping').then((response) => console.log(response.status))" > reached`,
@@ -371,11 +371,19 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 						'WORKDIR /tmp/made-for-nobody',
 						'RUN id -u > /tmp/uid && touch written-by-nobody',
 						'USER root',
+						// What a step leaves running ends with it.
+						'RUN (while :; do echo on >> /tmp/left-running; sleep 0.1; done) > /dev/null 2>&1 &',
+						'RUN rm -f /tmp/left-running && sleep 1 && test ! -e /tmp/left-running',
+						'ARG TARGETARCH',
+						'RUN echo "$TARGETARCH" > /tmp/architecture',
+						// One match goes onto the path, and through a link there onto the file it leads to.
+						'RUN touch /opt/real && ln -s real /opt/link',
+						'COPY greeting.* /opt/link',
 						'',
 					].join('\n'),
 				)
 				const archive = path.join(scratch, 'image.tar')
-				const reference = builtImageReference(builtImageHash)
+				const reference = builtImageReference(builtImageTag)
 				const log: string[] = []
 				const proxyLog: string[] = []
 				const proxy = await testBuildProxy(timeout(buildProxyLifetime), (line) => proxyLog.push(line))
@@ -402,6 +410,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				const reached = await sandbox.exec(['cat', '/workspace/reached'], { abortSignal: timeout() })
 				const tool = await sandbox.exec(['/opt/scripts/tool.sh'], { abortSignal: timeout() })
 				const overlay = await sandbox.exec(['sh', '-c', 'readlink /bin && cat /usr/bin/overlay.txt'], { abortSignal: timeout() })
+				const linked = await sandbox.exec(['sh', '-c', 'readlink /opt/link && cat /opt/real /tmp/architecture'], { abortSignal: timeout() })
 				const environment = await sandbox.exec(['sh', '-c', 'echo "$TOOL $GREETING"'], { abortSignal: timeout() })
 				await sandbox.destroy(timeout())
 
@@ -411,9 +420,10 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect((await layerEntries(archive, timeout())).filter((entry) => entry.includes('.mesh-flow'))).toEqual([])
 				expect(tool.stdout).toBe('tool ran\n')
 				expect(overlay.stdout).toBe('usr/bin\nthrough the link\n')
+				expect(linked.stdout).toBe(`real\nfrom the context\n${ociArchitecture()}\n`)
 				// ENV stays in the image, and an ARG only in the build.
 				expect(environment.stdout).toBe('installed \n')
-				expect(log).toContain('Step 10 of 15: line 11, RUN')
+				expect(log).toContain('Step 10 of 21: line 11, RUN')
 				// A RUN reaches the internet only through the build proxy.
 				expect(reached.stdout).toBe('200\n')
 				// microsandbox tunnels to the address the VM resolved; the proxy goes by the name in the TLS handshake.

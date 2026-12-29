@@ -1,5 +1,6 @@
 import { Arg, Copy, DockerfileParser, Env, ModifiableInstruction, Run, type Instruction } from 'dockerfile-ast'
 import type { Dockerfile, DockerfileStep } from './dockerfile.mts'
+import { dockerfileValueProblem } from './dockerfile-value.mts'
 import { dockerfileLines, endsInTwoBackslashes, joinContinuations, textIn, type DockerfileRange } from './dockerfile-text.mts'
 
 /** What {@link readDockerfile} makes of a Dockerfile: the file, or each line it can't take. */
@@ -38,7 +39,8 @@ const leftOut: Readonly<Record<string, string>> = {
  *
  * The subset is one `FROM` without flags, a stage name or variables; `RUN` without flags or
  * heredocs; `COPY` without flags, heredocs, quotes, escapes or variables, of paths in the build
- * context; and `WORKDIR`, `USER`, `ENV` and `ARG`. No parser directives such as `# syntax=`,
+ * context; and `WORKDIR`, `USER`, `ENV` and `ARG`, with variables as `$NAME`, `${NAME}`, `${NAME:-word}` and
+ * `${NAME:+word}`. No parser directives such as `# syntax=`,
  * and no line that ends in two backslashes.
  *
  * ```ts
@@ -111,7 +113,7 @@ function doubleBackslashProblems(lines: readonly string[]): string[] {
 
 type Problem = { readonly problem: string }
 
-/** Characters that mean a `COPY` path is quoted, escaped or holds a variable. */
+/** Characters that mean a `COPY` path or a variable's name is quoted, escaped or holds a variable. */
 const quoteEscapeOrVariable = /["'$\\]/
 
 /** The image a `FROM` names, or why it's outside the subset. */
@@ -154,9 +156,11 @@ function stepsOf(instruction: Instruction, keyword: string, line: number, lines:
 			return [{ kind: 'copy', sources: listed.slice(0, -1), destination, line }]
 		}
 		case 'WORKDIR':
-			return content === '' ? { problem: 'WORKDIR names no folder.' } : [{ kind: 'workdir', path: content, line }]
+			if (content === '') return { problem: 'WORKDIR names no folder.' }
+			return valueProblem('WORKDIR', content) ?? [{ kind: 'workdir', path: content, line }]
 		case 'USER':
-			return content === '' ? { problem: 'USER names no user.' } : [{ kind: 'user', user: content, line }]
+			if (content === '') return { problem: 'USER names no user.' }
+			return valueProblem('USER', content) ?? [{ kind: 'user', user: content, line }]
 		case 'ENV': {
 			const variables: Record<string, string> = {}
 			const properties = instruction instanceof Env ? instruction.getProperties() : []
@@ -165,7 +169,10 @@ function stepsOf(instruction: Instruction, keyword: string, line: number, lines:
 				const valueRange = property.getValueRange()
 				if (name === '') return { problem: 'ENV names each variable it sets, such as NAME=value.' }
 				if (valueRange === null) return { problem: `ENV gives each variable a value: give ${name} one, such as ${name}=value.` }
-				variables[name] = asWritten(valueRange)
+				const value = asWritten(valueRange)
+				const problem = nameProblem('ENV', name) ?? valueProblem('ENV', value)
+				if (problem !== undefined) return problem
+				variables[name] = value
 			}
 			return Object.keys(variables).length === 0 ? { problem: 'ENV sets no variable.' } : [{ kind: 'env', variables, line }]
 		}
@@ -173,14 +180,31 @@ function stepsOf(instruction: Instruction, keyword: string, line: number, lines:
 			const properties = instruction instanceof Arg ? instruction.getProperties() : []
 			if (properties.length === 0) return { problem: 'ARG names no variable.' }
 			if (properties.some((property) => property.getName() === '')) return { problem: 'ARG names each variable, such as NAME=default.' }
-			return properties.map((property) => {
+			const buildArguments = properties.map((property) => {
 				const valueRange = property.getValueRange()
-				return { kind: 'arg', name: property.getName(), defaultValue: valueRange === null ? undefined : asWritten(valueRange), line }
+				return { name: property.getName(), defaultValue: valueRange === null ? undefined : asWritten(valueRange) }
 			})
+			for (const { name, defaultValue = '' } of buildArguments) {
+				const problem = nameProblem('ARG', name) ?? valueProblem('ARG', defaultValue)
+				if (problem !== undefined) return problem
+			}
+			return buildArguments.map((buildArgument) => ({ kind: 'arg', ...buildArgument, line }))
 		}
 		default:
 			return { problem: `${keyword} isn't an instruction mesh-flow knows.` }
 	}
+}
+
+/** Why the name of a variable that `keyword` sets is refused, if it is. */
+function nameProblem(keyword: string, name: string): Problem | undefined {
+	if (!quoteEscapeOrVariable.test(name)) return undefined
+	return { problem: `${keyword} takes no quotes, escapes or variables in the name of a variable, such as ${name}.` }
+}
+
+/** Why a value of `keyword`'s is refused, if it is. */
+function valueProblem(keyword: string, value: string): Problem | undefined {
+	const problem = dockerfileValueProblem(value)
+	return problem === undefined ? undefined : { problem: `${keyword} ${value} can't be read: ${problem}` }
 }
 
 /** Why a `COPY` with the flag `flag` is refused, and what to write instead. */

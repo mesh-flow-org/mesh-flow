@@ -1,6 +1,6 @@
 import { abortable } from '../abortable.mts'
 import type { BackendLifetime } from '../backend-lifetime.mts'
-import { imageWorkQueue } from '../image-work-queue.mts'
+import { keyedWorkQueue } from '../keyed-work-queue.mts'
 
 /** Starts a build once the backend's build before it has settled, cleanup included. */
 export type BuildTurn = (abortSignal: AbortSignal, build: () => Promise<void>) => Promise<void>
@@ -14,6 +14,6 @@ const buildsQueue = 'builds'
  * doesn't start; a build that started stops on its own signal.
  */
 export function oneBuildAtATime(lifetime: BackendLifetime): BuildTurn {
-	const queue = imageWorkQueue(lifetime)
+	const queue = keyedWorkQueue(lifetime)
 	return (abortSignal, build) => abortable(queue(buildsQueue, abortSignal, build), abortSignal)
 }

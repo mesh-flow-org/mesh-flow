@@ -26,8 +26,8 @@ export interface BackendImageBuild {
 	/** How much memory the build sandbox has, in MB. */
 	readonly memoryMb: number
 	/**
-	 * The build proxy, the build sandbox's only way out: the sandbox has no network of its own, and
-	 * each `RUN` reaches what the proxy lets through, as `HTTP_PROXY` and `HTTPS_PROXY`.
+	 * The build proxy, the build sandbox's only way out: a `RUN` reaches what the proxy lets through. On
+	 * gVisor `HTTP_PROXY` and `HTTPS_PROXY` point at it; on microsandbox every connection of the VM goes to it.
 	 */
 	readonly proxy: BuildProxyEndpoints
 	/** Hears what the build does, a line at a time, such as the engine's log. */
