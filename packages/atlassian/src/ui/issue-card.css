@@ -1,0 +1,163 @@
+/*
+ * Jira's own colours and corners, since the page's tokens have only greys and no corners. Spacing
+ * comes from the tokens.
+ */
+.atlassian-issue-card {
+	--issue-surface: #ffffff;
+	--issue-border: #dfe1e6;
+	--issue-hover-surface: #f4f5f7;
+	--issue-text: #172b4d;
+	--issue-subtle-text: #5e6c84;
+	--issue-neutral-background: #dfe1e6;
+	--issue-neutral-text: #42526e;
+	--issue-progress-background: #deebff;
+	--issue-progress-text: #0747a6;
+	--issue-done-background: #e3fcef;
+	--issue-done-text: #006644;
+	--issue-avatar-background: #0052cc;
+	--issue-avatar-text: #ffffff;
+	--issue-avatar-size: 1.5rem;
+	--issue-chip-radius: 3px;
+
+	@media (prefers-color-scheme: dark) {
+		--issue-surface: #22272b;
+		--issue-border: #38414a;
+		--issue-hover-surface: #2c333a;
+		--issue-text: #dee4ea;
+		--issue-subtle-text: #9fadbc;
+		--issue-neutral-background: #454f59;
+		--issue-neutral-text: #dee4ea;
+		--issue-progress-background: #09326c;
+		--issue-progress-text: #cce0ff;
+		--issue-done-background: #164b35;
+		--issue-done-text: #baf3db;
+	}
+
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-s);
+	padding: var(--space-s) var(--space-m);
+	border: 1px solid var(--issue-border);
+	border-radius: 4px;
+	background: var(--issue-surface);
+	box-shadow: 0 1px 2px rgb(9 30 66 / 25%);
+	color: var(--issue-text);
+	overflow-wrap: anywhere;
+	text-decoration: none;
+
+	&:any-link:hover {
+		background: var(--issue-hover-surface);
+	}
+
+	.issue-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-xs) var(--space-s);
+	}
+
+	.issue-header,
+	.issue-footer {
+		color: var(--issue-subtle-text);
+		font-size: var(--font-size-small);
+	}
+
+	.issue-key {
+		font-weight: 600;
+	}
+
+	/* At the right end of their row. */
+	.issue-status,
+	.issue-people {
+		margin-left: auto;
+	}
+
+	/* Grey, unless a rule below colours its category: for to do, and for a status without one. */
+	.issue-status {
+		padding: 0 var(--space-xs);
+		border-radius: var(--issue-chip-radius);
+		background: var(--issue-neutral-background);
+		color: var(--issue-neutral-text);
+		font-weight: 700;
+		text-transform: uppercase;
+	}
+
+	.issue-status-in-progress {
+		background: var(--issue-progress-background);
+		color: var(--issue-progress-text);
+	}
+
+	.issue-status-done {
+		background: var(--issue-done-background);
+		color: var(--issue-done-text);
+	}
+
+	.issue-label {
+		padding: 0 var(--space-xs);
+		border-radius: var(--issue-chip-radius);
+		background: var(--issue-neutral-background);
+		color: var(--issue-neutral-text);
+	}
+
+	.issue-avatar {
+		width: var(--issue-avatar-size);
+		border-radius: 50%;
+		background: var(--issue-avatar-background);
+		color: var(--issue-avatar-text);
+		font-size: 0.7rem;
+		font-weight: 600;
+		line-height: var(--issue-avatar-size);
+		text-align: center;
+	}
+
+	.issue-icon {
+		width: 1rem;
+		height: 1rem;
+		border-radius: var(--issue-chip-radius);
+	}
+
+	.issue-type-bug {
+		background: #e5493a
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='4' fill='white'/%3E%3C/svg%3E");
+	}
+
+	.issue-type-epic {
+		background: #904ee2
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9 2.5 4 9h3.5L7 13.5 12 7H8.5z' fill='white'/%3E%3C/svg%3E");
+	}
+
+	.issue-type-story {
+		background: #63ba3c
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 3.5h6v9L8 9.7l-3 2.8z' fill='white'/%3E%3C/svg%3E");
+	}
+
+	.issue-type-subtask {
+		background: #4bade8
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 3.5h6v6h-6z' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M7 7h5.5v5.5H7z' fill='white'/%3E%3C/svg%3E");
+	}
+
+	.issue-type-task {
+		background: #4bade8
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4.5 8.3 2.4 2.4 4.6-5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+
+	.issue-priority-highest {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 8 5-4 5 4M3 13l5-4 5 4' fill='none' stroke='%23cd1317' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+
+	.issue-priority-high {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 10.5 5-4 5 4' fill='none' stroke='%23e9494a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+
+	.issue-priority-medium {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6h10M3 10.5h10' fill='none' stroke='%23e97f33' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+
+	.issue-priority-low {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 4 5-4' fill='none' stroke='%232684ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+
+	.issue-priority-lowest {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 3.5 5 4 5-4M3 8.5l5 4 5-4' fill='none' stroke='%230065ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	}
+}

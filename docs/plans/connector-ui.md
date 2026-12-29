@@ -1,7 +1,7 @@
 # Plan: connector UI in the run view
 
-Status: agreed 2026-12-28, for [issue #89](https://github.com/mesh-flow-org/mesh-flow/issues/89).
-Changes the UI plan's "Connectors don't ship UI" ([ui.md](ui.md), section 4).
+Status: agreed and built 2026-12-28, for [issue #89](https://github.com/mesh-flow-org/mesh-flow/issues/89).
+Replaces the UI plan's earlier "Connectors don't ship UI" ([ui.md](ui.md), section 4, now updated).
 
 ## Goal
 
@@ -13,8 +13,8 @@ built for.
 Done when:
 
 - `jiraIssue` called from code (what `jira.collect` runs) renders as a Jira card: key, type,
-  status, summary, assignee and labels, always shown in full. The whole card is one link that opens
-  the issue in Jira in a new tab.
+  status, priority, summary, assignee and labels, always shown in full. The whole card is one link
+  that opens the issue in Jira in a new tab.
 - An event whose data fails the view's schema, and a view that throws, both show the generic bar
   (tested).
 - A connector without a `./ui` export behaves exactly as today.
@@ -39,8 +39,9 @@ Done when:
   plugin (it needs `configResolved` and writes `config.base` into each stylesheet's `href`), so
   tsdown can't run it. The CSP already allows inline styles (`style-src 'unsafe-inline'`), which
   covers a style element. The connector keeps its CSS in a `.css` file, imported as a string with
-  tsdown's `?inline`, and its rules sit under one root class. Not StyleX: a second styling system
-  for one card, and it expects the app to compile libraries' styles, while the UI is prebuilt.
+  `?inline` (tsdown's own CSS plugin, `@tsdown/css`), and its rules sit under one root class. Not
+  StyleX: a second styling system for one card, and it expects the app to compile libraries'
+  styles, while the UI is prebuilt.
 
 ## What gets built
 
@@ -56,8 +57,9 @@ its view. It lands on the call's `-succeeded` event as `display`, next to `resul
   sandbox on the checked output, so the host side doesn't change.
 - Without `display`, nothing changes. Calls from agents get it too (their chips).
 
-For `jiraIssue`, `display` returns `{ key, type, status, summary, assignee, labels, url }`, all
-already in its output.
+For `jiraIssue`, `display` returns `{ key, type, status, statusCategory, priority, summary, assignee,
+labels, url }`, all in its output. `statusCategory` (to do, in progress, done) is new there: Jira
+colours a status by it, and a site names its statuses itself.
 
 ### 2. The contract (`@mesh-flow/ui/connector`)
 
@@ -97,9 +99,10 @@ export const ui = connectorUi({
 
 - Source in `src/_module/ui.mts`, one more tsdown entry, built for the browser (`platform:
   'browser'`, its own config entry) into `dist/ui.mjs`.
-- What it shares with the UI is external: `@rooted/*` and `zod`, peer dependencies pinned to the
-  UI's exact versions, resolved through the UI's import map. Any other dependency a view needs is
-  bundled into `ui.mjs`, since the import map only knows the UI's own modules.
+- What it shares with the UI is external: `@rooted/components`, a peer dependency pinned to
+  the UI's exact version and optional, since only the UI needs it, and `zod`, the dependency the
+  connector has already. Both resolve through the UI's import map. Any other dependency a view
+  needs is bundled into `ui.mjs`, since the import map only knows the UI's own modules.
 - `package.json` gets a `./ui` export.
 - The view writes data with `textContent` only, never HTML: events are written in the sandbox and
   can carry injected text. The Jira card is one `<a target="_blank" rel="noopener noreferrer">`
@@ -138,8 +141,9 @@ Page:
 
 ### 5. Atlassian
 
-`ShownIssue`, `display` on `getIssue`, and `IssueCard` with its CSS in the wireframe look, using
-the UI's tokens through `var(--…)`. The first and only view in this step.
+`ShownIssue`, `display` on `getIssue`, and `IssueCard`, with its CSS in the look of Jira's own
+cards, light and dark: spacing from the UI's tokens through `var(--…)`, Jira's colours and corners
+its own. The first and only view in this step.
 
 ## Not in this step
 
@@ -163,7 +167,7 @@ the UI's tokens through `var(--…)`. The first and only view in this step.
   connector view without a CSP error).
 - Atlassian: `display` on a full issue picks the fields and stays under the cap; a non-`https:` URL
   renders the card without a link.
-- One Playwright screenshot of the Jira card, next to the existing UI screenshots.
+- One Playwright test and screenshot of the built Jira card, next to the existing UI ones.
 
 ## Delivery
 

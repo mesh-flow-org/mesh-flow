@@ -1,8 +1,9 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { connectorSettingsFileName, openConnectorSettings } from '@mesh-flow/engine'
 import { temporaryDirectory } from '@mesh-flow/test-support'
+import { z } from 'zod'
 
 /** A connector package a test installs. */
 export interface FixtureConnector {
@@ -33,4 +34,20 @@ export async function installConnectors(home: string, connectors: readonly Fixtu
 		await settings.add(name, duration.of('10s').toAbortSignal())
 	}
 	return from
+}
+
+/** The parts of a connector's package.json that say what its views need. */
+const Manifest = z.object({ name: z.string(), peerDependencies: z.record(z.string(), z.string()) })
+
+/**
+ * The connector in `packages/<folder>` with its views as `pnpm build` makes them. Read from there and
+ * not depended on, since the connector depends on this package.
+ */
+export async function builtConnector(folder: string): Promise<FixtureConnector> {
+	const root = new URL(`../../../${folder}/`, import.meta.url)
+	const { name, peerDependencies } = Manifest.parse(JSON.parse(await readFile(new URL('package.json', root), 'utf8')))
+	const ui = await readFile(new URL('dist/ui.mjs', root), 'utf8').catch((error: unknown) => {
+		throw new Error(`Build ${name} first: pnpm --filter ${name} build`, { cause: error })
+	})
+	return { name, ui, peerDependencies }
 }

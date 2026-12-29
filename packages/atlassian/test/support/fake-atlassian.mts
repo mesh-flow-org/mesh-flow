@@ -291,7 +291,7 @@ function rendered(issue: FakeIssue) {
 		fields: {
 			summary: issue.summary,
 			issuetype: { name: issue.type },
-			status: { name: issue.status },
+			status: { name: issue.status, statusCategory: { key: 'new' } },
 			priority: { name: 'High' },
 			assignee: null,
 			reporter: { displayName: 'Rita Reporter' },

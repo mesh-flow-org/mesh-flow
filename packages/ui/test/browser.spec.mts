@@ -5,7 +5,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { describe, expect, onTestFinished, test as baseTest } from 'vitest'
 import { serveUiFrom } from '../src/_module/server.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
-import { installConnectors, type FixtureConnector } from './support/fixture-connector.mts'
+import { builtConnector, installConnectors, type FixtureConnector } from './support/fixture-connector.mts'
 import { takeScreenshot } from './support/screenshot.mts'
 import { serveSignInPage } from './support/sign-in-page.mts'
 import {
@@ -138,12 +138,18 @@ const dice = { name: '@mesh-flow/dice', ui: diceUi, peerDependencies: { '@rooted
 
 const eventAt = '2026-11-23T08:00:00.000Z'
 
+/** Where a box on the page ends, on the right. */
+function rightOf(box: { readonly x: number; readonly width: number } | null): number {
+	if (box === null) throw new Error("It isn't on the page")
+	return box.x + box.width
+}
+
 /** The events of a call from code of `tool`, which gave `display`. */
-function callEvents(position: number, tool: string, display: unknown) {
+function callEvents(position: number, tool: string, display: unknown, title = `Called ${tool}`) {
 	const id = `1-${String(position)}`
 	return [
 		{ id, type: 'tool-call', at: eventAt, tool, from: 'code', input: { tool } },
-		{ id: `${id}0`, type: 'tool-call-succeeded', at: eventAt, parentId: id, title: `Called ${tool}`, result: `result of ${tool}`, display },
+		{ id: `${id}0`, type: 'tool-call-succeeded', at: eventAt, parentId: id, title, result: `result of ${tool}`, display },
 	]
 }
 
@@ -395,6 +401,60 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(halfCards).toBe(0)
 		// Only the broken view's own error: the import map and the styles pass the page's policy.
 		expect(problems).toEqual([expect.stringContaining('The view broken-card failed')])
+	})
+
+	test('shows a Jira issue as a card that opens it in a new tab', async ({ browser }) => {
+		// Arrange
+		const title = 'Read PROJ-123 from Jira'
+		// Without a place to break, so the card has to break it itself.
+		const longLabel = 'dice'.repeat(100)
+		const issue = {
+			key: 'PROJ-123',
+			url: 'https://example.atlassian.net/browse/PROJ-123',
+			type: 'Bug',
+			status: 'In Progress',
+			statusCategory: 'in-progress',
+			priority: 'High',
+			summary: 'The dice roll a 7',
+			assignee: 'Ada Vermeer',
+			labels: ['dice', 'web'],
+		}
+		const { page, url } = await openUi(browser, {
+			installed: [await builtConnector('atlassian')],
+			runs: [
+				{
+					status: 'succeeded',
+					// The address is written in the sandbox, so it can be anything.
+					events: [
+						...callEvents(1, 'jiraIssue', issue, title),
+						...callEvents(2, 'jiraIssue', { ...issue, url: 'javascript:alert(1)', labels: [longLabel] }, title),
+					],
+				},
+			],
+		})
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${standInRunId(1)}/`, url).href)
+		const card = page.getByRole('link', { name: /PROJ-123/ })
+		await card.waitFor()
+		await takeScreenshot(page, 'run-jira-card')
+		const text = await card.textContent()
+		const [href, target, relationship] = await Promise.all(['href', 'target', 'rel'].map((name) => card.getAttribute(name)))
+		const cards = await page.locator('.atlassian-issue-card').count()
+		const titles = await page.getByText(title).count()
+		const links = await page.locator('a.atlassian-issue-card').count()
+		const cardBox = await page.locator('div.atlassian-issue-card').boundingBox()
+		const labelBox = await page.getByText(longLabel).boundingBox()
+
+		// Assert
+		for (const shown of ['PROJ-123', 'Bug', 'In Progress', 'The dice roll a 7', 'High', 'Ada Vermeer', 'dice', 'web'])
+			expect(text).toContain(shown)
+		expect([href, target, relationship]).toEqual([issue.url, '_blank', 'noopener noreferrer'])
+		expect(cards).toBe(2)
+		expect(titles).toBe(2)
+		expect(links).toBe(1)
+		expect(rightOf(labelBox)).toBeLessThan(rightOf(cardBox))
 	})
 
 	test('keeps a view that was still loading when the run changed', async ({ browser }) => {
