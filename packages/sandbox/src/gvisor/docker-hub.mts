@@ -32,7 +32,10 @@ export interface Repository {
  */
 export function parseImage(image: string): { name: string; reference: string } {
 	const { registry, repository, reference } = parseImageName(image)
-	if (registry !== dockerHub) throw new Error(`Only Docker Hub images are supported on gVisor, not ${image}.`)
+	if (registry !== dockerHub)
+		throw new Error(
+			`Only Docker Hub images are supported on gVisor, not ${image}: use one from Docker Hub, or deploy where microsandbox runs.`,
+		)
 	return { name: repository, reference }
 }
 

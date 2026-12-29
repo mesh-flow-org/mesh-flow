@@ -87,7 +87,8 @@ async function upperCaseServer(): Promise<{ readonly port: number; readonly conn
 
 /**
  * An HTTP server that answers with `handler`, on IPv4 loopback, or on every interface for a test
- * that reaches it by the name `localhost`, which may resolve to IPv6 first. It closes once the test is done.
+ * that reaches it by the name `localhost`, which may resolve to IPv6 first. It closes once the
+ * test is done.
  */
 async function httpServer(handler: RequestListener, { everyInterface = false } = {}): Promise<{ readonly port: number }> {
 	const server = createHttpServer(handler)

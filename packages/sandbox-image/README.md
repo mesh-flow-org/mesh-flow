@@ -48,7 +48,10 @@ import { baseImageDigest, pinnedImage } from '@mesh-flow/sandbox-image'
 const abortSignal = duration.of('1m').toAbortSignal()
 const image = 'node:26-slim'
 const base = await baseImageDigest(image, abortSignal)
+// Offline, or a registry that wants a sign-in: the tag as it stands.
+if (!base.success) console.warn(base.problem)
 const pinned = base.success ? pinnedImage(image, base.digest) : image
+console.log(`Building on ${pinned}`)
 ```
 
 ## The build proxy

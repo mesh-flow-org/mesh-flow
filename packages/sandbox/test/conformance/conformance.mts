@@ -297,7 +297,8 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			expect((await backend.list(timeout())).map((held) => held.id)).not.toContain(sandbox.id)
 		})
 
-		// E2B builds templates itself, and the archive is made with GNU tar.
+		// E2B builds templates itself. Builds aren't tested on Windows and macOS yet: there the
+		// microsandbox CI job has no build tests (see the engine README).
 		const buildsImagesItself = name !== 'e2b' && process.platform === 'linux'
 
 		test.skipIf(!buildsImagesItself)(

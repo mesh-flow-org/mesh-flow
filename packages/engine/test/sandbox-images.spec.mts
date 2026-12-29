@@ -364,7 +364,10 @@ describe('sandboxImages', () => {
 		// Assert
 		const sandbox = await preparing
 		expect(await backend.hasImage(sandbox.image, abortSignal)).toBe(true)
-		expect(buildImage).toHaveBeenCalledWith(expect.objectContaining({ cpus: 1, memoryMb: 512 }))
+		const [request] = buildImage.mock.calls[0] ?? []
+		expect(request).toMatchObject({ cpus: 1, memoryMb: 512, baseDigest: pinnedDigest })
+		expect(request?.proxy.socket).toBeTypeOf('string')
+		expect(request?.abortSignal).toBeInstanceOf(AbortSignal)
 	})
 
 	test('refuses an image whose Node.js is too old, and removes it again', async ({ abortSignal }) => {
