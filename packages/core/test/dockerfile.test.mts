@@ -53,6 +53,17 @@ describe('dockerfile', () => {
 		for (const refusal of refusals) expect(refusal).toThrow(/has to be in the app's folder/)
 	})
 
+	test('refuses an empty path or context', () => {
+		// Arrange
+		const empty = [{ path: '' }, { path: 'Dockerfile', context: ' ' }]
+
+		// Act
+		const refusals = empty.map((options) => () => dockerfile(options))
+
+		// Assert
+		for (const refusal of refusals) expect(refusal).toThrow(/is empty: name a path in the app's folder/)
+	})
+
 	test('takes the network rules it is given, in their order', () => {
 		// Arrange
 		const network = [allowDebian(), allow('*.example.org', 'mirror.example.com'), deny('legacy.example.org')]

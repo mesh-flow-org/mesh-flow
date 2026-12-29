@@ -78,10 +78,11 @@ export function dockerfile(options: DockerfileOptions): DockerfileSandboxDescrip
 const windowsDrive = /^[a-z]:/i
 
 /** `relative` as a path in the app's folder, with `/` between folders; throws for one outside it. */
-function appRelative(relative: string, option: string): string {
+function appRelative(relative: string, optionName: string): string {
+	if (relative.trim() === '') throw new Error(`dockerfile's ${optionName} is empty: name a path in the app's folder.`)
 	const normalized = path.posix.normalize(relative.replaceAll('\\', '/'))
 	if (path.posix.isAbsolute(normalized) || windowsDrive.test(normalized) || normalized === '..' || normalized.startsWith('../')) {
-		throw new Error(`dockerfile's ${option} has to be in the app's folder, relative to it: ${relative}`)
+		throw new Error(`dockerfile's ${optionName} has to be in the app's folder, relative to it: ${relative}`)
 	}
 	return normalized
 }

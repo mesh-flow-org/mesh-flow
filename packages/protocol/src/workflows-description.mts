@@ -61,7 +61,7 @@ const sandboxResourceFields = {
 }
 
 /** A sandbox from an OCI image on a registry, such as `node:26-slim`. */
-export const ImageSandboxDescription = z.object({
+export const ImageSandboxDescription = z.strictObject({
 	image: z.string().min(1),
 	...sandboxResourceFields,
 })
@@ -71,8 +71,8 @@ export type ImageSandboxDescription = z.infer<typeof ImageSandboxDescription>
  * A sandbox from a Dockerfile in the app's repository, which the engine builds into an image. Both
  * paths are relative to the app's folder (where its `package.json` is), with `/` between folders.
  */
-export const DockerfileSandboxDescription = z.object({
-	dockerfile: z.object({
+export const DockerfileSandboxDescription = z.strictObject({
+	dockerfile: z.strictObject({
 		/** The Dockerfile, such as `Dockerfile` or `sandbox/Dockerfile`. */
 		path: z.string().min(1),
 		/** The folder its `COPY` steps copy from: the build context. */
@@ -87,7 +87,8 @@ export type DockerfileSandboxDescription = z.infer<typeof DockerfileSandboxDescr
 /**
  * The sandbox every run of the app gets: an OCI image, or a Dockerfile the engine builds one from,
  * its resources, and the package registries it restores from. It has no network: package fetches
- * go through the gateway. The engine checks it again against what its backends take.
+ * go through the gateway. The engine checks it again against what its backends take. Both kinds are
+ * strict, so a sandbox with an image and a Dockerfile is refused rather than read as either.
  */
 export const SandboxDescription = z.union([ImageSandboxDescription, DockerfileSandboxDescription])
 export type SandboxDescription = z.infer<typeof SandboxDescription>
