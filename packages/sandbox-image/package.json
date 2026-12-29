@@ -37,10 +37,10 @@
 	},
 	"scripts": {
 		"build": "tsdown && node scripts/build-forwarder.mts",
+		"build:forwarder": "node scripts/build-forwarder.mts",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"typecheck": "tsc -p tsconfig.json",
-		"build:forwarder": "node scripts/build-forwarder.mts"
+		"typecheck": "tsc -p tsconfig.json"
 	},
 	"dependencies": {
 		"@balena/dockerignore": "^1.0.2",

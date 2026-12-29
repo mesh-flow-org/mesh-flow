@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { mkdir, readdir, rm } from 'node:fs/promises'
+import { access, mkdir, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { forwarderAddress, forwarderBinary, forwarderMount, messageOf, proxyEnvironment, proxySocketMount } from '@mesh-flow/sandbox-image'
@@ -30,8 +29,8 @@ const cleanupTimeout = duration.of('30s')
 /** An init that does nothing and keeps running, so the container stays up for every step. */
 const buildInit = ['sh', '-c', 'while :; do sleep 3600; done']
 
-/** How long the forwarder may take to listen, once started, as the forwarder's `-wait` takes it. */
-const forwarderStartTimeout = '10s'
+/** How long the forwarder may take to listen, once started. */
+const forwarderStartTimeout = duration.of('10s')
 
 /** How many random bytes name a build's container. */
 const buildIdBytes = 6
@@ -53,10 +52,7 @@ export function buildImageOnGvisor(backend: GvisorBuildBackend, build: BackendIm
 async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBuild): Promise<void> {
 	const { config, layout, images, lifetime } = backend
 	const abortSignal = lifetime.bind(build.abortSignal)
-	const forwarder = forwarderBinary()
-	// A checkout that hasn't built @mesh-flow/sandbox-image has none; a published package has.
-	if (!existsSync(forwarder))
-		throw new Error(`There is no build forwarder at ${forwarder}: build it with pnpm --filter @mesh-flow/sandbox-image build:forwarder.`)
+	const forwarder = await forwarderOrThrow()
 	const dockerfile = await readDockerfileAt(build.dockerfile, abortSignal)
 	const id = `build-${randomBytes(buildIdBytes).toString('hex')}`
 	const directory = path.join(layout.builds, id)
@@ -91,14 +87,16 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 			hostSockets: true,
 			logFile: path.join(directory, 'init.log'),
 		})
-		const asRoot = async (command: readonly string[], flags: readonly string[] = []) => {
-			const result = await runsc(config, ['exec', '--user=0:0', ...flags, id, ...command], { abortSignal, hostSockets: true })
+		const asRoot = async (command: readonly string[], { detach = false } = {}) => {
+			const flags = ['--user=0:0', ...(detach ? ['--detach'] : [])]
+			const result = await runsc(config, ['exec', ...flags, id, ...command], { abortSignal, hostSockets: true })
 			if (result.exitCode !== 0) throw new Error(failedCommandMessage(result.exitCode, `${result.stdout}${result.stderr}`))
 		}
 		const proxySocket = path.posix.join(proxySocketMount, path.basename(build.proxy.socket))
-		await asRoot([forwarderMount, forwarderAddress, proxySocket], ['--detach'])
-		await asRoot([forwarderMount, '-wait', forwarderAddress, forwarderStartTimeout])
-		const proxy = proxyEnvironment()
+		await asRoot([forwarderMount, forwarderAddress, proxySocket], { detach: true })
+		// The forwarder takes its timeout as a Go duration, which whole milliseconds are.
+		await asRoot([forwarderMount, '-wait', forwarderAddress, `${String(forwarderStartTimeout.to('ms'))}ms`])
+		const proxyVariables = proxyEnvironment()
 		const sandbox: BuildSandbox = {
 			base: rootfs,
 			outputFolder,
@@ -106,8 +104,10 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 				const flags = [
 					`--user=${String(command.userId)}:${String(command.groupId)}`,
 					`--cwd=${command.workingDirectory}`,
-					// The proxy's last, so a step's own ENV can't send it around the proxy, which is its only way out anyway.
-					...Object.entries({ ...command.environment, ...(command.network ? proxy : {}) }).map(([name, value]) => `--env=${name}=${value}`),
+					// The proxy variables come last, so a step's own ENV can't point it around the proxy.
+					...Object.entries({ ...command.environment, ...(command.network ? proxyVariables : {}) }).map(
+						([name, value]) => `--env=${name}=${value}`,
+					),
 				]
 				const result = await runsc(config, ['exec', ...flags, id, ...command.command], {
 					abortSignal: lifetime.bind(runAbortSignal),
@@ -147,4 +147,18 @@ async function removeBuild(config: RunscConfig, id: string, directory: string, a
 	await runsc(config, ['kill', id, 'KILL'], { abortSignal })
 	await runsc(config, ['delete', '--force', id], { abortSignal })
 	await rm(directory, { recursive: true, force: true })
+}
+
+/**
+ * The forwarder's binary for this machine, or an error that says how to build it: a checkout that
+ * hasn't built @mesh-flow/sandbox-image has none, and a published package has.
+ */
+async function forwarderOrThrow(): Promise<string> {
+	const forwarder = forwarderBinary()
+	try {
+		await access(forwarder)
+		return forwarder
+	} catch {
+		throw new Error(`There is no build forwarder at ${forwarder}: build it with pnpm --filter @mesh-flow/sandbox-image build:forwarder.`)
+	}
 }

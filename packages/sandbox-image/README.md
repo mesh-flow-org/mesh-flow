@@ -51,18 +51,14 @@ const pulled = base.success ? pinnedImage(image, base.digest) : image
 
 ## The build proxy
 
-A build reaches the network only through a build proxy, which the engine starts for each build. It checks each destination after resolving it, connects to the address it checked, and logs what it reached and what it refused. `internetOnly` refuses this machine and its local networks, such as the cloud's metadata address. A backend gets its endpoints: a Unix socket (a named pipe on Windows), which the forwarder in a build sandbox forwards `127.0.0.1:3128` to, and a loopback address for a backend that proxies a sandbox's connections itself.
+A build reaches the network only through a build proxy, which the engine starts for each build. It checks each destination after resolving it, connects to the address it checked, and logs what it reached and what it refused. A refusal answers 403, and a destination it can't look up or reach, or a check that fails, 502. `internetOnly` refuses this machine and its local networks, such as the cloud's metadata address. A backend gets its endpoints: a Unix socket (a named pipe on Windows), which the forwarder in a build sandbox forwards `127.0.0.1:3128` to, and a loopback address for a backend that proxies a sandbox's connections itself.
 
 ```ts
-import { mkdtemp } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { internetOnly, startBuildProxy } from '@mesh-flow/sandbox-image'
 
 const proxy = await startBuildProxy({
-	folder: await mkdtemp(path.join(tmpdir(), 'mesh-flow-build-proxy-')),
-	check: internetOnly,
+	checkDestination: internetOnly,
 	log: console.log,
 	abortSignal: duration.of('10m').toAbortSignal(),
 })
