@@ -198,10 +198,14 @@ export async function main(argv: readonly string[]): Promise<void> {
 				if (!stopping.signal.aborted) log(`Not deployed: ${messageOf(error)}`)
 			}
 		}
+		const firstDeploy = Promise.withResolvers<undefined>()
 		// Before the first deploy, which may take minutes to build an image: what changes meanwhile is deployed after it.
 		const buildNow = await watchApp({
 			directory,
-			changed: buildAndDeploy,
+			changed: async () => {
+				await buildAndDeploy()
+				firstDeploy.resolve(undefined)
+			},
 			log,
 			stopped: () => {
 				process.exitCode = 1
@@ -210,7 +214,8 @@ export async function main(argv: readonly string[]): Promise<void> {
 			abortSignal: stopping.signal,
 		})
 		log('Watching for changes. Ctrl+C stops.')
-		await buildNow()
+		void buildNow()
+		await firstDeploy.promise
 		// After the first deploy, so it listens where the app's config says.
 		if (serveUi && !stopping.signal.aborted) {
 			const listening = uiListening({}, await configuredUi(stopping.signal))

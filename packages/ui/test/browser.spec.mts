@@ -365,9 +365,10 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Arrange
 		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running' }] })
 		const banner = page.getByRole('status').filter({ hasText: 'Building the sandbox image' })
+		// The address signs the page in; after that, any page opens.
+		await page.goto(url)
 
 		// Act
-		await page.goto(url)
 		await page.goto(new URL(at, url).href)
 		await page.getByRole('navigation').waitFor()
 		const shownBefore = await banner.isVisible()
