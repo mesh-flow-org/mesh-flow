@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { replaceFile } from '@mesh-flow/gateway'
@@ -17,9 +16,6 @@ import { fanOut } from '../fan-out.mts'
 import { buildNetworkCheck } from './build-network-check.mts'
 import { checkSandboxImage } from './check-sandbox-image.mts'
 import type { DeployOptions } from './deployment.mts'
-
-/** What the folder of a build's proxy socket is called, before its random part. */
-const proxyFolderPrefix = 'mesh-flow-build-proxy-'
 
 /** Builds an image from a Dockerfile and its build context into an OCI archive, in a sandbox as big as the app's. */
 export type ImageBuild = (options: BackendImageBuild) => Promise<void>
@@ -162,9 +158,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 				const archive = path.join(workFolder, archiveFile)
 				const contextFolder = path.join(workFolder, appImageContext)
 				await mkdir(contextFolder, { recursive: true })
-				// Its socket's folder is short, right in the system's temporary folder: Unix socket paths are.
-				const proxyFolder = await mkdtemp(path.join(tmpdir(), proxyFolderPrefix))
-				const proxy = await startBuildProxy({ folder: proxyFolder, check: buildNetworkCheck(sandbox.network), log, abortSignal })
+				const proxy = await startBuildProxy({ checkDestination: buildNetworkCheck(sandbox.network), log, abortSignal })
 				try {
 					// A tool that ignores the abort doesn't hold up a shutdown: it's left to finish on its own.
 					await abortable(
@@ -182,7 +176,6 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 					)
 				} finally {
 					await proxy.close()
-					await rm(proxyFolder, { recursive: true, force: true })
 				}
 				const record: BuiltImage = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }) }
 				const remember = () =>

@@ -1,0 +1,77 @@
+import type { IncomingMessage } from 'node:http'
+import { isIP } from 'node:net'
+import type { Duplex } from 'node:stream'
+import { messageOf } from './message-of.mts'
+import { parseAuthority } from './proxy-authority.mts'
+import { connectToFirst } from './proxy-connect.mts'
+import type { ProxyContext } from './proxy-context.mts'
+import { nameInFirstBytes } from './proxy-first-bytes.mts'
+import { badGateway, badRequest, connectionEstablished, refusedTunnel, statusLine } from './proxy-status.mts'
+
+/** The answer that opens a tunnel. */
+const tunnelOpened = `${statusLine(connectionEstablished)}\r\n`
+
+/**
+ * Answers a `CONNECT`: decides on its target, connects to the checked address, and then copies
+ * both ways until either side ends. A client that goes away first leaves nothing open.
+ *
+ * A tunnel to an address, as a backend that resolves names itself asks for, opens first: the name
+ * the client then sends in it, in its TLS ClientHello or its HTTP `Host`, is what is checked,
+ * resolved here and connected to. The address the client asked for is never used, so a client that
+ * names an allowed host only ever reaches that host. Such a tunnel is refused by dropping it, as it
+ * has already been answered.
+ */
+export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, context: ProxyContext): void {
+	// A client that goes away mid-tunnel is its own business, not an error of the proxy's.
+	client.on('error', () => undefined)
+	// The server no longer holds a tunnel's socket, so the proxy drops it itself when it stops.
+	const drop = () => client.destroy()
+	context.stopping.addEventListener('abort', drop, { once: true })
+	const clientGone = new AbortController()
+	client.once('close', () => {
+		context.stopping.removeEventListener('abort', drop)
+		clientGone.abort()
+	})
+	const target = parseAuthority(request.url ?? '')
+	if (target === undefined) {
+		client.end(refusedTunnel(badRequest, 'CONNECT takes a host and a port, such as deb.debian.org:443.'))
+		return
+	}
+	const leaving = AbortSignal.any([context.stopping, clientGone.signal])
+	// Read anew after each wait: the client or the proxy may have gone meanwhile.
+	const left = () => leaving.aborted
+	const byName = isIP(target.host) !== 0
+	const refuse = (status: number, message: string) => {
+		if (byName) client.destroy()
+		else client.end(refusedTunnel(status, message))
+	}
+	void (async () => {
+		if (byName) client.write(tunnelOpened)
+		const named = byName ? await nameInFirstBytes(client, head, leaving) : { name: target.host, firstBytes: head }
+		if (left()) return
+		if ('problem' in named) {
+			context.log(`Refused a connection to port ${String(target.port)}: ${named.problem}`)
+			refuse(badRequest, named.problem)
+			return
+		}
+		const decision = await context.decide(named.name, target.port)
+		if (left()) return
+		if ('refused' in decision) {
+			refuse(decision.status, decision.refused)
+			return
+		}
+		const upstream = await connectToFirst(decision.addresses, target.port, leaving).catch((error: unknown) => {
+			refuse(badGateway, messageOf(error))
+			return undefined
+		})
+		if (upstream === undefined) return
+		// An upstream that fails closes too, which drops the client.
+		upstream.on('error', () => undefined)
+		upstream.once('close', () => client.destroy())
+		if (!byName) client.write(tunnelOpened)
+		if (named.firstBytes.length > 0) upstream.write(named.firstBytes)
+		upstream.pipe(client)
+		client.pipe(upstream)
+		client.resume()
+	})()
+}

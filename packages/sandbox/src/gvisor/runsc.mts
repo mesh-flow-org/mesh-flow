@@ -23,8 +23,8 @@ export interface RunscCall {
 	 */
 	readonly logFile?: string
 	/**
-	 * Whether the sandbox may connect to host Unix sockets mounted into it (`--host-uds=open`): a
-	 * build sandbox reaches the build proxy so. Default: it may not.
+	 * Whether the sandbox may connect to host Unix sockets mounted into it (`--host-uds=open`),
+	 * which is how a build sandbox reaches the build proxy. Default: it may not.
 	 */
 	readonly hostSockets?: boolean
 }

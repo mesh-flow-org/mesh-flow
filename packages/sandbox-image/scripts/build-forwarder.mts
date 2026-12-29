@@ -7,6 +7,7 @@ const execFileAsync = promisify(execFile)
 const forwarderSource = new URL('../forwarder/', import.meta.url)
 
 for (const architecture of forwarderArchitectures) {
+	// -trimpath leaves this machine's paths out; -s -w leave out the symbol table and debug information, for a smaller binary.
 	await execFileAsync('go', ['build', '-trimpath', '-ldflags=-s -w', '-o', forwarderBinary(architecture), '.'], {
 		cwd: forwarderSource,
 		env: { ...process.env, CGO_ENABLED: '0', GOOS: 'linux', GOARCH: architecture },
