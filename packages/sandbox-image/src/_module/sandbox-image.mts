@@ -17,7 +17,8 @@ export {
 	type DestinationDecision,
 } from '../build-destination.mts'
 export { startBuildProxy, type BuildProxy, type BuildProxyEndpoints, type BuildProxyOptions } from '../build-proxy.mts'
-export { copyPatternMatcher, copySourcePath, isCopyPattern, leavesBuildContext } from '../copy-source.mts'
+export { contextFileMode, contextFolderMode } from '../context-mode.mts'
+export { copySourcePath, isCopyPattern, leavesBuildContext } from '../copy-source.mts'
 export type { Dockerfile, DockerfileStep } from '../dockerfile.mts'
 export { forwarderAddress, forwarderBinary, proxyEnvironment, type ForwarderArchitecture } from '../forwarder.mts'
 export { dockerHub, parseImageName, pinnedImage, type ImageName } from '../image-name.mts'

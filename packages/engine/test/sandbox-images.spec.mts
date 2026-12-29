@@ -1,16 +1,23 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { appImageDockerfile } from '@mesh-flow/protocol'
+import { appImageContext, appImageDockerfile } from '@mesh-flow/protocol'
 import { isBuiltImage, type SandboxBackend, type SandboxSpecification } from '@mesh-flow/sandbox'
 import { digestPrefix, type BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { tarballFile, type DeployOptions } from '../src/app/deployment.mts'
-import { builtImagesFile, sandboxImages, shownRefusals, type SandboxImages, type SandboxImagesOptions } from '../src/app/sandbox-images.mts'
+import {
+	type BuildImage,
+	builtImagesFile,
+	sandboxImages,
+	shownRefusals,
+	type SandboxImages,
+	type SandboxImagesOptions,
+} from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { countingBuild, dockerfileApp, manifestOf, pinnedDigest } from './support/dockerfile-app.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
@@ -378,6 +385,38 @@ describe('sandboxImages', () => {
 		expect(again.image).toBe(first.image)
 		expect(build).toHaveBeenCalledOnce()
 	})
+
+	// Windows has no umask and no executable bit.
+	test.skipIf(process.platform === 'win32')(
+		'gives a build its files with the modes git keeps, whatever the umask',
+		async ({ abortSignal }) => {
+			// Arrange
+			const modes: Record<string, number> = {}
+			const build: BuildImage = async ({ context, archive }) => {
+				for (const relative of ['tools', 'tools/run.sh', 'tools/notes.txt']) {
+					const { mode } = await stat(path.join(context, relative))
+					modes[relative] = mode & 0o777
+				}
+				await writeFile(archive, '')
+			}
+			const images = await testSandboxImages({ build })
+			const folder = await dockerfileApp(hello)
+			const tools = path.join(folder, appImageContext, 'tools')
+			await mkdir(tools, { recursive: true, mode: 0o700 })
+			await writeFile(path.join(tools, 'run.sh'), '', { mode: 0o700 })
+			await writeFile(path.join(tools, 'notes.txt'), '', { mode: 0o600 })
+			const umask = process.umask(0o077)
+			onTestFinished(() => {
+				process.umask(umask)
+			})
+
+			// Act
+			await preparePacked(images, folder, abortSignal)
+
+			// Assert
+			expect(modes).toEqual({ tools: 0o755, 'tools/run.sh': 0o755, 'tools/notes.txt': 0o644 })
+		},
+	)
 
 	test("builds with the backend's own builder when no build is given", async ({ abortSignal }) => {
 		// Arrange

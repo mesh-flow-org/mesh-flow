@@ -152,6 +152,23 @@ describe('contextFiles as Docker reads a context', () => {
 		expect(reading.success && reading.files.map((file) => file.relative)).toEqual(['.npmrc', 'B.txt', 'aa.txt', 'z.txt', 'å.txt'])
 	})
 
+	test('takes parentheses and braces in a pattern as themselves, and refuses a class that is not closed', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		await writeFiles(directory, { 'app/(group)/page.tsx': '', 'app/{z}/page.tsx': '' })
+
+		// Act
+		const reading = await contextFiles(directory, copying('app/(group)/*.tsx', 'app/{z}*'), abortSignal)
+		const open = await contextFiles(directory, copying('app/[a'), abortSignal)
+
+		// Assert
+		expect(reading).toMatchObject({ success: true, files: [{ relative: 'app/(group)/page.tsx' }, { relative: 'app/{z}/page.tsx' }] })
+		expect(open).toEqual({
+			success: false,
+			problems: ["line 2: COPY app/[a isn't a pattern: a [ starts a class, such as [a-z], and needs a ] after it."],
+		})
+	})
+
 	test('fails on a .dockerignore it cannot read, rather than leaving nothing out', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()

@@ -1,6 +1,6 @@
 import { Arg, Copy, DockerfileParser, Env, ModifiableInstruction, Run, type Instruction } from 'dockerfile-ast'
 import type { Dockerfile, DockerfileStep } from './dockerfile.mts'
-import { dockerfileLines, joinContinuations, textIn, type DockerfileRange } from './dockerfile-text.mts'
+import { dockerfileLines, endsInTwoBackslashes, joinContinuations, textIn, type DockerfileRange } from './dockerfile-text.mts'
 
 /** What {@link readDockerfile} makes of a Dockerfile: the file, or each line it can't take. */
 export type DockerfileReading =
@@ -37,8 +37,8 @@ const leftOut: Readonly<Record<string, string>> = {
  * line outside the subset that every sandbox backend builds the same, with why.
  *
  * The subset is one `FROM` without flags, a stage name or variables; `RUN` without flags or
- * heredocs; `COPY` without flags, heredocs or variables, of paths in the build context; and
- * `WORKDIR`, `USER`, `ENV` and `ARG`. No parser directives such as `# syntax=`.
+ * heredocs; `COPY` without flags, heredocs, quotes, escapes or variables, of paths in the build
+ * context; and `WORKDIR`, `USER`, `ENV` and `ARG`. No parser directives such as `# syntax=`.
  *
  * ```ts
  * const reading = readDockerfile(await readFile('Dockerfile', 'utf8'))
@@ -49,10 +49,7 @@ const leftOut: Readonly<Record<string, string>> = {
 export function readDockerfile(text: string): DockerfileReading {
 	const parsed = DockerfileParser.parse(text)
 	const lines = dockerfileLines(text)
-	const problems: string[] = parsed.getDirectives().map((directive) => {
-		const line = directive.getRange().start.line + 1
-		return `line ${String(line)}: parser directives such as # ${directive.getName()}= aren't supported.`
-	})
+	const problems: string[] = [...directiveProblems(parsed), ...doubleBackslashProblems(lines)]
 	let base: string | undefined
 	let sawFrom = false
 	const steps: DockerfileStep[] = []
@@ -88,10 +85,33 @@ export function readDockerfile(text: string): DockerfileReading {
 	return { success: true, dockerfile: { base, steps } }
 }
 
+/** The parser directives Docker knows. Any other comment with a `=` in it is only a comment. */
+const parserDirectives: readonly string[] = ['syntax', 'escape', 'check']
+
+/** Why each parser directive at the top of the file is refused. */
+function directiveProblems(parsed: ReturnType<typeof DockerfileParser.parse>): string[] {
+	return parsed.getDirectives().flatMap((directive) => {
+		const name = directive.getName()
+		if (!parserDirectives.includes(name.toLowerCase())) return []
+		const line = directive.getRange().start.line + 1
+		return [`line ${String(line)}: parser directives such as # ${name}= aren't supported.`]
+	})
+}
+
+/**
+ * Why each line that ends in two backslashes is refused: Docker ends the instruction there, while
+ * the parser goes on to the next line, so that instruction would be lost in this one.
+ */
+function doubleBackslashProblems(lines: readonly string[]): string[] {
+	return lines.flatMap((text, index) =>
+		endsInTwoBackslashes(text) ? [`line ${String(index + 1)}: a line can't end in two backslashes: Docker doesn't continue it.`] : [],
+	)
+}
+
 type Problem = { readonly problem: string }
 
 /** Characters that mean a `COPY` path is quoted, escaped or holds a variable. */
-const quoteOrVariable = /["'$\\]/
+const quoteEscapeOrVariable = /["'$\\]/
 
 /** The image a `FROM` names, or why it's outside the subset. */
 function fromImage(instruction: Instruction): string | Problem {
@@ -126,7 +146,7 @@ function stepsOf(instruction: Instruction, keyword: string, line: number, lines:
 			if (hasHeredoc(instruction)) return { problem: 'COPY takes no heredocs: copy a file of the build context.' }
 			const paths = execForm(content) ?? []
 			const listed = typeof paths === 'string' ? paths.split(/\s+/).filter((part) => part !== '') : paths
-			if (listed.some((part) => quoteOrVariable.test(part)))
+			if (listed.some((part) => quoteEscapeOrVariable.test(part)))
 				return { problem: 'COPY takes no quotes, escapes or variables: name the paths themselves.' }
 			const destination = listed.at(-1)
 			if (listed.length < 2 || destination === undefined) return { problem: 'COPY needs a source and a destination.' }

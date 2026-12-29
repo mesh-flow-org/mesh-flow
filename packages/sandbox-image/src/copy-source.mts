@@ -1,19 +1,19 @@
 import path from 'node:path'
-import picomatch from 'picomatch'
+import { dockerPatternMatcher } from './docker-pattern.mts'
 
 /** Characters that make a `COPY` source a pattern rather than a path. */
 const patternCharacters = /[*?[]/
 
-/** How Docker matches a `COPY` pattern: names that start with a `.` too, and no braces, extglobs or negation. */
-const patternOptions: picomatch.PicomatchOptions = { dot: true, nobrace: true, noextglob: true, nonegate: true }
-
 /**
  * Whether a path in the build context, with `/` between folders, is what the `COPY` pattern
- * `pattern` (a {@link copySourcePath}) matches, as Docker matches it: `*`, `?` and `[...]` within
- * one name, also a name that starts with a `.`.
+ * `pattern` (a {@link copySourcePath}) matches: `*`, `?` and classes such as `[a-z]` within one
+ * name, also one that starts with a `.`, and a `**` that is a whole name of its own across folders.
+ * `undefined` when it isn't a pattern Docker takes.
  */
-export function copyPatternMatcher(pattern: string): (relative: string) => boolean {
-	return picomatch(pattern, patternOptions)
+export function copyPatternMatcher(pattern: string): ((relative: string) => boolean) | undefined {
+	// Docker reads any other ** in a COPY as one *.
+	const names = pattern.split('/').map((name) => (name === '**' ? name : name.replace(/\*+/g, '*')))
+	return dockerPatternMatcher(names.join('/'))
 }
 
 /** Whether a `COPY` source is a pattern rather than one path. */

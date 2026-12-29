@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { replaceFile } from '@mesh-flow/gateway'
@@ -15,6 +15,8 @@ import {
 import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
 import {
 	baseImageDigest,
+	contextFileMode,
+	contextFolderMode,
 	internetOnly,
 	readDockerfile,
 	startBuildProxy,
@@ -331,10 +333,29 @@ async function readBuiltImages(file: string, log: (message: string) => void, abo
 	}
 }
 
+/**
+ * Gives what's in the unpacked build context the modes git keeps: they go in the image, and would
+ * otherwise depend on the umask here and where the app was built.
+ */
+async function setContextModes(contextFolder: string, abortSignal: AbortSignal): Promise<void> {
+	const entries = await readdir(contextFolder, { recursive: true, withFileTypes: true }).catch((error: unknown) => {
+		// A Dockerfile without a COPY has no context.
+		if (hasErrorCode(error, 'ENOENT')) return []
+		throw error
+	})
+	for (const entry of entries) {
+		abortSignal.throwIfAborted()
+		const absolute = path.join(entry.parentPath, entry.name)
+		if (entry.isDirectory()) await chmod(absolute, contextFolderMode)
+		else if (entry.isFile()) await chmod(absolute, contextFileMode((await stat(absolute)).mode))
+	}
+}
+
 /** Unpacks what the image is built from out of the app's tarball into `workFolder`, and reads its Dockerfile. */
 async function unpackImageSource(tarball: string, workFolder: string, abortSignal: AbortSignal): Promise<Dockerfile> {
 	abortSignal.throwIfAborted()
 	await tar.x({ file: tarball, cwd: workFolder, filter: (entry) => entry.replace(/^\.\//, '').startsWith(`${appImageFolder}/`) })
+	await setContextModes(path.join(workFolder, appImageContext), abortSignal)
 	const text = await readFile(path.join(workFolder, appImageDockerfile), { encoding: 'utf8', signal: abortSignal }).catch(
 		(error: unknown) => {
 			abortSignal.throwIfAborted()
