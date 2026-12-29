@@ -35,7 +35,8 @@ const cleanupTimeout = duration.of('10s')
 
 /**
  * The local backend without a hypervisor: gVisor's `runsc`, Linux only, as root. No Docker: images
- * are pulled from Docker Hub and unpacked by this package.
+ * are pulled from Docker Hub and unpacked by this package, and an image the engine built is
+ * unpacked from its OCI archive.
  *
  * Sandboxes have no network (`--network=none`), only loopback.
  *
@@ -151,6 +152,18 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 			assertSandboxId(id)
 			await removeFromDisk(id, lifetime.bind(abortSignal))
 			lifetime.untrack(id)
+		},
+
+		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
+			await images.import(archive, reference, lifetime.bind(abortSignal))
+		},
+
+		async hasImage(reference: string, abortSignal: AbortSignal): Promise<boolean> {
+			return await images.has(reference, lifetime.bind(abortSignal))
+		},
+
+		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
+			await images.remove(reference, lifetime.bind(abortSignal))
 		},
 
 		close: (abortSignal: AbortSignal) => lifetime.close(abortSignal),

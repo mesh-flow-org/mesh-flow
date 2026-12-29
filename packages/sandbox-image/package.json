@@ -1,7 +1,7 @@
 {
 	"name": "@mesh-flow/sandbox-image",
 	"version": "1.0.0-alpha.0",
-	"description": "Sandbox images from a Dockerfile in a mesh-flow app: the Dockerfile subset every backend builds, its build context and its hash",
+	"description": "Sandbox images from a Dockerfile in a mesh-flow app: the Dockerfile subset every backend builds, its build context and its hash, and the OCI archive a built image is packed as",
 	"keywords": [
 		"dockerfile",
 		"mesh-flow",
@@ -52,7 +52,8 @@
 		"@types/picomatch": "^4.0.3",
 		"tsdown": "^0.23.4",
 		"typescript": "~6.0.3",
-		"vitest": "^5.1.0"
+		"vitest": "^5.1.0",
+		"zod": "^4.6.7"
 	},
 	"engines": {
 		"node": ">=26"

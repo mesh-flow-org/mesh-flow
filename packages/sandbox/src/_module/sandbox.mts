@@ -7,6 +7,7 @@
 export { abortable } from '../abortable.mts'
 export { assertPausedBy, BackendMismatchError } from '../backend-mismatch-error.mts'
 export { BackendName } from '../backend-name.mts'
+export { builtImageReference, isBuiltImage } from '../built-image.mts'
 export { chooseBackend, type BackendChoice, type ChooseBackendOptions } from '../choose-backend.mts'
 export { detectHost, type Host, type KvmAccess } from '../host.mts'
 export { PausedSandbox } from '../paused-sandbox.mts'

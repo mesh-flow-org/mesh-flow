@@ -4,7 +4,8 @@ Sandbox images from a Dockerfile in a mesh-flow app. An app whose sandbox is `do
 
 - `readDockerfile(text)` reads a Dockerfile into its base image and steps, or into its problems: every line outside the subset that every sandbox backend builds the same;
 - `contextFiles(directory, dockerfile, abortSignal)` finds the files of the build context that the `COPY` steps take, without what `.dockerignore` leaves out. Patterns match as Docker's do, names that start with a `.` too, and a symbolic link a `COPY` would take is refused, also a folder on its way. Only the context's own `.dockerignore` is read, not one named after the Dockerfile;
-- `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice.
+- `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice;
+- `writeOciArchive(options)` packs a built root filesystem as an OCI archive with one layer, what every sandbox backend imports. `ociMediaTypes` names the media types it writes.
 
 ## The Dockerfile subset
 
@@ -19,9 +20,10 @@ E2B builds a template from a Dockerfile with only some of its instructions, and 
 
 ```ts
 import { readFile } from 'node:fs/promises'
+import { duration } from '@mesh-flow/duration'
 import { contextFiles, imageSourceHash, readDockerfile } from '@mesh-flow/sandbox-image'
 
-const abortSignal = AbortSignal.timeout(60_000)
+const abortSignal = duration.of('1m').toAbortSignal()
 const dockerfileText = await readFile('sandbox/Dockerfile', 'utf8')
 const reading = readDockerfile(dockerfileText)
 if (!reading.success) throw new Error(reading.problems.join('\n'))
@@ -30,4 +32,21 @@ const reached = await contextFiles('sandbox', reading.dockerfile, abortSignal)
 if (!reached.success) throw new Error(reached.problems.join('\n'))
 
 const hash = await imageSourceHash(dockerfileText, reached.files, abortSignal)
+```
+
+## Pack a built image
+
+A builder that ends with a root filesystem in a folder packs it for the sandbox backends. It needs GNU tar, which keeps owners, modes and special files:
+
+```ts
+import { duration } from '@mesh-flow/duration'
+import { writeOciArchive } from '@mesh-flow/sandbox-image'
+
+await writeOciArchive({
+	rootfs: '/var/lib/mesh-flow/build/rootfs',
+	environment: ['PATH=/usr/local/bin:/usr/bin:/bin'],
+	workingDirectory: '/',
+	archive: '/var/lib/mesh-flow/build/image.tar',
+	abortSignal: duration.of('10m').toAbortSignal(),
+})
 ```
