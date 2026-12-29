@@ -14,16 +14,16 @@ export async function removeFolder(folder: string): Promise<void> {
 		await rm(folder, { recursive: true, force: true })
 	} catch (error) {
 		if (!hasErrorCode(error, 'EACCES') && !hasErrorCode(error, 'EPERM')) throw error
-		await makeWritable(folder)
+		await makeTreeAccessible(folder)
 		await rm(folder, { recursive: true, force: true })
 	}
 }
 
 /** Gives the engine's user access to `folder` and each folder in it, without following a link. */
-async function makeWritable(folder: string): Promise<void> {
+async function makeTreeAccessible(folder: string): Promise<void> {
 	const status = await lstat(folder)
 	if (!status.isDirectory()) return
 	await chmod(folder, status.mode | ownerAccess)
 	const entries = await readdir(folder, { withFileTypes: true })
-	for (const entry of entries) if (entry.isDirectory()) await makeWritable(path.join(folder, entry.name))
+	for (const entry of entries) if (entry.isDirectory()) await makeTreeAccessible(path.join(folder, entry.name))
 }

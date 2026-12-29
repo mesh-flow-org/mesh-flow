@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises'
+import { lstat, mkdir, readFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import {
@@ -14,6 +14,7 @@ import {
 import { z } from 'zod'
 import { ImageConfig } from './image-config.mts'
 import { applyLayer } from './layer.mts'
+import { removeFolder } from './remove-folder.mts'
 
 const execFileAsync = promisify(execFile)
 
@@ -39,7 +40,7 @@ const maximumIndexDepth = 4
  */
 export async function unpackOciArchive(archive: string, rootfs: string, abortSignal: AbortSignal): Promise<ImageStart> {
 	const layout = `${rootfs}.archive`
-	await rm(layout, { recursive: true, force: true })
+	await removeFolder(layout)
 	await mkdir(layout, { recursive: true })
 	try {
 		await execFileAsync('tar', ['-xf', archive, '-C', layout], { signal: abortSignal })
@@ -63,7 +64,7 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 		}
 		return ImageConfig.parse(await readBlobJson(manifest.config.digest, 'image config'))
 	} finally {
-		await rm(layout, { recursive: true, force: true })
+		await removeFolder(layout)
 	}
 }
 

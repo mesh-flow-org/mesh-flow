@@ -45,7 +45,7 @@ const Descriptor = z.looseObject({ digest: z.string() })
 /** An OCI layout's `index.json`, as far as a test reads it, with the rest kept as it is. */
 export const Index = z.looseObject({ manifests: z.tuple([Descriptor], Descriptor) })
 /** An image manifest, as far as a test reads it, with the rest kept as it is. */
-export const Manifest = z.looseObject({ config: Descriptor, layers: z.tuple([Descriptor], Descriptor) })
+const Manifest = z.looseObject({ config: Descriptor, layers: z.tuple([Descriptor], Descriptor) })
 
 /** A JSON file of an unpacked layout, read with `schema`. */
 export async function readLayoutJson<Value>(schema: z.ZodType<Value>, file: string): Promise<Value> {
