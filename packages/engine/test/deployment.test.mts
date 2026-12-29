@@ -4,8 +4,9 @@ import type * as FileSystem from 'node:fs/promises'
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type * as Gateway from '@mesh-flow/gateway'
-import { AppManifest } from '@mesh-flow/protocol'
+import { appImageFolder, AppManifest, appManifestFile } from '@mesh-flow/protocol'
 import { SandboxSpecification } from '@mesh-flow/sandbox'
+import * as tar from 'tar'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import {
 	currentFile,
@@ -17,8 +18,10 @@ import {
 	type DeploymentVersion,
 } from '../src/app/deployment.mts'
 import type { SandboxImages } from '../src/app/sandbox-images.mts'
+import { isInFolder } from '../src/app/tarball-entry.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { deferred } from './support/deferred.mts'
+import { dockerfileApp } from './support/dockerfile-app.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
 import { neverSettles, temporaryDirectory } from '@mesh-flow/test-support'
 
@@ -89,6 +92,27 @@ describe('openDeployment', () => {
 		expect(again.version).toBe(first.version)
 		expect(first.version).toMatch(/^[0-9a-f]{12}$/)
 		expect(reopened.current()).toEqual(first)
+	})
+
+	test('keeps no copy of what a Dockerfile sandbox is built from, which every run would get', async () => {
+		// Arrange
+		const folder = await dockerfileApp(hello)
+		const built: SandboxImages = {
+			prepare: () => Promise.resolve({ image: 'host', cpus: 1, memoryMb: 256 }),
+			building: () => undefined,
+			onBuildingChange: () => undefined,
+			removeUnused: () => Promise.resolve(),
+		}
+		const deployment = await openedDeployment(await temporaryDirectory(), { images: built })
+
+		// Act
+		const deployed = await withPackedApp(folder, (tarball) => deployment.deploy(tarball, abortSignal), abortSignal)
+
+		// Assert
+		const entries: string[] = []
+		await tar.list({ file: deployed.tarball, onReadEntry: (entry) => entries.push(entry.path) })
+		expect(entries.filter((entry) => isInFolder(entry, appImageFolder))).toEqual([])
+		expect(entries.some((entry) => isInFolder(entry, appManifestFile))).toBe(true)
 	})
 
 	test('makes the last deploy the current version and removes the earlier one', async () => {

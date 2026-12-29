@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { replaceFile } from '@mesh-flow/gateway'
-import { AppManifest, appManifestFile, isDockerfileSandbox } from '@mesh-flow/protocol'
+import { appImageFolder, AppManifest, appManifestFile, isDockerfileSandbox } from '@mesh-flow/protocol'
 import { abortable, SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
@@ -13,7 +13,7 @@ import { countedKeys } from '../counted-keys.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
-import { copyTarball } from './copy-tarball.mts'
+import { copyTarball, copyTarballWithout } from './copy-tarball.mts'
 import type { SandboxImages } from './sandbox-images.mts'
 
 /**
@@ -21,10 +21,10 @@ import type { SandboxImages } from './sandbox-images.mts'
  * app of a version never changes; the sandbox of a Dockerfile app does when its base image moved.
  */
 export interface DeploymentVersion {
-	/** The first characters of the tarball's SHA-256: the same build deploys as the same version. */
+	/** The first characters of the SHA-256 of the tarball deployed: the same build deploys as the same version. */
 	readonly version: string
 	readonly manifest: AppManifest
-	/** The built app, packed: what a run's sandbox gets. */
+	/** The built app, packed, without what its sandbox image is built from: what a run's sandbox gets. */
 	readonly tarball: string
 	/** The sandbox a run of this version gets: its image as the app names it, or as the engine built it. */
 	readonly sandbox: SandboxSpecification
@@ -198,7 +198,10 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 				if (!(await versionIsComplete(folder))) {
 					try {
 						await mkdir(folder, { recursive: true })
-						await copyTarball(tarball, path.join(folder, tarballFile), abortSignal)
+						// Every run copies it, and what its image was built from is in the image already.
+						const kept = path.join(folder, tarballFile)
+						if (manifest.imageSource === undefined) await copyTarball(tarball, kept, abortSignal)
+						else await copyTarballWithout(appImageFolder, tarball, kept, abortSignal)
 						await writeSandbox(folder, sandbox, abortSignal)
 						// Written last: it marks the version complete.
 						await replaceFile(path.join(folder, appManifestFile), JSON.stringify(manifest, null, '\t'), { abortSignal })

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { pipeline } from 'node:stream/promises'
 import type { ContextFile } from './build-context.mts'
 
 /**
@@ -11,10 +12,11 @@ export async function imageSourceHash(dockerfileText: string, files: readonly Co
 	const hash = createHash('sha256')
 	hash.update(`Dockerfile\n${dockerfileText}\n`)
 	for (const file of files) {
-		const content = await readFile(file.absolute, { signal: abortSignal })
-		const contentHash = createHash('sha256').update(content).digest('hex')
+		// Read as a stream: a file may be too large to hold.
+		const contentHash = createHash('sha256')
+		await pipeline(createReadStream(file.absolute), contentHash, { signal: abortSignal })
 		// As JSON, so no file name, whatever it holds, can make two different sources read the same.
-		hash.update(`${JSON.stringify([file.relative, file.mode.toString(8), contentHash])}\n`)
+		hash.update(`${JSON.stringify([file.relative, file.mode.toString(8), contentHash.digest('hex')])}\n`)
 	}
 	return hash.digest('hex')
 }
