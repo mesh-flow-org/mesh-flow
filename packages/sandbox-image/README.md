@@ -41,7 +41,7 @@ const hash = await imageSourceHash(text, files.files, abortSignal)
 The engine builds the image when the app is deployed. These are what it builds with:
 
 - `baseImageDigest(image, abortSignal)` looks up the digest the base image's tag points at now, so a newer base image builds the image again; a registry that doesn't answer within 30 seconds counts as unreachable. `pinnedImage(image, digest)` names exactly that image, which a sandbox backend's own build pulls;
-- `findImageBuilder(abortSignal)` says whether Docker 25 or newer, or Podman, is there to build with;
+- `findImageBuilder(abortSignal)` says whether Docker 25 or newer, running Linux containers, or Podman is there to build with;
 - `buildImageWith(options)` builds the Dockerfile with that tool and saves the image as an OCI archive, which a sandbox backend imports.
 
 ```ts

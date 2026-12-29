@@ -9,17 +9,8 @@ import { buildImageWith, findImageBuilder } from '../src/cli-image-builder.mts'
 /** A build pulls its base image, which can take minutes on a cold cache. */
 const buildTimeout = duration.of('5m')
 
-/** Whether Docker answers here, as on the Linux CI runners. */
-function dockerAnswers(): boolean {
-	try {
-		execFileSync('docker', ['version', '--format', '{{.Server.Version}}'], { stdio: 'ignore' })
-		return true
-	} catch {
-		return false
-	}
-}
-
-describe.skipIf(!dockerAnswers())('buildImageWith', () => {
+// Docker of Linux containers is there on the Linux runners; Windows has Windows containers.
+describe.skipIf((await findImageBuilder(new AbortController().signal)) !== 'docker')('buildImageWith', () => {
 	test(
 		'builds the Dockerfile with Docker into an OCI archive',
 		async ({ abortSignal }) => {
