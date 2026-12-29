@@ -20,9 +20,10 @@ E2B builds a template from a Dockerfile with only some of its instructions, and 
 
 ```ts
 import { readFile } from 'node:fs/promises'
+import { duration } from '@mesh-flow/duration'
 import { contextFiles, imageSourceHash, readDockerfile } from '@mesh-flow/sandbox-image'
 
-const abortSignal = AbortSignal.timeout(60_000)
+const abortSignal = duration.of('1m').toAbortSignal()
 const dockerfileText = await readFile('sandbox/Dockerfile', 'utf8')
 const reading = readDockerfile(dockerfileText)
 if (!reading.success) throw new Error(reading.problems.join('\n'))
@@ -38,6 +39,7 @@ const hash = await imageSourceHash(dockerfileText, reached.files, abortSignal)
 A builder that ends with a root filesystem in a folder packs it for the sandbox backends. It needs GNU tar, which keeps owners, modes and special files:
 
 ```ts
+import { duration } from '@mesh-flow/duration'
 import { writeOciArchive } from '@mesh-flow/sandbox-image'
 
 await writeOciArchive({
@@ -45,6 +47,6 @@ await writeOciArchive({
 	environment: ['PATH=/usr/local/bin:/usr/bin:/bin'],
 	workingDirectory: '/',
 	archive: '/var/lib/mesh-flow/build/image.tar',
-	abortSignal: AbortSignal.timeout(600_000),
+	abortSignal: duration.of('10m').toAbortSignal(),
 })
 ```
