@@ -7,8 +7,44 @@ import { maxHeadingLength } from '../src/mounts/markdown-section.mts'
 /** How long a stopped build may take to settle. */
 const promptly = duration.of('1s')
 
-/** How long the longest table that's still read may take, with room for a slow machine. */
-const longestTableTime = duration.of('2s')
+/** How many times each text is read: the fastest one counts, since a busy machine only ever makes a read slower. */
+const reads = 3
+
+/** About how many characters the short text of a comparison has. */
+const shortLength = 10_000
+
+/** How many times longer than the short text the long one is. */
+const tenfold = 10
+
+/** How long reading `markdown` takes at best, in milliseconds. */
+async function fastestReadMs(markdown: string, abortSignal: AbortSignal): Promise<number> {
+	const timesMs: number[] = []
+	for (let read = 0; read < reads; read += 1) {
+		const start = performance.now()
+		await headingsOf(markdown, abortSignal)
+		timesMs.push(performance.now() - start)
+	}
+	return Math.min(...timesMs)
+}
+
+/**
+ * How many times longer ten times the text takes: about ten when each line costs the same, and about
+ * a hundred when the time grows with the square of the text. About the same on a slow machine as on
+ * a fast one, which a limit in seconds isn't.
+ */
+async function timesLongerForTenfold(part: string, abortSignal: AbortSignal): Promise<number> {
+	const repeats = Math.floor(shortLength / part.length)
+	const short = await fastestReadMs(part.repeat(repeats), abortSignal)
+	const long = await fastestReadMs(part.repeat(repeats * tenfold), abortSignal)
+	return long / short
+}
+
+/**
+ * The most times longer a steady read may take. Quadratic ones measured sixty and up. A steady one
+ * takes about ten, but a busy machine can interrupt every long read and no short one, which
+ * measured up to forty.
+ */
+const steadyLimit = 50
 
 describe('headingsOf', () => {
 	test('gives each heading with the ones above it, and none from code or front matter', async ({ abortSignal }) => {
@@ -84,21 +120,11 @@ describe('headingsOf', () => {
 	})
 
 	test('takes about as long per line for a long text with many lists as for a short one', async ({ abortSignal }) => {
-		// Arrange
-		const timeFor = async (entries: number) => {
-			const start = performance.now()
-			await headingsOf('### An entry\n\n- one\n- two\n\n'.repeat(entries), abortSignal)
-			return performance.now() - start
-		}
-
 		// Act
-		const short = await timeFor(1000)
-		const long = await timeFor(10_000)
-		const timesLonger = long / short
+		const timesLonger = await timesLongerForTenfold('### An entry\n\n- one\n- two\n\n', abortSignal)
 
 		// Assert
-		// Parsed as a whole, ten times the text takes over eighty times as long.
-		expect(timesLonger).toBeLessThan(30)
+		expect(timesLonger).toBeLessThan(steadyLimit)
 	})
 
 	test('cuts a very long heading', async ({ abortSignal }) => {
@@ -109,9 +135,12 @@ describe('headingsOf', () => {
 		expect(headings?.[0]?.path).toBe(`# ${'a'.repeat(maxHeadingLength)}…`)
 	})
 
-	test('gives up on Markdown with a hundred quotes in each other', async ({ abortSignal }) => {
+	test.for([
+		['quotes', '>'],
+		['lists', '- '],
+	] as const)('gives up on Markdown with a hundred %s in each other', async ([, opening], { abortSignal }) => {
 		// Act
-		const headings = await headingsOf(`# Guide\n${'>'.repeat(100)}`, abortSignal)
+		const headings = await headingsOf(`# Guide\n${opening.repeat(100)}`, abortSignal)
 
 		// Assert
 		expect(headings).toBeUndefined()
@@ -121,30 +150,25 @@ describe('headingsOf', () => {
 		['emphasis', '*a_ '],
 		['links', '[a]('],
 		['a table', '| [x] | [ ] | text |\n'],
-		['nested quotes', '>'],
-		['nested lists', '- '],
-	] as const)('gets through Markdown full of %s promptly', async ([, part], { abortSignal }) => {
-		// Arrange
-		const markdown = part.repeat(Math.floor(100_000 / part.length))
-		const start = performance.now()
-
+		['a table with links', '| [name](https://example.com/page) | text `code` |\n'],
+	] as const)('takes about as long per character for a long text full of %s as for a short one', async ([, part], { abortSignal }) => {
 		// Act
-		await headingsOf(markdown, abortSignal)
+		const timesLonger = await timesLongerForTenfold(part, abortSignal)
 
 		// Assert
-		expect(performance.now() - start).toBeLessThan(promptly.to('ms'))
+		expect(timesLonger).toBeLessThan(steadyLimit)
 	})
 
-	test('gets through a very long table full of links promptly', async ({ abortSignal }) => {
+	test('reads the longest single block it takes, and gives up on a longer one', async ({ abortSignal }) => {
 		// Arrange
-		const rows = '| [name](https://example.com/page) | text `code` |\n'.repeat(maxSectionLines - 1)
-		const start = performance.now()
+		const row = '| [name](https://example.com/page) | text `code` |\n'
 
 		// Act
-		await headingsOf(rows, abortSignal)
+		const longest = await headingsOf(row.repeat(maxSectionLines), abortSignal)
+		const tooLong = await headingsOf(row.repeat(maxSectionLines + 1), abortSignal)
 
 		// Assert
-		expect(performance.now() - start).toBeLessThan(longestTableTime.to('ms'))
+		expect([longest, tooLong]).toEqual([[], undefined])
 	})
 
 	test('stops once aborted', async () => {
