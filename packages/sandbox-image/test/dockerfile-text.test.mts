@@ -20,7 +20,7 @@ describe('textIn', () => {
 describe('joinContinuations', () => {
 	test('joins continued lines, leaving out blank and comment lines between them', () => {
 		// Arrange
-		const text = ['apt-get install \\', '', '	# a tool for downloads', '  curl \\', '  wget'].join('\n')
+		const text = ['apt-get install \\', '', '\t# a tool for downloads', '  curl \\', '  wget'].join('\n')
 
 		// Act
 		const joined = joinContinuations(text)
@@ -30,8 +30,11 @@ describe('joinContinuations', () => {
 	})
 
 	test('stops at the first line that is not continued', () => {
+		// Arrange
+		const text = 'echo one\necho two'
+
 		// Act
-		const joined = joinContinuations('echo one\necho two')
+		const joined = joinContinuations(text)
 
 		// Assert
 		expect(joined).toBe('echo one')
