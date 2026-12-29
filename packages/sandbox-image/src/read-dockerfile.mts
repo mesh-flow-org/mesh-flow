@@ -38,7 +38,8 @@ const leftOut: Readonly<Record<string, string>> = {
  *
  * The subset is one `FROM` without flags, a stage name or variables; `RUN` without flags or
  * heredocs; `COPY` without flags, heredocs, quotes, escapes or variables, of paths in the build
- * context; and `WORKDIR`, `USER`, `ENV` and `ARG`. No parser directives such as `# syntax=`.
+ * context; and `WORKDIR`, `USER`, `ENV` and `ARG`. No parser directives such as `# syntax=`,
+ * and no line that ends in two backslashes.
  *
  * ```ts
  * const reading = readDockerfile(await readFile('Dockerfile', 'utf8'))

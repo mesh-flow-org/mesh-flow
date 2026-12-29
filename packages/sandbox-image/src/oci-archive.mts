@@ -6,8 +6,8 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 
-import type { ImageStart } from './image-start.mts'
 import { hasErrorCode } from './has-error-code.mts'
+import type { ImageStart } from './image-start.mts'
 import { fileDigest, ociBlobPath } from './oci-blob.mts'
 import { digestPrefix, ociArchitecture, ociMediaTypes, ociOperatingSystem } from './oci.mts'
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { patternRule } from '../src/docker-pattern.mts'
 import { parseDockerignore } from '../src/dockerignore.mts'
 
 /** The paths of `paths` that the `.dockerignore` text `text` leaves out. */
@@ -33,6 +34,34 @@ describe('parseDockerignore', () => {
 		expect(ignored).toEqual(['README.md', 'docs/a.txt', 'docs/guide/draft.md'])
 	})
 
+	test('takes ** and plain text as the end of a path at any depth', () => {
+		// Arrange
+		const text = '**.env\ndocs\n!**.md\n'
+		const paths = ['prod.env', 'app/prod.env', 'app/prod.env.sample', 'docs/a.txt', 'docs/a.md']
+
+		// Act
+		const ignored = leftOut(text, paths)
+
+		// Assert
+		expect(ignored).toEqual(['prod.env', 'app/prod.env', 'docs/a.txt'])
+	})
+
+	test.each([
+		{ text: '**/*.env\n!config\n', kept: ['config', 'config/a.txt'], ignored: ['config/prod.env'] },
+		{ text: 'docs/**\n!docs\n', kept: ['docs'], ignored: ['docs/a.md'] },
+		{ text: 'docs\n!docs/s\n', kept: ['docs/s', 'docs/s/a.md'], ignored: ['docs', 'docs/a.md'] },
+		{ text: '*\n!src\n', kept: ['src', 'src/a/b.ts'], ignored: ['other', 'other/src'] },
+	])('takes back a folder only when that itself was left out: $text', ({ text, kept, ignored }) => {
+		// Arrange
+		const paths = [...kept, ...ignored]
+
+		// Act
+		const actual = leftOut(text, paths)
+
+		// Assert
+		expect(actual).toEqual(ignored)
+	})
+
 	test('names each rule that is no pattern, with its line', () => {
 		// Arrange
 		const text = 'node_modules\n[a\n!\n'
@@ -43,7 +72,7 @@ describe('parseDockerignore', () => {
 		// Assert
 		expect(reading).toEqual({
 			success: false,
-			problems: [".dockerignore, line 2: [a isn't a pattern.", ".dockerignore, line 3: ! isn't a pattern."],
+			problems: [`line 2: [a isn't a pattern: ${patternRule}.`, 'line 3: ! takes nothing back: name a path after the !.'],
 		})
 	})
 })

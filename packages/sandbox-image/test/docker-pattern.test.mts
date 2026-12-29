@@ -29,15 +29,15 @@ describe('dockerPatternMatcher', () => {
 		expect(matched).toEqual(matching)
 	})
 
-	test('takes no class that is empty, open or the wrong way around', () => {
+	test('takes no class that is empty, open, out of order or has a loose dash, and no escape of nothing', () => {
 		// Arrange
-		const patterns = ['[a', '[]', 'a[^]', '[z-a]']
+		const patterns = ['[a', '[]', 'a[^]', '[z-a]', '[a-]', '[-a]', '[^-a]', 'a\\']
 
 		// Act
 		const matchers = patterns.map(dockerPatternMatcher)
 
 		// Assert
-		expect(matchers).toEqual([undefined, undefined, undefined, undefined])
+		expect(new Set(matchers)).toEqual(new Set([undefined]))
 	})
 })
 

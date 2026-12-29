@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { chmod, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { replaceFile } from '@mesh-flow/gateway'
@@ -15,8 +15,6 @@ import {
 import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
 import {
 	baseImageDigest,
-	contextFileMode,
-	contextFolderMode,
 	internetOnly,
 	readDockerfile,
 	startBuildProxy,
@@ -33,6 +31,7 @@ import { fanOut } from '../fan-out.mts'
 import { buildNetworkCheck } from './build-network-check.mts'
 import { checkSandboxImage } from './check-sandbox-image.mts'
 import type { DeployOptions } from './deployment.mts'
+import { setContextModes } from './set-context-modes.mts'
 
 /** Builds an image from a Dockerfile and its build context into an OCI archive, in a sandbox as big as the app's. */
 export type BuildImage = (options: BackendImageBuild) => Promise<void>
@@ -330,24 +329,6 @@ async function readBuiltImages(file: string, log: (message: string) => void, abo
 		abortSignal.throwIfAborted()
 		if (!hasErrorCode(error, 'ENOENT')) log(`The record of built sandbox images can't be read, so they're built again: ${messageOf(error)}`)
 		return {}
-	}
-}
-
-/**
- * Gives what's in the unpacked build context the modes git keeps: they go in the image, and would
- * otherwise depend on the umask here and where the app was built.
- */
-async function setContextModes(contextFolder: string, abortSignal: AbortSignal): Promise<void> {
-	const entries = await readdir(contextFolder, { recursive: true, withFileTypes: true }).catch((error: unknown) => {
-		// A Dockerfile without a COPY has no context.
-		if (hasErrorCode(error, 'ENOENT')) return []
-		throw error
-	})
-	for (const entry of entries) {
-		abortSignal.throwIfAborted()
-		const absolute = path.join(entry.parentPath, entry.name)
-		if (entry.isDirectory()) await chmod(absolute, contextFolderMode)
-		else if (entry.isFile()) await chmod(absolute, contextFileMode((await stat(absolute)).mode))
 	}
 }
 

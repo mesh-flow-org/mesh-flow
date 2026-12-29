@@ -390,6 +390,10 @@ hypervisor, gVisor locally without one (design section 3).
   install software. So it reaches the hosts its `dockerfile({ network })` allows, each checked by
   name and by address in the engine's build proxy, and never this machine or its local networks.
   A run's sandbox still has no network.
+- **`@balena/dockerignore` and `picomatch` for `.dockerignore` and `COPY` patterns (superseded by a
+  matcher of our own).** Compared with Docker's own matcher on random patterns, the first ignores
+  case and takes `(`, `+` and `|` as regular expression syntax, and the second takes `(` and `{` as
+  its own, so files Docker leaves out were packed and paths with such characters weren't found.
 
 ## Tooling
 

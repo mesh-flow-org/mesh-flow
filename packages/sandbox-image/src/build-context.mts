@@ -1,9 +1,9 @@
-import { copyPatternMatcher, copySourcePath, isCopyPattern, leavesBuildContext } from './copy-source.mts'
 import { foldersAndSelf } from './context-path.mts'
 import { linkProblem, reach, type Context, type ContextEntry } from './context-walk.mts'
-import { patternStart } from './docker-pattern.mts'
+import { copyPatternMatcher, copySourcePath, isCopyPattern, leavesBuildContext } from './copy-source.mts'
+import { patternRule, patternStart } from './docker-pattern.mts'
 import type { Dockerfile } from './dockerfile.mts'
-import { readDockerignore } from './dockerignore.mts'
+import { dockerignoreFile, readDockerignore } from './dockerignore.mts'
 
 /** A file of the build context that a `COPY` takes. */
 export interface ContextFile {
@@ -18,10 +18,10 @@ export interface ContextFile {
 	readonly mode: number
 }
 
-/** What {@link contextFiles} finds: the files, or what's wrong with the sources. */
+/** What {@link contextFiles} finds: the files, or what's wrong, each with its line, and in which file that is. */
 export type ContextReading =
 	| { readonly success: true; readonly files: readonly ContextFile[] }
-	| { readonly success: false; readonly problems: readonly string[] }
+	| { readonly success: false; readonly file: 'Dockerfile' | '.dockerignore'; readonly problems: readonly string[] }
 
 /**
  * The files of the build context in `directory` that the Dockerfile's `COPY` steps take, sorted,
@@ -40,7 +40,7 @@ export async function contextFiles(directory: string, dockerfile: Dockerfile, ab
 	const copies = dockerfile.steps.flatMap((step) => (step.kind === 'copy' ? [step] : []))
 	if (copies.length === 0) return { success: true, files: [] }
 	const ignoring = await readDockerignore(directory, abortSignal)
-	if (!ignoring.success) return ignoring
+	if (!ignoring.success) return { ...ignoring, file: dockerignoreFile }
 	const context: Context = { directory, dockerignore: ignoring.dockerignore, abortSignal }
 	const problems: string[] = []
 	const files = new Map<string, ContextFile>()
@@ -51,7 +51,7 @@ export async function contextFiles(directory: string, dockerfile: Dockerfile, ab
 			else for (const file of taken.files) files.set(file.relative, file)
 		}
 	}
-	if (problems.length > 0) return { success: false, problems }
+	if (problems.length > 0) return { success: false, file: 'Dockerfile', problems }
 	return { success: true, files: [...files.values()].toSorted((left, right) => byCodeUnits(left.relative, right.relative)) }
 }
 
@@ -91,7 +91,7 @@ async function sourceFiles(context: Context, source: string): Promise<SourceFile
 	if (leavesBuildContext(relative)) return { problem: 'leaves the build context.' }
 	const isPattern = isCopyPattern(relative)
 	const isMatch = isPattern ? copyPatternMatcher(relative) : undefined
-	if (isPattern && isMatch === undefined) return { problem: "isn't a pattern: a [ starts a class, such as [a-z], and needs a ] after it." }
+	if (isPattern && isMatch === undefined) return { problem: `isn't a pattern: ${patternRule}.` }
 	const reached = await reach(context, isPattern ? patternStart(relative) : relative)
 	if ('problem' in reached) return reached
 	const taken = isMatch === undefined ? reached.entries : matchedEntries(reached.entries, isMatch)

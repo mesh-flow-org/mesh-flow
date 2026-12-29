@@ -4,6 +4,7 @@ import { duration } from '@mesh-flow/duration'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { contextFiles, copyPatternMatches, type ContextFile } from '../src/build-context.mts'
+import { patternRule } from '../src/docker-pattern.mts'
 import type { Dockerfile } from '../src/dockerfile.mts'
 import { imageSourceHash } from '../src/image-source-hash.mts'
 
@@ -81,6 +82,7 @@ describe('contextFiles', () => {
 		// Assert
 		expect(reading).toEqual({
 			success: false,
+			file: 'Dockerfile',
 			problems: [
 				'line 2: COPY ../secrets leaves the build context.',
 				"line 3: COPY missing.sh matches no file that .dockerignore doesn't leave out.",
@@ -104,6 +106,7 @@ describe('contextFiles as Docker reads a context', () => {
 		// Assert
 		expect(reading).toEqual({
 			success: false,
+			file: 'Dockerfile',
 			problems: [
 				'line 2: COPY linked/secret.txt takes linked, a symbolic link: copy what it points at, or leave it out in .dockerignore.',
 				'line 3: COPY linked/*.txt takes linked, a symbolic link: copy what it points at, or leave it out in .dockerignore.',
@@ -165,7 +168,8 @@ describe('contextFiles as Docker reads a context', () => {
 		expect(reading).toMatchObject({ success: true, files: [{ relative: 'app/(group)/page.tsx' }, { relative: 'app/{z}/page.tsx' }] })
 		expect(open).toEqual({
 			success: false,
-			problems: ["line 2: COPY app/[a isn't a pattern: a [ starts a class, such as [a-z], and needs a ] after it."],
+			file: 'Dockerfile',
+			problems: [`line 2: COPY app/[a isn't a pattern: ${patternRule}.`],
 		})
 	})
 
