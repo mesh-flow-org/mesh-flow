@@ -23,5 +23,6 @@ export function statusLine(status: number): string {
 
 /** A whole answer to a `CONNECT` that won't become a tunnel: its status, and `message` as plain text. */
 export function refusedTunnel(status: number, message: string): string {
-	return `${statusLine(status)}content-type: text/plain\r\n\r\n${message}\n`
+	const headers = Object.entries(plainText).map(([name, value]) => `${name}: ${value}\r\n`)
+	return `${statusLine(status)}${headers.join('')}\r\n${message}\n`
 }

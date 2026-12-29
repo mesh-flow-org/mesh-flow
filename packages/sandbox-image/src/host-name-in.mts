@@ -1,6 +1,6 @@
 import type { HostNameReading } from './host-name-reading.mts'
-import { httpHostIn } from './http-host-header.mts'
-import { handshakeRecord, serverNameIn } from './tls-server-name.mts'
+import { httpHostIn } from './http-host-in.mts'
+import { handshakeRecord, serverNameIn } from './server-name-in.mts'
 
 /**
  * The host a client names in its first bytes over a tunnel: the server name of a TLS ClientHello,

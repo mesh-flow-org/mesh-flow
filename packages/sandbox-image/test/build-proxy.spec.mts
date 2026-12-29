@@ -10,7 +10,7 @@ import { describe, expect, onTestFinished } from 'vitest'
 import { anyHost, type CheckDestination } from '../src/build-destination.mts'
 import { folderPrefix, startBuildProxy, type BuildProxy, type BuildProxyOptions } from '../src/build-proxy.mts'
 import { badGateway, connectionEstablished, forbidden } from '../src/proxy-status.mts'
-import { maximumRecordLength, recordHeaderLength } from '../src/tls-server-name.mts'
+import { maximumRecordLength, recordHeaderLength } from '../src/server-name-in.mts'
 
 /** How soon the proxy has to have stopped, or dropped a connection. */
 const promptly = duration.of('2s')
@@ -178,7 +178,51 @@ describe('startBuildProxy', () => {
 		const answer = await throughLoopback(proxy.address, target, { host: 'internal.example', 'proxy-authorization': 'Basic eA==' })
 
 		// Assert
-		expect(answer).toEqual({ status: 200, body: `127.0.0.1:${String(port)} /debian/dists?x=1` })
+		expect(answer).toEqual({ status: ok, body: `127.0.0.1:${String(port)} /debian/dists?x=1` })
+	})
+
+	test('sends a body that came in chunks on in chunks, also with a GET, so it is no request of its own', async ({ abortSignal }) => {
+		// Arrange
+		const asked: string[] = []
+		const server = createHttpServer((incoming, response) => {
+			asked.push(`${incoming.method ?? ''} ${incoming.url ?? ''}`)
+			incoming.resume()
+			response.end('answered')
+		})
+		server.listen(0, '127.0.0.1')
+		await once(server, 'listening')
+		onTestFinished(() => {
+			server.close()
+			server.closeAllConnections()
+		})
+		const proxy = await testProxy({ abortSignal })
+		const [host, port] = proxy.address.split(':')
+		const smuggled = 'GET /secret HTTP/1.1\r\nHost: other.example\r\n\r\n'
+		const client = connect({ host, port: Number(port) })
+		onTestFinished(() => {
+			client.destroy()
+		})
+
+		// Act
+		client.write(
+			[
+				`GET http://127.0.0.1:${String(portOf(server))}/ HTTP/1.1`,
+				'Host: proxy.example',
+				'Transfer-Encoding: chunked',
+				'Connection: close',
+				'',
+				smuggled.length.toString(16),
+				smuggled,
+				'0',
+				'',
+				'',
+			].join('\r\n'),
+		)
+		const answer = Buffer.concat(await client.toArray()).toString('utf8')
+
+		// Assert
+		expect(answer).toContain('answered')
+		expect(asked).toEqual(['GET /'])
 	})
 
 	test('refuses what its check refuses, with the reason, and logs it', async ({ abortSignal }) => {
@@ -236,6 +280,21 @@ describe('startBuildProxy', () => {
 		// Assert
 		await expect(settlesWithin(dropped, promptly)).resolves.toBeDefined()
 		expect(lines).toEqual([`Refused a connection to port ${String(sshPort)}: it named no host, as TLS or plain HTTP would.`])
+	})
+
+	test('drops a tunnel to an address at once when the client stops sending before it names a host', async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const proxy = await testProxy({ log: (line) => lines.push(line), abortSignal })
+		const opened = await openTunnel(proxy.socket, `${unreachableAddress}:${String(httpsPort)}`)
+		const dropped = once(opened.socket, 'close')
+
+		// Act
+		opened.socket.end('GET / HTTP/1.1\r\n')
+
+		// Assert
+		await expect(settlesWithin(dropped, promptly)).resolves.toBeDefined()
+		expect(lines).toEqual([`Refused a connection to port ${String(httpsPort)}: it named no host before it stopped sending.`])
 	})
 
 	test('closes promptly while a tunnel to an address waits for its first bytes', async ({ abortSignal }) => {
@@ -494,7 +553,7 @@ describe('startBuildProxy', () => {
 
 	test('rejects, and leaves nothing behind, when aborted while it starts', async ({ abortSignal }) => {
 		// Arrange
-		const controller = new AbortController()
+		const abortController = new AbortController()
 		const reason = new Error('Shutting down.')
 		const before = await proxyFolders()
 
@@ -503,9 +562,9 @@ describe('startBuildProxy', () => {
 			checkHost: anyHost,
 			checkDestination: allowAll,
 			log: () => undefined,
-			abortSignal: AbortSignal.any([abortSignal, controller.signal]),
+			abortSignal: AbortSignal.any([abortSignal, abortController.signal]),
 		})
-		controller.abort(reason)
+		abortController.abort(reason)
 
 		// Assert
 		await expect(starting).rejects.toBe(reason)
@@ -514,8 +573,8 @@ describe('startBuildProxy', () => {
 
 	test('stops when its abort signal aborts', async ({ abortSignal }) => {
 		// Arrange
-		const controller = new AbortController()
-		const proxy = await testProxy({ abortSignal: AbortSignal.any([abortSignal, controller.signal]) })
+		const abortController = new AbortController()
+		const proxy = await testProxy({ abortSignal: AbortSignal.any([abortSignal, abortController.signal]) })
 		const reaches = () =>
 			new Promise<boolean>((resolve) => {
 				const socket = connect(proxy.socket)
@@ -529,7 +588,7 @@ describe('startBuildProxy', () => {
 			})
 
 		// Act
-		controller.abort(new Error('Shutting down.'))
+		abortController.abort(new Error('Shutting down.'))
 
 		// Assert
 		await expect.poll(reaches, { timeout: promptly.to('ms') }).toBe(false)

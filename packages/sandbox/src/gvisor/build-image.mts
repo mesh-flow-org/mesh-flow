@@ -89,13 +89,18 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 			hostSockets: true,
 			logFile: path.join(directory, 'init.log'),
 		})
-		const asRoot = async (command: readonly string[], { detach = false } = {}) => {
+		const asRoot = async (command: readonly string[], { detach = false, logFile }: { detach?: boolean; logFile?: string } = {}) => {
 			const flags = ['--user=0:0', ...(detach ? ['--detach'] : [])]
-			const result = await runsc(config, ['exec', ...flags, id, ...command], { abortSignal, hostSockets: true })
+			const result = await runsc(config, ['exec', ...flags, id, ...command], {
+				abortSignal,
+				hostSockets: true,
+				...(logFile === undefined ? {} : { logFile }),
+			})
 			if (result.exitCode !== 0) throw new Error(failedCommandMessage(result.exitCode, `${result.stdout}${result.stderr}`))
 		}
 		const proxySocket = path.posix.join(proxySocketMount, path.basename(build.proxy.socket))
-		await asRoot([forwarderMount, forwarderAddress, proxySocket], { detach: true })
+		// Its output goes to a file, which outlives this call: a pipe would close under it once runsc is done.
+		await asRoot([forwarderMount, forwarderAddress, proxySocket], { detach: true, logFile: path.join(directory, 'forwarder.log') })
 		// The forwarder takes its timeout as a Go duration, which whole milliseconds are.
 		await asRoot([forwarderMount, '-wait', forwarderAddress, `${String(forwarderStartTimeout.to('ms'))}ms`])
 		const proxyVariables = proxyEnvironment()

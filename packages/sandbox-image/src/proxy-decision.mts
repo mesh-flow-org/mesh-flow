@@ -1,7 +1,6 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import type { BuildDestination, DestinationDecision } from './build-destination.mts'
-import type { BuildProxyOptions } from './build-proxy.mts'
+import type { BuildDestination, CheckDestination, CheckHost, DestinationDecision } from './build-destination.mts'
 import { messageOf } from './message-of.mts'
 import type { ProxyContext } from './proxy-context.mts'
 import { badGateway, forbidden } from './proxy-status.mts'
@@ -12,6 +11,9 @@ export type ProxyDecision = { readonly addresses: readonly string[] } | { readon
 /** The status a refusal answers with: refused by a check, or not reachable. */
 type ProxyRefusalStatus = typeof forbidden | typeof badGateway
 
+/** The addresses a host resolves to, or why it resolves to none. */
+type AddressLookup = { readonly addresses: readonly string[] } | { readonly problem: string }
+
 /** What a check decided, or why it failed to decide. */
 type CheckOutcome = { readonly decision: DestinationDecision } | { readonly problem: string }
 
@@ -19,8 +21,12 @@ type CheckOutcome = { readonly decision: DestinationDecision } | { readonly prob
  * What {@link destinationDecider} decides with: the proxy's own options, with a signal that also
  * aborts once it closes, and where it logs and keeps a refusal.
  */
-export type DeciderOptions = Pick<BuildProxyOptions, 'checkHost' | 'checkDestination' | 'log' | 'abortSignal'> &
-	Pick<ProxyContext, 'refuse'>
+export interface DeciderOptions extends Pick<ProxyContext, 'refuse'> {
+	readonly checkHost: CheckHost
+	readonly checkDestination: CheckDestination
+	readonly log: (line: string) => void
+	readonly abortSignal: AbortSignal
+}
 
 /**
  * How the proxy decides on a destination: it asks the host check, then resolves the name itself,
@@ -74,7 +80,7 @@ async function checkedDecision(options: DeciderOptions, destination: BuildDestin
 }
 
 /** The addresses `host` resolves to here, or why it resolves to none. An address is its own. */
-async function addressesOf(host: string): Promise<{ readonly addresses: readonly string[] } | { readonly problem: string }> {
+async function addressesOf(host: string): Promise<AddressLookup> {
 	if (isIP(host) !== 0) return { addresses: [host] }
 	try {
 		const addresses = (await lookup(host, { all: true })).map((entry) => entry.address)

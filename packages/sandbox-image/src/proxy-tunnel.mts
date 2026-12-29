@@ -27,26 +27,26 @@ export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, c
 	// A client that goes away mid-tunnel is its own business, not an error of the proxy's.
 	client.on('error', () => undefined)
 	// An abort listener added once the proxy has stopped never runs, so drop the client now.
-	if (context.stopping.aborted) {
+	if (context.closeAbortSignal.aborted) {
 		client.destroy()
 		return
 	}
 	// The server no longer holds a tunnel's socket, so the proxy drops it itself when it stops.
 	const drop = () => client.destroy()
-	context.stopping.addEventListener('abort', drop, { once: true })
-	const clientGone = new AbortController()
+	context.closeAbortSignal.addEventListener('abort', drop, { once: true })
+	const clientGoneAbortController = new AbortController()
 	client.once('close', () => {
-		context.stopping.removeEventListener('abort', drop)
-		clientGone.abort()
+		context.closeAbortSignal.removeEventListener('abort', drop)
+		clientGoneAbortController.abort()
 	})
 	const target = parseAuthority(request.url ?? '')
 	if (target === undefined) {
 		client.end(refusedTunnel(badRequest, 'CONNECT takes a host and a port, such as deb.debian.org:443.'))
 		return
 	}
-	const leaving = AbortSignal.any([context.stopping, clientGone.signal])
+	const tunnelAbortSignal = AbortSignal.any([context.closeAbortSignal, clientGoneAbortController.signal])
 	// Read anew after each wait: the client or the proxy may have gone meanwhile.
-	const left = () => leaving.aborted
+	const hasLeft = () => tunnelAbortSignal.aborted
 	const toAddress = isIP(target.host) !== 0
 	const refuse = (status: number, message: string) => {
 		if (toAddress) client.destroy()
@@ -54,20 +54,20 @@ export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, c
 	}
 	void (async () => {
 		if (toAddress) client.write(tunnelOpened)
-		const named = toAddress ? await nameInFirstBytes(client, head, leaving) : { name: target.host, firstBytes: head }
-		if (left()) return
+		const named = toAddress ? await nameInFirstBytes(client, head, tunnelAbortSignal) : { name: target.host, firstBytes: head }
+		if (hasLeft()) return
 		if ('problem' in named) {
 			context.refuse(`Refused a connection to port ${String(target.port)}: ${named.problem}`)
 			refuse(badRequest, named.problem)
 			return
 		}
 		const decision = await context.decide(named.name, target.port)
-		if (left()) return
+		if (hasLeft()) return
 		if ('refused' in decision) {
 			refuse(decision.status, decision.refused)
 			return
 		}
-		const upstream = await connectToFirst(decision.addresses, target.port, leaving).catch((error: unknown) => {
+		const upstream = await connectToFirst(decision.addresses, target.port, tunnelAbortSignal).catch((error: unknown) => {
 			refuse(badGateway, messageOf(error))
 			return undefined
 		})

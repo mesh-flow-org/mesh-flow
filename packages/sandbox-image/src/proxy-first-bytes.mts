@@ -1,7 +1,7 @@
 import type { Duplex } from 'node:stream'
 import { duration } from '@mesh-flow/duration'
 import { hostNameIn } from './host-name-in.mts'
-import { maximumRecordLength, recordHeaderLength } from './tls-server-name.mts'
+import { maximumRecordLength, recordHeaderLength } from './server-name-in.mts'
 
 /** How long a client may take to name its host over a tunnel to an address. */
 const firstBytesTimeout = duration.of('10s')
@@ -31,6 +31,7 @@ export async function nameInFirstBytes(client: Duplex, head: Buffer, abortSignal
 		clearTimeout(timer)
 		abortSignal.removeEventListener('abort', onAbort)
 		client.off('data', onData)
+		client.off('end', onEnd)
 		client.pause()
 		resolve(naming)
 	}
@@ -46,11 +47,16 @@ export async function nameInFirstBytes(client: Duplex, head: Buffer, abortSignal
 	const onAbort = () => {
 		finish(stopped)
 	}
+	// A client that sends nothing more won't name its host later either.
+	const onEnd = () => {
+		finish({ problem: 'it named no host before it stopped sending.' })
+	}
 	const timer = setTimeout(() => {
 		finish({ problem: `it named no host within ${firstBytesTimeout.toString()}.` })
 	}, firstBytesTimeout.to('ms'))
 	abortSignal.addEventListener('abort', onAbort, { once: true })
 	client.on('data', onData)
+	client.once('end', onEnd)
 	read()
 	return await promise
 }

@@ -7,5 +7,5 @@ export interface ProxyContext {
 	/** Logs and keeps a refusal, such as of a tunnel that named no host. */
 	readonly refuse: (line: string) => void
 	/** Aborted once the proxy closes: nothing new is opened, and what is open is dropped. */
-	readonly stopping: AbortSignal
+	readonly closeAbortSignal: AbortSignal
 }

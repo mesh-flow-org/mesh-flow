@@ -58,15 +58,19 @@ const loopback = '127.0.0.1'
  */
 export async function startBuildProxy(options: BuildProxyOptions): Promise<BuildProxy> {
 	options.abortSignal.throwIfAborted()
-	const stopping = new AbortController()
+	const closeAbortController = new AbortController()
 	const refusals: string[] = []
 	const refuse = (line: string) => {
 		refusals.push(line)
 		options.log(line)
 	}
 	// The check hears the proxy close too, not only the caller's abort.
-	const decide = destinationDecider({ ...options, refuse, abortSignal: AbortSignal.any([options.abortSignal, stopping.signal]) })
-	const context: ProxyContext = { decide, refuse, stopping: stopping.signal }
+	const decide = destinationDecider({
+		...options,
+		refuse,
+		abortSignal: AbortSignal.any([options.abortSignal, closeAbortController.signal]),
+	})
+	const context: ProxyContext = { decide, refuse, closeAbortSignal: closeAbortController.signal }
 	const createProxyServer = (): Server =>
 		createServer((request, response) => {
 			forwardRequest(request, response, context)
@@ -82,7 +86,7 @@ export async function startBuildProxy(options: BuildProxyOptions): Promise<Build
 	const close = () => {
 		closing ??= (async () => {
 			options.abortSignal.removeEventListener('abort', onAbort)
-			stopping.abort()
+			closeAbortController.abort()
 			await Promise.all([socketServer, loopbackServer].map((server) => closeServer(server)))
 			await rm(folder, { recursive: true, force: true })
 		})()

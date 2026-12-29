@@ -29,6 +29,9 @@ async function clientHelloFor(serverName: string): Promise<Buffer> {
 	return await promise
 }
 
+/** Fewer bytes than a ClientHello's record header and handshake header. */
+const cutShortLength = 20
+
 describe('hostNameIn', () => {
 	test('reads the server name of a TLS ClientHello', async () => {
 		// Arrange
@@ -46,7 +49,7 @@ describe('hostNameIn', () => {
 		const bytes = await clientHelloFor('registry.npmjs.org')
 
 		// Act
-		const reading = hostNameIn(bytes.subarray(0, 20))
+		const reading = hostNameIn(bytes.subarray(0, cutShortLength))
 
 		// Assert
 		expect(reading).toEqual({ incomplete: true })

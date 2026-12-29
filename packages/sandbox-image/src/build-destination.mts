@@ -27,8 +27,9 @@ export type CheckDestination = (destination: BuildDestination, abortSignal: Abor
 
 /**
  * Subnets that aren't the internet: this machine, its local networks, link-local, shared and
- * benchmarking address space, IETF protocol assignments, multicast, the unspecified address, and
- * the IPv6 forms that reach IPv4 through a gateway (NAT64 and 6to4). A build that reached them
+ * benchmarking address space, IETF protocol assignments, multicast, the unspecified address, the
+ * IPv6 forms that hold an IPv4 address (`::/96`, which also takes the unspecified address and
+ * loopback, and `::ffff:0:0:0/96`), and those that reach IPv4 through a gateway (NAT64, 6to4 and Teredo). A build that reached them
  * could talk to the engine's own ports, or to services on the network the engine runs in.
  */
 const localSubnets: readonly (readonly [address: string, prefix: number, family: 'ipv4' | 'ipv6'])[] = [
@@ -39,20 +40,31 @@ const localSubnets: readonly (readonly [address: string, prefix: number, family:
 	['169.254.0.0', 16, 'ipv4'],
 	['172.16.0.0', 12, 'ipv4'],
 	['192.0.0.0', 24, 'ipv4'],
+	['192.88.99.0', 24, 'ipv4'],
 	['192.168.0.0', 16, 'ipv4'],
 	['198.18.0.0', 15, 'ipv4'],
 	['224.0.0.0', 3, 'ipv4'],
-	['::', 128, 'ipv6'],
-	['::1', 128, 'ipv6'],
+	['::', 96, 'ipv6'],
+	['::ffff:0:0:0', 96, 'ipv6'],
 	['64:ff9b::', 96, 'ipv6'],
+	['64:ff9b:1::', 48, 'ipv6'],
+	['2001::', 32, 'ipv6'],
 	['2002::', 16, 'ipv6'],
 	['fc00::', 7, 'ipv6'],
 	['fe80::', 10, 'ipv6'],
+	['fec0::', 10, 'ipv6'],
 	['ff00::', 8, 'ipv6'],
 ]
 
-const localAddresses = new BlockList()
-for (const [address, prefix, family] of localSubnets) localAddresses.addSubnet(address, prefix, family)
+/** The {@link localSubnets} as a block list. */
+const localAddresses = blockListOf(localSubnets)
+
+/** A block list of `subnets`. */
+function blockListOf(subnets: typeof localSubnets): BlockList {
+	const blockList = new BlockList()
+	for (const [address, prefix, family] of subnets) blockList.addSubnet(address, prefix, family)
+	return blockList
+}
 
 /** An IPv4 address written as IPv6, such as `::ffff:127.0.0.1`, with the IPv4 address in it. */
 const ipv4MappedIpv6 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i
