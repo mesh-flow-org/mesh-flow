@@ -5,9 +5,9 @@
  *
  * The sandbox is the image built from the Dockerfile next to this file, which the engine builds
  * when the app is deployed, reaching only Debian's packages, the .NET SDK's downloads and the npm
- * registry while it builds. A run's sandbox reaches nuget.org and the team's CodeArtifact repository, so
- * restores work, and nothing else: Jira, Confluence, GitLab and AWS are only spoken to from the
- * host, through the gateway.
+ * registry while it builds. A run's sandbox reaches nuget.org and the team's CodeArtifact
+ * repository, so restores work, and nothing else: Jira, Confluence, GitLab and AWS are only spoken
+ * to from the host, through the gateway.
  */
 import { jira } from '@mesh-flow/atlassian/hooks'
 import { allowDebian, defineMeshFlow, dockerfile, githubCopilot, openAiCompatible, userTrigger } from '@mesh-flow/core'
@@ -24,7 +24,8 @@ export default defineMeshFlow({
 		path: './Dockerfile',
 		memoryMb: 4096,
 		registries: [nugetOrg, awsCodeArtifacts],
-		// Its build installs ICU with apt-get, the .NET SDK with dotnet-install.sh, and npm packages.
+		// Its build installs ICU with apt-get and the .NET SDK with dotnet-install.sh, and may install
+		// a global npm tool, such as one a repository's scripts need.
 		network: [allowDebian(), allowDotnetInstall(), allowNpm()],
 	}),
 	// The agents run on the team's LiteLLM proxy first, which lists its own models, then on GitHub

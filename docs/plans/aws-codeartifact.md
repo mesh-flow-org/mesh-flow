@@ -157,8 +157,8 @@ The app declares where it restores from, since it's non-secret team config that 
 
 ```ts
 import { codeArtifact } from '@mesh-flow/aws'
-import { defineMeshFlow, dockerfile, userTrigger } from '@mesh-flow/core'
-import { nugetOrg } from '@mesh-flow/toolchain-dotnet'
+import { allowDebian, defineMeshFlow, dockerfile, userTrigger } from '@mesh-flow/core'
+import { allowDotnetInstall, nugetOrg } from '@mesh-flow/toolchain-dotnet'
 import { develop } from './workflows/develop.mts'
 
 export default defineMeshFlow({
@@ -167,10 +167,21 @@ export default defineMeshFlow({
 		memoryMb: 4096,
 		registries: [
 			nugetOrg,
-			codeArtifact({ domain: 'example', owner: '123456789012', region: 'eu-west-1', repository: 'packages' }),
+			codeArtifact({
+				domain: 'example',
+				owner: '123456789012',
+				region: 'eu-west-1',
+				repository: 'packages',
+			}),
+		],
+		network: [
+			allowDebian(),
+			allowDotnetInstall(),
 		],
 	}),
-	workflows: [userTrigger(develop)],
+	workflows: [
+		userTrigger(develop),
+	],
 })
 ```
 
