@@ -16,9 +16,9 @@ const lineContinuation = /\\[ \t]*$/
 /** A comment line, which a continued instruction skips. */
 const commentLine = /^[ \t]*#/
 
-/** The lines of a Dockerfile, without their line ends. */
+/** The lines of a Dockerfile, without their line ends: `\r\n`, `\n` or `\r`, as the parser reads them. */
 export function dockerfileLines(text: string): readonly string[] {
-	return text.split(/\r?\n/)
+	return text.split(/\r\n|\r|\n/)
 }
 
 /** The text of `range` in `lines`, as written: with its quotes, escapes and line continuations. */
@@ -39,7 +39,7 @@ export function textIn(lines: readonly string[], range: DockerfileRange): string
 export function joinContinuations(text: string): string {
 	const parts: string[] = []
 	let continued = false
-	for (const line of text.split('\n')) {
+	for (const line of dockerfileLines(text)) {
 		if (continued && (line.trim() === '' || commentLine.test(line))) continue
 		if (parts.length > 0 && !continued) break
 		continued = lineContinuation.test(line)
