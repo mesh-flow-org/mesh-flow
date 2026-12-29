@@ -82,11 +82,12 @@ An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](..
 ```ts
 import { randomBytes } from 'node:crypto'
 import { builtImageReference } from '@mesh-flow/sandbox'
-import { internetOnly, startBuildProxy } from '@mesh-flow/sandbox-image'
+import { anyHost, internetOnly, startBuildProxy } from '@mesh-flow/sandbox-image'
 
 const tagBytes = 16
 const archive = 'image.tar'
 const proxy = await startBuildProxy({
+	checkHost: anyHost,
 	checkDestination: internetOnly,
 	log: console.log,
 	abortSignal,
@@ -126,7 +127,7 @@ for (const listed of await backend.builtImages(abortSignal)) {
 What such a build needs and does differently from a Docker build:
 
 - The base image needs `/bin/sh`, `cp` and GNU `tar`, which a build runs inside it: a distroless image can't be built this way. Extended attributes, such as file capabilities, aren't packed.
-- A `RUN` reaches the network only through the build proxy, which the engine starts for each build. On gVisor, `HTTP_PROXY` and `HTTPS_PROXY` point it at a forwarder on the sandbox's loopback, so a tool that ignores those can't reach out. On microsandbox the VM's connections go to the proxy whatever the tool. So a step that looks a name up itself before it connects, or that speaks something other than HTTP and HTTPS through no proxy, such as `git://` or ssh, gets through on microsandbox and fails on gVisor, whose build sandbox has no DNS: keep `RUN` steps to downloads over HTTP and HTTPS. The proxy doesn't go through the host's own proxy settings, so on a host that only reaches the internet through a proxy, a step that downloads something fails.
+- A `RUN` reaches the network only through the build proxy, which the engine starts for each build. On gVisor, `HTTP_PROXY` and `HTTPS_PROXY` point it at a forwarder on the sandbox's loopback, so a tool that ignores those can't reach out. On microsandbox the VM's connections go to the proxy whatever the tool. There the proxy goes by the name the step sends in its TLS ClientHello or its HTTP `Host`, not by the address the VM connected to, and drops a connection that names no host that way, such as `git://` or ssh. A step that looks a name up itself before it connects works on microsandbox and fails on gVisor, whose build sandbox has no DNS. On both, keep `RUN` steps to downloads over HTTP and HTTPS. The proxy doesn't go through the host's own proxy settings, so on a host that only reaches the internet through a proxy, a step that downloads something fails.
 - A step's output is logged once the step is done, not as it goes.
 - gVisor starts a sandbox as root whatever the image's `USER` says; the user only applies to the build's own `RUN` steps there.
 - The base image is pulled pinned to the digest the engine looked up, when it could. That pull is removed once the build is done, unless the image was there before, as when an app names that very reference.

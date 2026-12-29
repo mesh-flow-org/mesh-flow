@@ -9,10 +9,12 @@
 export { baseImageDigest, type BaseImageDigest } from '../base-image-digest.mts'
 export { contextFiles, type ContextFile, type ContextReading } from '../build-context.mts'
 export {
+	anyHost,
 	internetOnly,
 	isLocalAddress,
 	type BuildDestination,
 	type CheckDestination,
+	type CheckHost,
 	type DestinationDecision,
 } from '../build-destination.mts'
 export { startBuildProxy, type BuildProxy, type BuildProxyEndpoints, type BuildProxyOptions } from '../build-proxy.mts'

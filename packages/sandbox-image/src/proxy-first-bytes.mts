@@ -1,15 +1,19 @@
 import type { Duplex } from 'node:stream'
 import { duration } from '@mesh-flow/duration'
 import { hostNameIn } from './host-name-in.mts'
+import { maximumRecordLength, recordHeaderLength } from './tls-server-name.mts'
 
 /** How long a client may take to name its host over a tunnel to an address. */
 const firstBytesTimeout = duration.of('10s')
 
 /**
  * How many bytes a client may send over a tunnel to an address before it names its host: the
- * largest TLS record, 16 KiB and its 5-byte header, which holds a whole ClientHello.
+ * largest TLS record and its header, which holds a whole ClientHello.
  */
-const maximumFirstBytes = 16 * 1024 + 5
+const maximumFirstBytes = maximumRecordLength + recordHeaderLength
+
+/** Why a tunnel's first bytes weren't read: the proxy or the client went away. */
+const stopped = { problem: 'the tunnel was closed.' } as const
 
 /** The host a client named in its first bytes, with those bytes, or why it named none. */
 export type FirstBytesNaming = { readonly name: string; readonly firstBytes: Buffer } | { readonly problem: string }
@@ -20,6 +24,7 @@ export type FirstBytesNaming = { readonly name: string; readonly firstBytes: Buf
  * sent on before anything after them. Aborting `abortSignal` stops the reading.
  */
 export async function nameInFirstBytes(client: Duplex, head: Buffer, abortSignal: AbortSignal): Promise<FirstBytesNaming> {
+	if (abortSignal.aborted) return stopped
 	const { promise, resolve } = Promise.withResolvers<FirstBytesNaming>()
 	let received = head
 	const finish = (naming: FirstBytesNaming) => {
@@ -39,7 +44,7 @@ export async function nameInFirstBytes(client: Duplex, head: Buffer, abortSignal
 		read()
 	}
 	const onAbort = () => {
-		finish({ problem: 'the proxy stopped.' })
+		finish(stopped)
 	}
 	const timer = setTimeout(() => {
 		finish({ problem: `it named no host within ${firstBytesTimeout.toString()}.` })

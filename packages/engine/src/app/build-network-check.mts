@@ -1,17 +1,23 @@
-import { buildNetworkAllows, type BuildNetworkRule } from '@mesh-flow/protocol'
-import { internetOnly, type CheckDestination } from '@mesh-flow/sandbox-image'
+import { buildNetworkDecision, type BuildNetworkDecision, type BuildNetworkRule } from '@mesh-flow/protocol'
+import type { CheckHost } from '@mesh-flow/sandbox-image'
+
+/** Why the network refuses `host`, by why its rules didn't allow it. */
+const refusalReasons: Record<Extract<BuildNetworkDecision, { allowed: false }>['because'], (host: string) => string> = {
+	denied: (host) => `${host} is denied by the network of the sandbox's dockerfile, and a deny wins over an allow.`,
+	'not-allowed': (host) => `${host} isn't allowed by the network of the sandbox's dockerfile: allow('${host}') lets a build reach it.`,
+	'no-host-name': (host) =>
+		`${host} isn't a host name, and the network of the sandbox's dockerfile allows hosts by name: reach it by its name.`,
+}
 
 /**
- * What a build of a sandbox with the network `rules` may reach: a host they allow and don't deny,
- * and then only on the internet, never on this machine or its local networks.
+ * What a build of a sandbox with the network `rules` may reach by name: a host they allow and
+ * don't deny. The proxy asks it before it looks the name up, and then refuses this machine and
+ * its local networks whatever the name.
  */
-export function buildNetworkCheck(rules: readonly BuildNetworkRule[]): CheckDestination {
-	return (destination, abortSignal) => {
-		if (buildNetworkAllows(rules, destination.host)) return internetOnly(destination, abortSignal)
-		const reason =
-			rules.length === 0
-				? "the sandbox's dockerfile has no network, so a build reaches nothing."
-				: `${destination.host} isn't allowed by the network of the sandbox's dockerfile: allow('${destination.host}') lets a build reach it.`
-		return Promise.resolve({ allowed: false, reason })
+export function buildNetworkCheck(rules: readonly BuildNetworkRule[]): CheckHost {
+	return (host) => {
+		if (rules.length === 0) return { allowed: false, reason: "the sandbox's dockerfile has no network, so a build reaches nothing." }
+		const decision = buildNetworkDecision(rules, host)
+		return decision.allowed ? decision : { allowed: false, reason: refusalReasons[decision.because](host) }
 	}
 }

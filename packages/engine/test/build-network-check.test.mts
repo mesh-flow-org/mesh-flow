@@ -1,20 +1,22 @@
-import { test } from '@mesh-flow/test-support'
-import { describe, expect } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { buildNetworkCheck } from '../src/app/build-network-check.mts'
 
+/** The port of HTTPS. */
+const httpsPort = 443
+
 describe('buildNetworkCheck', () => {
-	test('lets a build reach an allowed host on the internet', async ({ abortSignal }) => {
+	test('lets a build reach an allowed host', () => {
 		// Arrange
 		const check = buildNetworkCheck([{ kind: 'allow', hosts: ['*.example.org'] }])
 
 		// Act
-		const checked = await check({ host: 'mirror.example.org', port: 443, addresses: ['93.184.215.14'] }, abortSignal)
+		const checked = check('mirror.example.org', httpsPort)
 
 		// Assert
 		expect(checked).toEqual({ allowed: true })
 	})
 
-	test('refuses a denied host, even where an allow matches it too', async ({ abortSignal }) => {
+	test('refuses a denied host, even where an allow matches it too, and says a deny wins', () => {
 		// Arrange
 		const check = buildNetworkCheck([
 			{ kind: 'deny', hosts: ['legacy.example.org'] },
@@ -22,24 +24,51 @@ describe('buildNetworkCheck', () => {
 		])
 
 		// Act
-		const checked = await check({ host: 'legacy.example.org', port: 443, addresses: ['93.184.215.14'] }, abortSignal)
+		const checked = check('legacy.example.org', httpsPort)
 
 		// Assert
 		expect(checked).toEqual({
 			allowed: false,
-			reason:
-				"legacy.example.org isn't allowed by the network of the sandbox's dockerfile: allow('legacy.example.org') lets a build reach it.",
+			reason: "legacy.example.org is denied by the network of the sandbox's dockerfile, and a deny wins over an allow.",
 		})
 	})
 
-	test('refuses an allowed host whose address is on a local network', async ({ abortSignal }) => {
+	test('refuses a host no allow matches, and says how to allow it', () => {
 		// Arrange
-		const check = buildNetworkCheck([{ kind: 'allow', hosts: ['intranet.example.org'] }])
+		const check = buildNetworkCheck([{ kind: 'allow', hosts: ['*.example.org'] }])
 
 		// Act
-		const checked = await check({ host: 'intranet.example.org', port: 80, addresses: ['10.1.2.3'] }, abortSignal)
+		const checked = check('example.com', httpsPort)
 
 		// Assert
-		expect(checked).toEqual({ allowed: false, reason: 'intranet.example.org is 10.1.2.3, on this machine or a local network.' })
+		expect(checked).toEqual({
+			allowed: false,
+			reason: "example.com isn't allowed by the network of the sandbox's dockerfile: allow('example.com') lets a build reach it.",
+		})
+	})
+
+	test('refuses an address, and says to reach the host by name', () => {
+		// Arrange
+		const check = buildNetworkCheck([{ kind: 'allow', hosts: ['*.example.org'] }])
+
+		// Act
+		const checked = check('93.184.215.14', httpsPort)
+
+		// Assert
+		expect(checked).toEqual({
+			allowed: false,
+			reason: "93.184.215.14 isn't a host name, and the network of the sandbox's dockerfile allows hosts by name: reach it by its name.",
+		})
+	})
+
+	test('refuses everything without a network', () => {
+		// Arrange
+		const check = buildNetworkCheck([])
+
+		// Act
+		const checked = check('deb.debian.org', httpsPort)
+
+		// Assert
+		expect(checked).toEqual({ allowed: false, reason: "the sandbox's dockerfile has no network, so a build reaches nothing." })
 	})
 })

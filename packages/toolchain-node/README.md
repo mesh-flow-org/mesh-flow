@@ -107,6 +107,27 @@ export default defineMeshFlow({
 - Yarn asks for `registry.yarnpkg.com` by default, and its lockfiles name it, so it isn't served by `npmRegistry`.
 - A sandbox built from a Dockerfile reaches the registry in its build only through its `network`: `allowNpm()` there lets a `RUN npm install --global` install a tool.
 
+```ts
+// main.mts
+import { allowDebian, defineMeshFlow, dockerfile, userTrigger } from '@mesh-flow/core'
+import { allowNpm } from '@mesh-flow/toolchain-node'
+import { develop } from './workflows/develop.mts'
+
+// The Dockerfile installs a tool with `RUN npm install --global`.
+export default defineMeshFlow({
+	sandbox: dockerfile({
+		path: 'Dockerfile',
+		network: [
+			allowDebian(),
+			allowNpm(),
+		],
+	}),
+	workflows: [
+		userTrigger(develop),
+	],
+})
+```
+
 ### Registries outside the checkout
 
 A checkout whose `.npmrc` doesn't name the registry its packages come from, such as a private scope, installs them from the npm registry instead. `node.configureRegistries` sets the registries in the sandbox's user-level `.npmrc` (the one `npm_config_userconfig` names, or `~/.npmrc`), so nothing of it ends up in a commit, and npm, pnpm through it, and an agent's own commands all read it. Call it before `node.installDependencies`.

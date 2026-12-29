@@ -327,14 +327,15 @@ export default defineMeshFlow({
   While it builds, runs don't start or continue: a webhook delivery is answered 503 with
   `Retry-After`, and a schedule's tick is skipped.
 - **A build reaches the network only through the engine's build proxy.** The build sandbox has no
-  network of its own: the engine runs a proxy per build, which checks every destination after
-  resolving it and refuses this machine and its local networks, such as the cloud's metadata
+  network of its own: the engine runs a proxy per build, which checks every host by name before it
+  resolves it, so a refused name isn't even looked up, then checks the addresses and refuses this machine and its local networks, such as the cloud's metadata
   address, so hosts and addresses can be scanned and blocked as tool calls are. It reaches only the
   hosts `dockerfile({ network })` allows: `allow` and `deny` rules of host names and `*.` patterns,
   a deny winning, with named lists such as `allowDebian()` and a toolchain's `allowNpm()`. Without
   `network`, the package sources of Debian, Ubuntu and Alpine; with `network: []`, nothing. A
   backend that tunnels to an address, as microsandbox does, is checked by the name in the TLS
-  ClientHello or HTTP `Host`, which the proxy resolves and connects to itself. microsandbox sends
+  ClientHello or HTTP `Host`, which the proxy resolves and connects to itself. Only those first
+  bytes are read, so an allowed name reaches its servers, and on a shared CDN what else they serve. microsandbox sends
   the VM's connections to it itself; a gVisor build mounts a small static forwarder, written in Go,
   that listens on the sandbox's loopback for `HTTP(S)_PROXY` and forwards to the proxy's socket.
 - **A built image is rebuilt and removed by rules.** It is known by the hash of its source and the

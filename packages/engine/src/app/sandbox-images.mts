@@ -5,7 +5,7 @@ import { duration } from '@mesh-flow/duration'
 import { replaceFile } from '@mesh-flow/gateway'
 import { appImageContext, appImageDockerfile, appImageFolder, isDockerfileSandbox, type AppManifest } from '@mesh-flow/protocol'
 import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
-import { baseImageDigest, readDockerfile, startBuildProxy, type BaseImageDigest } from '@mesh-flow/sandbox-image'
+import { baseImageDigest, internetOnly, readDockerfile, startBuildProxy, type BaseImageDigest } from '@mesh-flow/sandbox-image'
 import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/control-client.mts'
@@ -158,7 +158,12 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 				const archive = path.join(workFolder, archiveFile)
 				const contextFolder = path.join(workFolder, appImageContext)
 				await mkdir(contextFolder, { recursive: true })
-				const proxy = await startBuildProxy({ checkDestination: buildNetworkCheck(sandbox.network), log, abortSignal })
+				const proxy = await startBuildProxy({
+					checkHost: buildNetworkCheck(sandbox.network),
+					checkDestination: internetOnly,
+					log,
+					abortSignal,
+				})
 				try {
 					// A tool that ignores the abort doesn't hold up a shutdown: it's left to finish on its own.
 					await abortable(

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { allow, allowDebian, deny } from '../src/app/build-network.mts'
+import { allowDebian } from '../src/app/allow-debian.mts'
+import { allow, deny } from '../src/app/build-network.mts'
 import { dockerfile } from '../src/app/dockerfile.mts'
 
 describe('dockerfile', () => {

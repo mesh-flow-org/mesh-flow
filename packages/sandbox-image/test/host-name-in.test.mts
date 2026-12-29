@@ -74,6 +74,18 @@ describe('hostNameIn', () => {
 		expect(reading).toEqual({ incomplete: true })
 	})
 
+	test('needs more bytes for an HTTP request cut off anywhere in its request line', () => {
+		// Arrange
+		const request = 'GET /debian/dists/bookworm/InRelease HTTP/1.1\r\n'
+		const cuts = Array.from({ length: request.length }, (_, length) => Buffer.from(request.slice(0, length + 1)))
+
+		// Act
+		const readings = cuts.map((bytes) => hostNameIn(bytes))
+
+		// Assert
+		expect(readings.every((reading) => 'incomplete' in reading)).toBe(true)
+	})
+
 	test('finds no name in another protocol', () => {
 		// Arrange
 		const bytes = Buffer.from('SSH-2.0-OpenSSH_9.9\r\n')

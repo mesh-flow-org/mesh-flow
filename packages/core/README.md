@@ -399,9 +399,14 @@ export default defineMeshFlow({
 
 `dockerfile({ path, context?, cpus?, memoryMb?, registries?, network? })` is the sandbox when its image is built from a Dockerfile in the app's repository, so no image has to be pushed to a registry first. `path` and `context` are relative to the app's folder; the context is the Dockerfile's folder unless you say otherwise. The engine builds the image when the app is deployed, on the sandbox backend, from a base image that is pullable without credentials (on gVisor, from Docker Hub), and again only when the Dockerfile, the files its `COPY` steps take or its base image change. The Dockerfile is for installing software and keeps to what every sandbox backend builds the same: one `FROM`, then `RUN`, `COPY`, `WORKDIR`, `USER`, `ENV` and `ARG`, without flags or heredocs. There are no build arguments or secrets: what needs a credential goes through the gateway, at run time.
 
-`network` says which hosts the build's `RUN` steps reach, through the engine's build proxy, as a list of rules. `allow(...patterns)` and `deny(...patterns)` take host names, such as `deb.debian.org`, or `*.` and one, such as `*.example.org` for every subdomain of `example.org`; a pattern that isn't one throws. A deny wins over an allow, whatever the order, and nothing on the engine's machine or its local networks is ever reached. `allowDebian()`, `allowUbuntu()` and `allowAlpine()` let their package managers install, and the toolchain packages bring their own, such as `allowNpm()` and `allowNuget()`. Without `network`, a build reaches the package sources of Debian, Ubuntu and Alpine (`defaultBuildNetwork()`), and with `network: []` nothing at all. What a build reached and what it was refused shows in the deploy's log.
+`network` says which hosts the build's `RUN` steps reach, through the engine's build proxy, as a list of rules. `allow(...patterns)` and `deny(...patterns)` take host names, such as `deb.debian.org`, or `*.` and one, such as `*.example.org` for every subdomain of `example.org`; a pattern that isn't one throws. A deny wins over an allow, whatever the order, and nothing on the engine's machine or its local networks is ever reached. `allowDebian()`, `allowUbuntu()` and `allowAlpine()` let their package managers install, and the toolchain packages bring their own, such as `allowNpm()` and `allowNuget()`. Without `network`, a build reaches the package sources of Debian, Ubuntu and Alpine (`defaultBuildNetwork()`), and with `network: []` nothing at all. Each host is checked by name before it is looked up, so a refused name isn't even looked up. What a build reached and what it was refused shows in the deploy's log.
 
 ```ts
+// main.mts
+import { allow, allowDebian, defineMeshFlow, deny, dockerfile, userTrigger } from '@mesh-flow/core'
+import { allowNpm } from '@mesh-flow/toolchain-node'
+import { develop } from './workflows/develop.mts'
+
 export default defineMeshFlow({
 	sandbox: dockerfile({
 		path: 'sandbox/Dockerfile',

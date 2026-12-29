@@ -7,7 +7,7 @@ import { duration } from '@mesh-flow/duration'
 import { isBuiltImage, type SandboxBackend } from '@mesh-flow/sandbox'
 import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
-import { describe, expect, vi } from 'vitest'
+import { describe, expect, onTestFinished, vi } from 'vitest'
 import { builtImagesFile, sandboxImages } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { countingBuild, dockerfileApp, manifestOf, pinnedDigest } from './support/dockerfile-app.mts'
@@ -481,9 +481,13 @@ function connectStatus(address: string, target: string): Promise<number> {
 	const [host, port] = address.split(':')
 	const { promise, resolve, reject } = Promise.withResolvers<number>()
 	const connecting = httpRequest({ host, port: Number(port), method: 'CONNECT', path: target })
+	onTestFinished(() => {
+		connecting.destroy()
+	})
 	connecting.once('connect', (response, socket) => {
 		socket.destroy()
-		resolve(response.statusCode ?? 0)
+		if (response.statusCode === undefined) reject(new Error('The proxy answered without a status.'))
+		else resolve(response.statusCode)
 	})
 	connecting.once('error', reject)
 	connecting.end()

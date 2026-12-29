@@ -18,12 +18,19 @@ const tunnelOpened = `${statusLine(connectionEstablished)}\r\n`
  * A tunnel to an address, as a backend that resolves names itself asks for, opens first: the name
  * the client then sends in it, in its TLS ClientHello or its HTTP `Host`, is what is checked,
  * resolved here and connected to. The address the client asked for is never used, so a client that
- * names an allowed host only ever reaches that host. Such a tunnel is refused by dropping it, as it
- * has already been answered.
+ * names an allowed host only ever reaches that host's servers. Only the first bytes are read, so a
+ * later request in the same tunnel, or one inside TLS, may name another site those servers serve,
+ * as on a shared CDN: an allowed name is as wide as its servers. Such a tunnel is refused by
+ * dropping it, as it has already been answered.
  */
 export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, context: ProxyContext): void {
 	// A client that goes away mid-tunnel is its own business, not an error of the proxy's.
 	client.on('error', () => undefined)
+	// A stopped proxy's listener would never hear it stop.
+	if (context.stopping.aborted) {
+		client.destroy()
+		return
+	}
 	// The server no longer holds a tunnel's socket, so the proxy drops it itself when it stops.
 	const drop = () => client.destroy()
 	context.stopping.addEventListener('abort', drop, { once: true })
@@ -40,14 +47,14 @@ export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, c
 	const leaving = AbortSignal.any([context.stopping, clientGone.signal])
 	// Read anew after each wait: the client or the proxy may have gone meanwhile.
 	const left = () => leaving.aborted
-	const byName = isIP(target.host) !== 0
+	const toAddress = isIP(target.host) !== 0
 	const refuse = (status: number, message: string) => {
-		if (byName) client.destroy()
+		if (toAddress) client.destroy()
 		else client.end(refusedTunnel(status, message))
 	}
 	void (async () => {
-		if (byName) client.write(tunnelOpened)
-		const named = byName ? await nameInFirstBytes(client, head, leaving) : { name: target.host, firstBytes: head }
+		if (toAddress) client.write(tunnelOpened)
+		const named = toAddress ? await nameInFirstBytes(client, head, leaving) : { name: target.host, firstBytes: head }
 		if (left()) return
 		if ('problem' in named) {
 			context.log(`Refused a connection to port ${String(target.port)}: ${named.problem}`)
@@ -68,7 +75,7 @@ export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, c
 		// An upstream that fails closes too, which drops the client.
 		upstream.on('error', () => undefined)
 		upstream.once('close', () => client.destroy())
-		if (!byName) client.write(tunnelOpened)
+		if (!toAddress) client.write(tunnelOpened)
 		if (named.firstBytes.length > 0) upstream.write(named.firstBytes)
 		upstream.pipe(client)
 		client.pipe(upstream)

@@ -13,6 +13,15 @@ export interface BuildDestination {
 /** Whether a build step may reach a destination, and why not. */
 export type DestinationDecision = { readonly allowed: true } | { readonly allowed: false; readonly reason: string }
 
+/**
+ * Decides whether a build step may reach a host by its name alone, before the proxy looks it up,
+ * so a name refused here is never looked up: a lookup alone could carry data out.
+ */
+export type CheckHost = (host: string, port: number) => DestinationDecision
+
+/** A host check that leaves every name to the destination check. */
+export const anyHost: CheckHost = () => ({ allowed: true })
+
 /** Decides whether a build step may reach a destination: the one place to scan and block it. */
 export type CheckDestination = (destination: BuildDestination, abortSignal: AbortSignal) => Promise<DestinationDecision>
 

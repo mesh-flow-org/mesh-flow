@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { uniqueRegistries, type BuildNetworkRule, type DockerfileSandboxDescription, type PackageRegistry } from '@mesh-flow/protocol'
-import { defaultBuildNetwork } from './build-network.mts'
+import { defaultBuildNetwork } from './default-build-network.mts'
 import { defaultCpus, defaultMemoryMb } from './sandbox-defaults.mts'
 
 /** The sandbox of {@link dockerfile}: a Dockerfile in the app's repository and what the sandbox may use. */

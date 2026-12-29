@@ -7,7 +7,7 @@ import { setTimeout } from 'node:timers/promises'
 import { duration } from '@mesh-flow/duration'
 import { neverSettles, settlesWithin, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished } from 'vitest'
-import type { CheckDestination } from '../src/build-destination.mts'
+import { anyHost, type CheckDestination } from '../src/build-destination.mts'
 import { folderPrefix, startBuildProxy, type BuildProxy, type BuildProxyOptions } from '../src/build-proxy.mts'
 import { badGateway, connectionEstablished, forbidden } from '../src/proxy-status.mts'
 
@@ -28,6 +28,15 @@ const promisedLength = 100
 
 /** A documentation address, which nothing listens on: a tunnel to it only uses the name sent in it. */
 const unreachableAddress = '192.0.2.1'
+
+/** The port of HTTPS. */
+const httpsPort = 443
+
+/** More than a tunnel's first bytes may be before they name a host: more than a whole TLS record. */
+const oversizedFirstBytes = 17 * 1024
+
+/** A name that never resolves: `.invalid` is reserved for that. */
+const unresolvableName = 'nothing.invalid'
 
 /** The port of a protocol that names no host in its first bytes. */
 const sshPort = 22
@@ -52,7 +61,7 @@ async function proxyFolders(): Promise<string[]> {
 
 /** A build proxy for one test, closed when it ends. */
 async function testProxy(options: Partial<BuildProxyOptions> & Pick<BuildProxyOptions, 'abortSignal'>): Promise<BuildProxy> {
-	const proxy = await startBuildProxy({ checkDestination: allowAll, log: () => undefined, ...options })
+	const proxy = await startBuildProxy({ checkHost: anyHost, checkDestination: allowAll, log: () => undefined, ...options })
 	onTestFinished(() => proxy.close())
 	return proxy
 }
@@ -225,6 +234,58 @@ describe('startBuildProxy', () => {
 		// Assert
 		await expect(settlesWithin(dropped, promptly)).resolves.toBeDefined()
 		expect(lines).toEqual([`Refused a connection to port ${String(sshPort)}: it named no host, as TLS or plain HTTP would.`])
+	})
+
+	test('closes promptly while a tunnel to an address waits for its first bytes', async ({ abortSignal }) => {
+		// Arrange
+		const proxy = await testProxy({ abortSignal })
+		const opened = await openTunnel(proxy.socket, `${unreachableAddress}:${String(httpsPort)}`)
+		const dropped = once(opened.socket, 'close')
+
+		// Act
+		const closing = proxy.close()
+
+		// Assert
+		await expect(settlesWithin(closing, promptly)).resolves.toBeUndefined()
+		await expect(settlesWithin(dropped, promptly)).resolves.toBeDefined()
+	})
+
+	test('drops a tunnel to an address whose first bytes outgrow a ClientHello without naming a host', async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const proxy = await testProxy({ log: (line) => lines.push(line), abortSignal })
+		const opened = await openTunnel(proxy.socket, `${unreachableAddress}:${String(httpsPort)}`)
+		const dropped = once(opened.socket, 'close')
+
+		// Act
+		opened.socket.write(`GET /${'a'.repeat(oversizedFirstBytes)}`)
+
+		// Assert
+		await expect(settlesWithin(dropped, promptly)).resolves.toBeDefined()
+		expect(lines).toEqual([`Refused a connection to port ${String(httpsPort)}: it named no host, as TLS or plain HTTP would.`])
+	})
+
+	test('never looks up a name its host check refuses, and logs the refusal', async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const destinations: string[] = []
+		const proxy = await testProxy({
+			checkHost: () => ({ allowed: false, reason: 'not on the list.' }),
+			checkDestination: (destination) => {
+				destinations.push(destination.host)
+				return Promise.resolve({ allowed: true })
+			},
+			log: (line) => lines.push(line),
+			abortSignal,
+		})
+
+		// Act
+		const opened = await openTunnel(proxy.socket, `${unresolvableName}:${String(httpsPort)}`)
+
+		// Assert
+		expect(opened.status).toBe(forbidden)
+		expect(destinations).toEqual([])
+		expect(lines).toEqual([`Refused ${unresolvableName}:${String(httpsPort)}: not on the list.`])
 	})
 
 	test('answers 502 when the destination takes no connection', async ({ abortSignal }) => {
@@ -423,6 +484,7 @@ describe('startBuildProxy', () => {
 
 		// Act
 		const starting = startBuildProxy({
+			checkHost: anyHost,
 			checkDestination: allowAll,
 			log: () => undefined,
 			abortSignal: AbortSignal.any([abortSignal, controller.signal]),

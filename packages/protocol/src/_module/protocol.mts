@@ -15,7 +15,8 @@ export {
 	AppPlatform,
 } from '../app-manifest.mts'
 export { appSourceMapMarker } from '../app-source-map.mts'
-export { buildNetworkAllows, BuildNetworkRule, HostPattern, hostPatternProblem, matchesHostPattern } from '../build-network.mts'
+export { BuildNetworkRule, buildNetworkDecision, type BuildNetworkDecision } from '../build-network.mts'
+export { HostPattern, hostPatternProblem, matchableHost, matchesHostPattern } from '../host-pattern.mts'
 export { ConnectorName } from '../connector-name.mts'
 export {
 	CallAnswer,

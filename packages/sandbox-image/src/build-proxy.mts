@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { CheckDestination } from './build-destination.mts'
+import type { CheckDestination, CheckHost } from './build-destination.mts'
 import type { ProxyContext } from './proxy-context.mts'
 import { destinationDecider } from './proxy-decision.mts'
 import { forwardRequest } from './proxy-forward.mts'
@@ -11,7 +11,9 @@ import { tunnel } from './proxy-tunnel.mts'
 
 /** What a {@link startBuildProxy} serves, and how it decides. */
 export interface BuildProxyOptions {
-	/** Whether a build step may reach a destination. */
+	/** Whether a build step may reach a host by its name, asked before the name is looked up. */
+	readonly checkHost: CheckHost
+	/** Whether a build step may reach a destination, once its name is looked up. */
 	readonly checkDestination: CheckDestination
 	/** Hears each destination reached, once, and each one refused. */
 	readonly log: (line: string) => void
