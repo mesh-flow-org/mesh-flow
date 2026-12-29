@@ -142,7 +142,7 @@ await followFileGrowth({
 	file: layer,
 	task: 'Packing the root filesystem',
 	totalBytes: rootfsBytes,
-	work: execFileAsync('tar', ['-cf', 'layer.tar', '--numeric-owner', '-C', path.join(buildFolder, 'rootfs'), '.'], {
+	work: execFileAsync('tar', ['-cf', path.basename(layer), '--numeric-owner', '-C', path.join(buildFolder, 'rootfs'), '.'], {
 		cwd: buildFolder,
 		signal: abortSignal,
 	}),

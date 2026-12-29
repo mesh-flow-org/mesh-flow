@@ -33,12 +33,15 @@ export async function followFileGrowth<Result>(growth: FileGrowth<Result>): Prom
 			() => doneBytes,
 		)
 	}
+	// Once the task is reported as ended, a look still under way, as after an abort, reports nothing.
+	let ended = false
 	progress({ task, doneBytes, ...totalBytes, state: 'running' })
 	let looking = Promise.resolve()
 	const looker = setInterval(() => {
 		looking = looking.then(async () => {
+			if (ended) return
 			await look()
-			progress({ task, doneBytes, ...totalBytes, state: 'running' })
+			if (!ended) progress({ task, doneBytes, ...totalBytes, state: 'running' })
 		})
 	}, lookEvery.to('ms'))
 	const reportEnd = async (state: ProgressState) => {
@@ -48,6 +51,7 @@ export async function followFileGrowth<Result>(growth: FileGrowth<Result>): Prom
 			await looking
 			await look()
 		}
+		ended = true
 		progress({ task, doneBytes, state })
 	}
 	const result = await untilAborted(growth.work, abortSignal).catch(async (error: unknown) => {
