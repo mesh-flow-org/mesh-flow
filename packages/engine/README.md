@@ -117,7 +117,7 @@ The image is known by three things: the hash of the Dockerfile and the files its
 
 While an image builds, runs don't start or continue, the UI says so, and the version that was current stays current: a webhook delivery is answered 503 with `Retry-After`, and a schedule's tick in that time is skipped. A sender that doesn't deliver again after a 503, as GitHub doesn't, loses that delivery: redeliver it from the sender's side once the build is done.
 
-The engine removes a built image once no deployed version and no run uses it. An archived run counts as done with its image, so archiving the last run of an older version removes that image, and such a run can't be taken out of the archive or restarted any more. A run whose record can't be read when the engine starts counts as using nothing, so its image is removed too.
+The engine removes a built image once no deployed version and no run uses it. An archived run counts as done with its image, so archiving the last run of an older version removes that image, and such a run can't be taken out of the archive or restarted any more. A run whose record can't be read when the engine starts counts as using nothing, so its image is removed too, and so is the image of a deployed version that can't be read.
 
 ```bash
 mesh-flow deploy             # builds the sandbox image first when its source, base image or network changed
@@ -317,7 +317,6 @@ CI runs it on gVisor and microsandbox on Linux, and microsandbox on Windows ([`e
 - **External events** that wake a waiting run (merge request activity) and their durable wait aren't here yet. They will come through the same ingress and signature check as webhook triggers, and fit the same shape as `wake`: a request the engine answers.
 - **Turning a trigger on or off** is deploying a version without it, or removing the app, until there is a UI. Webhook secrets an engine kept in `secrets/webhooks.json` before the gateway move into its credential store on the next start.
 - **Deploying is local.** `deploy` and `dev` go over the engine's socket on the same machine. Deploying from CI to an engine elsewhere needs authentication, which is still to come.
-- **Old versions stay** in the engine's home until their app is removed. There is no clean-up of versions no run uses yet.
 - **Webhook payload schemas** are compiled with [Ajv](https://ajv.js.org). A pattern in a schema runs on the host, so a slow regular expression slows the ingress down.
 - **Gateway calls go through the mailbox**, so each one waits on a poll on both sides, up to a quarter of a second each way, and a model response comes back whole instead of streamed. That is little next to a model call. A channel of their own, low latency and both ways ([gateway-tool-calls.md](../../docs/plans/gateway-tool-calls.md)), can replace it behind the same `call` messages.
 - **The agent's shell as a separate user.** The mailbox is `chmod 700` for the runtime's user. That only keeps an agent out once agent shell commands run as another user ([gateway rule 5](../../docs/plans/gateway-tool-calls.md#rules)).

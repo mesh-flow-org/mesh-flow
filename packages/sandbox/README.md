@@ -120,7 +120,7 @@ const sandbox = await backend.create(
 	abortSignal,
 )
 
-// Every image the engine built and imported here, by reference: those no version or run uses go.
+// Remove every image built and imported here that is no longer in use.
 const inUse = new Set([image])
 for (const listed of await backend.builtImages(abortSignal)) {
 	if (!inUse.has(listed)) await backend.removeImage(listed, abortSignal)

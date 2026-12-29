@@ -179,7 +179,10 @@ export class Engine {
 	readonly #keyed = new Map<string, Promise<RunRecord>>()
 	/** The runs whose live usage is being saved. */
 	readonly #liveUsageSaves = new Map<RunId, LiveUsageSave>()
-	/** Sandbox images a run is about to use before its record says so, with how many runs each. */
+	/**
+	 * Sandbox images kept while a run starts, restarts, is archived or is taken out of the archive, when
+	 * its record alone doesn't keep them, with how many calls claim each.
+	 */
 	readonly #claimedImages = countedKeys()
 	#closing: Promise<void> | undefined
 
@@ -561,16 +564,7 @@ export class Engine {
 		const archivedAt = this.#now().toISOString()
 		// Claimed until the archive is saved: until then the run still uses its image, and its
 		// release removes the image once nothing else does.
-		return this.#withClaimedImage(record.app.sandbox.image, async () => {
-			try {
-				return await this.#update(record.id, { archivedAt })
-			} catch (error) {
-				// Not saved, so not archived: a later removal mustn't take the run's image.
-				const current = this.get(record.id)
-				if (current.archivedAt === archivedAt) this.#records.set(record.id, { ...current, archivedAt: undefined })
-				throw error
-			}
-		})
+		return this.#withClaimedImage(record.app.sandbox.image, () => this.#saveArchivedAt(record, archivedAt))
 	}
 
 	/** Takes a run out of the archive, so lists show it again. */
@@ -585,8 +579,22 @@ export class Engine {
 			// Again after the wait: a second call meanwhile may have taken it out already.
 			const record = this.get(id)
 			if (record.archivedAt === undefined) return record
-			return this.#update(record.id, { archivedAt: undefined })
+			return this.#saveArchivedAt(record, undefined)
 		})
+	}
+
+	/**
+	 * Saves when `record` was archived, or that it isn't any more. When that isn't saved it's as it was:
+	 * a removal goes by it, and mustn't take the image of a run that isn't archived.
+	 */
+	async #saveArchivedAt(record: RunRecord, archivedAt: string | undefined): Promise<RunRecord> {
+		try {
+			return await this.#update(record.id, { archivedAt })
+		} catch (error) {
+			const current = this.get(record.id)
+			if (current.archivedAt === archivedAt) this.#records.set(record.id, { ...current, archivedAt: record.archivedAt })
+			throw error
+		}
 	}
 
 	/**
@@ -608,8 +616,8 @@ export class Engine {
 	}
 
 	/**
-	 * Calls `use`, and keeps `image` from being removed until what it returns settles: for a run its
-	 * record doesn't name yet, or names while archived. An image nothing uses any more once it's let
+	 * Calls `use`, and keeps `image` from being removed until what it returns settles: while a run
+	 * starts, is archived or is brought back, its record alone doesn't keep it. An image nothing uses any more once it's let
 	 * go is removed then.
 	 */
 	async #withClaimedImage<Result>(image: string, use: () => Promise<Result>): Promise<Result> {
