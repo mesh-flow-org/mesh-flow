@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants, createWriteStream } from 'node:fs'
-import { mkdir, mkdtemp, open, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, open, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
@@ -125,16 +125,23 @@ async function moveIntoBlobs(file: string, layout: string, abortSignal: AbortSig
 
 /**
  * Copies `file` into the layout's blobs, named by its digest: it's someone else's to keep. Read
- * once, from what was opened, so it can't be swapped for a link between the check and the copy.
+ * once, from what was opened, and only when that is the file looked at first, so it can't be
+ * swapped for a link between the check and the copy. Windows opens through a link whatever the
+ * flags, which the first look catches.
  */
 async function copyIntoBlobs(file: string, layout: string, abortSignal: AbortSignal): Promise<Descriptor> {
+	const linkRefused = `The image's layer ${file} is a link, which isn't taken.`
+	const seen = await lstat(file)
+	if (seen.isSymbolicLink()) throw new Error(linkRefused)
+	if (!seen.isFile()) throw new Error(`The image's layer ${file} isn't a file.`)
 	const handle = await open(file, layerOpenFlags).catch((error: unknown) => {
-		const why = hasErrorCode(error, 'ELOOP') ? " as a file: a link isn't taken" : ''
-		throw new Error(`The image's layer ${file} couldn't be opened${why}.`, { cause: error })
+		throw new Error(hasErrorCode(error, 'ELOOP') ? linkRefused : `The image's layer ${file} couldn't be opened.`, { cause: error })
 	})
 	try {
 		const status = await handle.stat()
-		if (!status.isFile()) throw new Error(`The image's layer ${file} isn't a file.`)
+		if (!status.isFile() || status.ino !== seen.ino || status.dev !== seen.dev) {
+			throw new Error(`The image's layer ${file} was replaced while it was read.`)
+		}
 		const copy = path.join(layout, layerFileName)
 		await pipeline(handle.createReadStream({ autoClose: false }), createWriteStream(copy), { signal: abortSignal })
 		return await moveIntoBlobs(copy, layout, abortSignal)

@@ -33,34 +33,44 @@ async function packing(): Promise<{ readonly directory: string; readonly rootfs:
 	return { directory, rootfs, archive: path.join(directory, 'image.tar') }
 }
 
+/** `packed` when `writing` fulfils, or the message it rejects with. */
+async function outcomeOf(writing: Promise<void>): Promise<string> {
+	return writing.then(
+		() => 'packed',
+		(error: unknown) => (error instanceof Error ? error.message : String(error)),
+	)
+}
+
 /** What a process in the image starts with. */
 const start = { environment: ['PATH=/usr/bin'], workingDirectory: '/' }
 
 describe('writeOciArchive', () => {
-	test('takes a packed layer, and refuses one that is a link or a pipe, as a build step may leave it', async ({ abortSignal }) => {
+	test('takes a packed layer, and refuses one that is a link, as a build step may leave it', async ({ abortSignal }) => {
 		// Arrange
 		const { directory, rootfs, archive } = await packing()
 		const layer = path.join(directory, 'layer.tar')
 		await run('tar', ['-cf', layer, '-C', rootfs, '.'], { signal: abortSignal })
 		const linked = path.join(directory, 'linked.tar')
 		await symlink(layer, linked)
+
+		// Act
+		const packings = [layer, linked].map((packed) => outcomeOf(writeOciArchive({ layer: packed, ...start, archive, abortSignal })))
+
+		// Assert
+		expect(await Promise.all(packings)).toEqual(['packed', `The image's layer ${linked} is a link, which isn't taken.`])
+	})
+
+	test.skipIf(process.platform === 'win32')('refuses a packed layer that is a pipe, rather than wait on it', async ({ abortSignal }) => {
+		// Arrange
+		const { directory, archive } = await packing()
 		const pipe = path.join(directory, 'pipe.tar')
 		await run('mkfifo', [pipe], { signal: abortSignal })
 
 		// Act
-		const packings = [layer, linked, pipe].map((packed) =>
-			writeOciArchive({ layer: packed, ...start, archive, abortSignal }).then(
-				() => 'packed',
-				(error: unknown) => (error instanceof Error ? error.message : String(error)),
-			),
-		)
+		const outcome = outcomeOf(writeOciArchive({ layer: pipe, ...start, archive, abortSignal }))
 
 		// Assert
-		expect(await Promise.all(packings)).toEqual([
-			'packed',
-			`The image's layer ${linked} couldn't be opened as a file: a link isn't taken.`,
-			`The image's layer ${pipe} isn't a file.`,
-		])
+		expect(await outcome).toBe(`The image's layer ${pipe} isn't a file.`)
 	})
 
 	test('writes an OCI layout whose index, manifest and config name their blobs by digest', async ({ abortSignal }) => {
