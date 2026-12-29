@@ -12,6 +12,9 @@ export const badGateway = 502
 /** A `CONNECT` tunnel that is open. */
 export const connectionEstablished = 200
 
+/** The header of an answer the proxy writes itself. */
+export const plainText = { 'content-type': 'text/plain' } as const
+
 /** The status line a `CONNECT` is answered with, written on the client's socket by hand. */
 export function statusLine(status: number): string {
 	const reason = status === connectionEstablished ? 'Connection Established' : (STATUS_CODES[status] ?? '')

@@ -113,7 +113,7 @@ async function longBuild(backend: SandboxBackend, image: string, abortSignal: Ab
 	const { promise: stepStarted, resolve: markStepStarted } = Promise.withResolvers<undefined>()
 	const building = backend.buildImage({
 		dockerfile,
-		proxy: await testBuildProxy(timeout(buildProxyLifetime)),
+		proxy: await testBuildProxy(abortSignal),
 		context: scratch,
 		archive: path.join(scratch, 'image.tar'),
 		cpus: 1,

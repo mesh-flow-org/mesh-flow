@@ -23,3 +23,11 @@ export function parseAuthority(authority: string): ProxyAuthority | undefined {
 	if (bracketed !== undefined) return isIP(bracketed) === 6 ? { host: bracketed, port } : undefined
 	return name === undefined ? undefined : { host: name.toLowerCase(), port }
 }
+
+/** An IPv6 address in brackets, as a URL's host writes it. */
+const bracketedAddress = /^\[(.*)\]$/
+
+/** `host` without the brackets a URL puts around an IPv6 address. */
+export function unbracketed(host: string): string {
+	return host.replace(bracketedAddress, '$1')
+}

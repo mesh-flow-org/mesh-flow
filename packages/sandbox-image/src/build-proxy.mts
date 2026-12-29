@@ -4,7 +4,8 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { CheckDestination } from './build-destination.mts'
-import { destinationDecider, type ProxyContext } from './proxy-decision.mts'
+import type { ProxyContext } from './proxy-context.mts'
+import { destinationDecider } from './proxy-decision.mts'
 import { forwardRequest } from './proxy-forward.mts'
 import { tunnel } from './proxy-tunnel.mts'
 
@@ -54,7 +55,9 @@ const loopback = '127.0.0.1'
 export async function startBuildProxy(options: BuildProxyOptions): Promise<BuildProxy> {
 	options.abortSignal.throwIfAborted()
 	const stopping = new AbortController()
-	const context: ProxyContext = { decide: destinationDecider(options), stopping: stopping.signal }
+	// The check hears the proxy close too, not only the caller's abort.
+	const decide = destinationDecider({ ...options, abortSignal: AbortSignal.any([options.abortSignal, stopping.signal]) })
+	const context: ProxyContext = { decide, stopping: stopping.signal }
 	const createProxyServer = (): Server =>
 		createServer((request, response) => {
 			forwardRequest(request, response, context)
@@ -85,6 +88,9 @@ export async function startBuildProxy(options: BuildProxyOptions): Promise<Build
 		throw error
 	}
 	options.abortSignal.addEventListener('abort', onAbort, { once: true })
+	// An abort while it started never fired the listener.
+	if (options.abortSignal.aborted) await close()
+	options.abortSignal.throwIfAborted()
 	return { socket, address: `${loopback}:${String(listeningAddress(loopbackServer).port)}`, close }
 }
 

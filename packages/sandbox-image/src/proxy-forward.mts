@@ -1,7 +1,9 @@
 import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http'
+import { pipeline } from 'node:stream/promises'
 import { messageOf } from './message-of.mts'
-import type { ProxyContext } from './proxy-decision.mts'
-import { badGateway, badRequest, forbidden } from './proxy-status.mts'
+import { unbracketed } from './proxy-authority.mts'
+import type { ProxyContext } from './proxy-context.mts'
+import { badGateway, badRequest, plainText } from './proxy-status.mts'
 
 /** The port of a plain HTTP request that names none. */
 const httpPort = 80
@@ -22,31 +24,29 @@ const hopByHopHeaders = new Set([
 /**
  * Forwards a plain HTTP request in absolute form, such as `GET http://deb.debian.org/debian/`, to
  * the checked address of its host. The `Host` it sends is the one the URL names, which is the one
- * checked, whatever the client's own `Host` said.
+ * checked, whatever the client's own `Host` said. An upstream that fails before it answers gets
+ * the client a 502; one that fails mid-answer cuts the client's answer off, so it can't be taken
+ * for a whole one.
  */
 export function forwardRequest(request: IncomingMessage, response: ServerResponse, context: ProxyContext): void {
 	const target = request.url ?? ''
 	const url = URL.canParse(target) ? new URL(target) : undefined
 	if (url?.protocol !== 'http:') {
-		response
-			.writeHead(badRequest, { 'content-type': 'text/plain' })
-			.end('Only CONNECT and plain HTTP requests in absolute form go through this proxy.\n')
+		response.writeHead(badRequest, plainText).end('Only CONNECT and plain HTTP requests in absolute form go through this proxy.\n')
 		return
 	}
-	const host = url.hostname.replace(/^\[(.*)\]$/, '$1')
+	const host = unbracketed(url.hostname)
 	const port = url.port === '' ? httpPort : Number(url.port)
 	void (async () => {
 		const decision = await context.decide(host, port)
 		if (response.destroyed || context.stopping.aborted) return
 		if ('refused' in decision) {
-			response
-				.writeHead(decision.status === 'forbidden' ? forbidden : badGateway, { 'content-type': 'text/plain' })
-				.end(`${decision.refused}\n`)
+			response.writeHead(decision.status, plainText).end(`${decision.refused}\n`)
 			return
 		}
-		const gone = new AbortController()
+		const clientGone = new AbortController()
 		response.once('close', () => {
-			gone.abort()
+			clientGone.abort()
 		})
 		const [address] = decision.addresses
 		const upstream = httpRequest(
@@ -56,16 +56,20 @@ export function forwardRequest(request: IncomingMessage, response: ServerRespons
 				method: request.method,
 				path: `${url.pathname}${url.search}`,
 				headers: { ...endToEndHeaders(request.headers), host: url.host },
-				signal: AbortSignal.any([context.stopping, gone.signal]),
+				signal: AbortSignal.any([context.stopping, clientGone.signal]),
 			},
 			(upstreamResponse) => {
 				response.writeHead(upstreamResponse.statusCode ?? badGateway, endToEndHeaders(upstreamResponse.headers))
-				upstreamResponse.pipe(response)
+				// A pipeline destroys the client's answer when the upstream's breaks off.
+				pipeline(upstreamResponse, response).catch(() => undefined)
 			},
 		)
 		upstream.on('error', (error) => {
-			if (!response.headersSent) response.writeHead(badGateway, { 'content-type': 'text/plain' })
-			response.end(`${messageOf(error)}\n`)
+			if (response.headersSent) {
+				response.destroy(error)
+				return
+			}
+			response.writeHead(badGateway, plainText).end(`${messageOf(error)}\n`)
 		})
 		request.pipe(upstream)
 	})()

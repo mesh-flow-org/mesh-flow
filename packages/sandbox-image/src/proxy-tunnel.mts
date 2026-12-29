@@ -2,8 +2,9 @@ import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { messageOf } from './message-of.mts'
 import { parseAuthority } from './proxy-authority.mts'
-import { connectToFirst, type ProxyContext } from './proxy-decision.mts'
-import { badGateway, badRequest, connectionEstablished, forbidden, refusedTunnel, statusLine } from './proxy-status.mts'
+import { connectToFirst } from './proxy-connect.mts'
+import type { ProxyContext } from './proxy-context.mts'
+import { badGateway, badRequest, connectionEstablished, refusedTunnel, statusLine } from './proxy-status.mts'
 
 /**
  * Answers a `CONNECT`: decides on its target, connects to the checked address, and then copies
@@ -15,8 +16,10 @@ export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, c
 	// The server no longer holds a tunnel's socket, so the proxy drops it itself when it stops.
 	const drop = () => client.destroy()
 	context.stopping.addEventListener('abort', drop, { once: true })
+	const clientGone = new AbortController()
 	client.once('close', () => {
 		context.stopping.removeEventListener('abort', drop)
+		clientGone.abort()
 	})
 	const target = parseAuthority(request.url ?? '')
 	if (target === undefined) {
@@ -27,23 +30,18 @@ export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, c
 		const decision = await context.decide(target.host, target.port)
 		if (client.destroyed || context.stopping.aborted) return
 		if ('refused' in decision) {
-			client.end(refusedTunnel(decision.status === 'forbidden' ? forbidden : badGateway, decision.refused))
+			client.end(refusedTunnel(decision.status, decision.refused))
 			return
 		}
-		const gone = new AbortController()
-		client.once('close', () => {
-			gone.abort()
-		})
-		const upstream = await connectToFirst(decision.addresses, target.port, AbortSignal.any([context.stopping, gone.signal])).catch(
+		const upstream = await connectToFirst(decision.addresses, target.port, AbortSignal.any([context.stopping, clientGone.signal])).catch(
 			(error: unknown) => {
 				client.end(refusedTunnel(badGateway, messageOf(error)))
 				return undefined
 			},
 		)
 		if (upstream === undefined) return
-		upstream.on('error', () => {
-			client.destroy()
-		})
+		// An upstream that fails closes too, which drops the client.
+		upstream.on('error', () => undefined)
 		upstream.once('close', () => client.destroy())
 		client.write(`${statusLine(connectionEstablished)}\r\n`)
 		if (head.length > 0) upstream.write(head)

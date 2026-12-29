@@ -1,49 +1,42 @@
 import { lookup } from 'node:dns/promises'
-import { connect, isIP, type Socket } from 'node:net'
-import type { CheckDestination } from './build-destination.mts'
+import { isIP } from 'node:net'
+import type { BuildProxyOptions } from './build-proxy.mts'
 import { messageOf } from './message-of.mts'
+import type { ProxyContext } from './proxy-context.mts'
+import { badGateway, forbidden } from './proxy-status.mts'
 
-/** Where a destination the check allowed is reached, or why it isn't. */
+/** Where a destination the check allowed is reached, or why it isn't, with the status that says so. */
 export type ProxyDecision =
 	| { readonly addresses: readonly string[] }
-	| { readonly refused: string; readonly status: 'forbidden' | 'unreachable' }
+	| { readonly refused: string; readonly status: typeof forbidden | typeof badGateway }
 
-/** What the proxy's two kinds of connection share: how they decide, and when they have to stop. */
-export interface ProxyContext {
-	/** Looks the host up, asks the check, and logs what it decided. */
-	readonly decide: (host: string, port: number) => Promise<ProxyDecision>
-	/** Aborted once the proxy closes: nothing new is opened, and what is open is dropped. */
-	readonly stopping: AbortSignal
-}
-
-/** What {@link destinationDecider} decides with. */
-export interface DeciderOptions {
-	readonly checkDestination: CheckDestination
-	readonly log: (line: string) => void
-	readonly abortSignal: AbortSignal
-}
+/** What {@link destinationDecider} decides with: the proxy's own options, with a signal that also aborts once it closes. */
+export type DeciderOptions = Pick<BuildProxyOptions, 'checkDestination' | 'log' | 'abortSignal'>
 
 /**
  * How the proxy decides on a destination: it resolves the host itself, asks the check, and logs
  * each refusal, and each destination reached the first time. The addresses it answers with are the
- * ones checked, so a name that resolves elsewhere later is never reached.
+ * ones checked, so a name that resolves elsewhere later is never reached. A check that fails
+ * refuses the destination, as one that can't be reached.
  */
 export function destinationDecider(options: DeciderOptions): ProxyContext['decide'] {
 	const reached = new Set<string>()
 	return async (host, port) => {
 		const destination = `${host}:${String(port)}`
-		const addresses = await addressesOf(host)
-		if (!('addresses' in addresses)) return { refused: addresses.problem, status: 'unreachable' }
-		const decision = await options.checkDestination({ host, port, addresses: addresses.addresses }, options.abortSignal)
+		const lookedUp = await addressesOf(host)
+		if ('problem' in lookedUp) return { refused: lookedUp.problem, status: badGateway }
+		const decision = await options
+			.checkDestination({ host, port, addresses: lookedUp.addresses }, options.abortSignal)
+			.catch((error: unknown) => ({ allowed: false, failed: true, reason: `The check failed: ${messageOf(error)}` }) as const)
 		if (!decision.allowed) {
 			options.log(`Refused ${destination}: ${decision.reason}`)
-			return { refused: decision.reason, status: 'forbidden' }
+			return { refused: decision.reason, status: 'failed' in decision ? badGateway : forbidden }
 		}
 		if (!reached.has(destination)) {
 			reached.add(destination)
 			options.log(`Reached ${destination}.`)
 		}
-		return { addresses: addresses.addresses }
+		return { addresses: lookedUp.addresses }
 	}
 }
 
@@ -56,27 +49,4 @@ async function addressesOf(host: string): Promise<{ readonly addresses: readonly
 	} catch (error) {
 		return { problem: `${host} can't be looked up: ${messageOf(error)}` }
 	}
-}
-
-/**
- * A connection to the first of `addresses` that answers on `port`, in order, or the error of the
- * last. Aborting `abortSignal` drops it, also once it's open.
- */
-export async function connectToFirst(addresses: readonly string[], port: number, abortSignal: AbortSignal): Promise<Socket> {
-	let lastError: unknown = new Error('There is no address to connect to.')
-	for (const address of addresses) {
-		abortSignal.throwIfAborted()
-		const socket = connect({ host: address, port, signal: abortSignal })
-		try {
-			await new Promise<void>((resolve, reject) => {
-				socket.once('connect', resolve)
-				socket.once('error', reject)
-			})
-			return socket
-		} catch (error) {
-			socket.destroy()
-			lastError = error
-		}
-	}
-	throw lastError
 }
