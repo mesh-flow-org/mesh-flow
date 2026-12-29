@@ -74,7 +74,7 @@ async function recordingSandbox(
 			if (command.command[0] === 'tar') {
 				const empty = path.join(outputFolder, 'empty')
 				await mkdir(empty, { recursive: true })
-				await execFileAsync('tar', ['-cf', path.join(outputFolder, layerFile), '-C', empty, '.'])
+				await execFileAsync('tar', ['-cf', layerFile, '-C', empty, '.'], { cwd: outputFolder })
 			}
 			return { output: options.answers?.[command.command.join(' ')] ?? '' }
 		},

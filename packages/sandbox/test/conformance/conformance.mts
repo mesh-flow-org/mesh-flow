@@ -17,7 +17,7 @@ import type { SandboxBackend } from '../../src/sandbox-backend.mts'
 import type { Sandbox } from '../../src/sandbox.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
 import { testBuildProxy } from '../support/build-proxy.mts'
-import { blobFile } from '../support/oci-archives.mts'
+import { blobFile, unpackArchive } from '../support/oci-archives.mts'
 
 const execFileAsync = promisify(execFile)
 const stub = guestScript('stub.mts')
@@ -106,11 +106,13 @@ const OciManifest = z.object({ layers: z.tuple([z.object({ digest: z.string() })
 /** The paths in the one layer of the OCI archive at `archive`. */
 async function layerEntries(archive: string, abortSignal: AbortSignal): Promise<string[]> {
 	const folder = await temporaryDirectory()
-	await execFileAsync('tar', ['-xf', archive, '-C', folder], { signal: abortSignal })
+	await unpackArchive(archive, folder, abortSignal)
 	const read = (file: string) => readFile(file, { encoding: 'utf8', signal: abortSignal })
 	const index = OciIndex.parse(JSON.parse(await read(path.join(folder, 'index.json'))))
 	const manifest = OciManifest.parse(JSON.parse(await read(blobFile(folder, index.manifests[0].digest))))
-	const { stdout } = await execFileAsync('tar', ['-tf', blobFile(folder, manifest.layers[0].digest)], {
+	const layer = blobFile(folder, manifest.layers[0].digest)
+	const { stdout } = await execFileAsync('tar', ['-tf', path.basename(layer)], {
+		cwd: path.dirname(layer),
 		signal: abortSignal,
 		maxBuffer: layerListingBytes,
 	})

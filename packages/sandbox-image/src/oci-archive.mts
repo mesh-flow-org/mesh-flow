@@ -21,6 +21,12 @@ const ociLayoutVersion = '1.0.0'
 /** The layer's file in the layout before it is moved into the blobs under its digest. */
 const layerFileName = 'layer.tar'
 
+/** The packed layout's file, in the layout folder until it is moved to where it belongs. */
+const archiveFileName = 'archive.tar'
+
+/** How many times removing the layout folder is tried again: Windows keeps it while an aborted `tar` still ends in it. */
+const removeMaxRetries = 3
+
 /** How a layer is opened: never through a link, and without waiting on a pipe's writer. */
 const layerOpenFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
 
@@ -53,7 +59,7 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 	const { abortSignal } = options
 	const layout = await mkdtemp(`${options.archive}.layout-`)
 	// In the layout folder, so two packings of one archive never write the same file.
-	const partial = path.join(layout, 'archive.tar')
+	const partial = path.join(layout, archiveFileName)
 	try {
 		const blobs = path.join(layout, 'blobs', 'sha256')
 		await mkdir(blobs, { recursive: true })
@@ -95,10 +101,11 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 			}),
 			{ signal: abortSignal },
 		)
-		await execFileAsync('tar', ['-cf', partial, '-C', layout, 'oci-layout', 'index.json', 'blobs'], { signal: abortSignal })
+		// The archive is named from the layout folder: GNU tar, which Git brings on Windows, takes the `C:` of a full path for a host.
+		await execFileAsync('tar', ['-cf', archiveFileName, 'oci-layout', 'index.json', 'blobs'], { cwd: layout, signal: abortSignal })
 		await rename(partial, options.archive)
 	} finally {
-		await rm(layout, { recursive: true, force: true })
+		await rm(layout, { recursive: true, force: true, maxRetries: removeMaxRetries })
 	}
 }
 
@@ -110,9 +117,12 @@ interface Descriptor {
 
 /** Packs the folder `rootfs` as a layer in the layout, keeping owners, modes and special files. */
 async function packLayer(rootfs: string, layout: string, abortSignal: AbortSignal): Promise<string> {
-	const layerFile = path.join(layout, layerFileName)
-	await execFileAsync('tar', ['-cf', layerFile, '--numeric-owner', '-C', rootfs, '.'], { signal: abortSignal })
-	return layerFile
+	// Run in the layout folder, as GNU tar takes the `C:` of a full path to the archive for a host. So `rootfs` has to be a full path.
+	await execFileAsync('tar', ['-cf', layerFileName, '--numeric-owner', '-C', path.resolve(rootfs), '.'], {
+		cwd: layout,
+		signal: abortSignal,
+	})
+	return path.join(layout, layerFileName)
 }
 
 /** Moves `file` into the layout's blobs, named by its digest. */
