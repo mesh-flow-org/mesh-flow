@@ -41,17 +41,27 @@ export function blobFile(layout: string, digest: string): string {
 	return path.join(layout, ociBlobPath(digest))
 }
 
-/** An OCI layout's index, with the one manifest a test archive has. */
-const Index = z.object({ manifests: z.tuple([z.object({ digest: z.string() })]) })
-/** An image manifest, as far as a test reads it: its config. */
-const Manifest = z.object({ config: z.object({ digest: z.string() }) })
+const Descriptor = z.looseObject({ digest: z.string() })
+/** An OCI layout's `index.json`, as far as a test reads it, with the rest kept as it is. */
+export const Index = z.looseObject({ manifests: z.tuple([Descriptor], Descriptor) })
+/** An image manifest, as far as a test reads it, with the rest kept as it is. */
+export const Manifest = z.looseObject({ config: Descriptor, layers: z.tuple([Descriptor], Descriptor) })
+
+/** A JSON file of an unpacked layout, read with `schema`. */
+export async function readLayoutJson<Value>(schema: z.ZodType<Value>, file: string): Promise<Value> {
+	return schema.parse(JSON.parse(await readFile(file, 'utf8')))
+}
+
+/** The manifest of the first image in the layout folder `layout`. */
+export async function firstManifest(layout: string): Promise<z.infer<typeof Manifest>> {
+	const index = await readLayoutJson(Index, path.join(layout, 'index.json'))
+	return await readLayoutJson(Manifest, blobFile(layout, index.manifests[0].digest))
+}
 
 /** The image config in an OCI archive: its one manifest's config blob. */
 export async function configOf(archive: string, abortSignal: AbortSignal): Promise<unknown> {
-	const folder = await temporaryDirectory()
-	await run('tar', ['-xf', archive, '-C', folder], { signal: abortSignal })
-	const read = (file: string) => readFile(file, { encoding: 'utf8', signal: abortSignal })
-	const index = Index.parse(JSON.parse(await read(path.join(folder, 'index.json'))))
-	const manifest = Manifest.parse(JSON.parse(await read(blobFile(folder, index.manifests[0].digest))))
-	return JSON.parse(await read(blobFile(folder, manifest.config.digest)))
+	const layout = await temporaryDirectory()
+	await run('tar', ['-xf', archive, '-C', layout], { signal: abortSignal })
+	const manifest = await firstManifest(layout)
+	return await readLayoutJson(z.unknown(), blobFile(layout, manifest.config.digest))
 }

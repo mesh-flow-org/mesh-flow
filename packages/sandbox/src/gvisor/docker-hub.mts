@@ -57,7 +57,7 @@ export async function platformManifest(repository: Repository, reference: string
 		const match = index.data.manifests.find(
 			(entry) => entry.platform?.os === ociOperatingSystem && entry.platform.architecture === architecture,
 		)
-		if (!match) throw new Error(`${repository.name}:${reference} has no linux/${architecture} image.`)
+		if (!match) throw new Error(`${repository.name}:${reference} has no ${ociOperatingSystem}/${architecture} image.`)
 		body = await (await get(repository, manifestUrl(match.digest), abortSignal, manifestAccept)).json()
 	}
 	return Manifest.parse(body)

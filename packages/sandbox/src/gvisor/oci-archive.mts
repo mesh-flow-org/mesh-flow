@@ -28,7 +28,7 @@ const Index = z.object({ manifests: z.array(Descriptor).min(1) })
 /** An image manifest: its config and its layers, bottom first. */
 const Manifest = z.object({ config: Descriptor, layers: z.array(Descriptor) })
 
-/** How deep indexes in indexes go before an archive is taken to loop: an engine's archive has one. */
+/** How many indexes may be nested in an archive's `index.json` before it's refused. The engine's own archives have none. */
 const maximumIndexDepth = 4
 
 /**
@@ -43,22 +43,15 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 	await mkdir(layout, { recursive: true })
 	try {
 		await execFileAsync('tar', ['-xf', archive, '-C', layout], { signal: abortSignal })
-		const readJson = async (file: string, description: string): Promise<unknown> => {
+		const readJson = async (find: () => Promise<string>, description: string): Promise<unknown> => {
 			try {
-				return JSON.parse(await readFile(await regularFile(layout, file), { encoding: 'utf8', signal: abortSignal }))
+				return JSON.parse(await readFile(await find(), { encoding: 'utf8', signal: abortSignal }))
 			} catch (error) {
 				throw new Error(`The image archive ${archive} has no readable ${description}.`, { cause: error })
 			}
 		}
-		const readBlobJson = async (digest: string, description: string): Promise<unknown> => {
-			try {
-				await assertBlobDigest(await regularFile(layout, ociBlobPath(digest)), digest, abortSignal)
-			} catch (error) {
-				throw new Error(`The image archive ${archive} has no readable ${description}.`, { cause: error })
-			}
-			return readJson(ociBlobPath(digest), description)
-		}
-		let descriptor = pickManifest(Index.parse(await readJson('index.json', 'index.json')), archive)
+		const readBlobJson = (digest: string, description: string) => readJson(() => checkedBlob(layout, digest, abortSignal), description)
+		let descriptor = pickManifest(Index.parse(await readJson(() => regularFile(layout, 'index.json'), 'index.json')), archive)
 		for (let depth = 0; descriptor.mediaType !== undefined && indexMediaTypes.includes(descriptor.mediaType); depth++) {
 			if (depth === maximumIndexDepth)
 				throw new Error(`The image archive ${archive} nests its indexes deeper than ${String(maximumIndexDepth)}.`)
@@ -66,9 +59,7 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 		}
 		const manifest = Manifest.parse(await readBlobJson(descriptor.digest, 'manifest'))
 		for (const layer of manifest.layers) {
-			const file = await regularFile(layout, ociBlobPath(layer.digest))
-			await assertBlobDigest(file, layer.digest, abortSignal)
-			await applyLayer(file, rootfs, abortSignal)
+			await applyLayer(await checkedBlob(layout, layer.digest, abortSignal), rootfs, abortSignal)
 		}
 		return ImageConfig.parse(await readBlobJson(manifest.config.digest, 'image config'))
 	} finally {
@@ -103,8 +94,10 @@ async function regularFile(layout: string, relative: string): Promise<string> {
 	return file
 }
 
-/** Checks that `file` has the SHA-256 `digest`, as every blob in a layout has to. */
-async function assertBlobDigest(file: string, digest: string, abortSignal: AbortSignal): Promise<void> {
+/** The file of the blob `digest` in the unpacked layout, once it's checked to have that SHA-256 digest. */
+async function checkedBlob(layout: string, digest: string, abortSignal: AbortSignal): Promise<string> {
+	const file = await regularFile(layout, ociBlobPath(digest))
 	const actual = await fileDigest(file, abortSignal)
 	if (actual !== digest) throw new Error(`The image blob ${digest} came in with the digest ${actual}.`)
+	return file
 }

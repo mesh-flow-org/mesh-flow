@@ -90,7 +90,6 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 				if (result.code !== 0) throw new Error(failedCommandMessage(result.code, written))
 				return { output: written }
 			},
-			beforePack: () => Promise.resolve(),
 		}
 		await buildFromDockerfile({ dockerfile, sandbox, context: build.context, archive: build.archive, log: build.log, abortSignal })
 	} finally {

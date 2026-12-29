@@ -2,7 +2,7 @@ import { Image, Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
-import { builtImageIn, isBuiltImage } from '../built-image.mts'
+import { assertBuiltImage, builtImageIn, isBuiltImage } from '../built-image.mts'
 import { oneBuildAtATime } from '../image-build/one-build-at-a-time.mts'
 import { imageWorkQueue } from '../image-work-queue.mts'
 import { PausedSandbox } from '../paused-sandbox.mts'
@@ -98,6 +98,7 @@ export function microsandboxBackend(): SandboxBackend {
 		},
 
 		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
+			assertBuiltImage(reference)
 			const bound = lifetime.bind(abortSignal)
 			await abortable(
 				queue(reference, bound, () => loadIfMissing(archive, reference, lifetime)),

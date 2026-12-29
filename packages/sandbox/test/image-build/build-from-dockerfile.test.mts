@@ -76,7 +76,6 @@ async function recordingSandbox(
 			}
 			return { output: options.answers?.[command.command.join(' ')] ?? '' }
 		},
-		beforePack: () => Promise.resolve(),
 	}
 	return { sandbox, commands }
 }

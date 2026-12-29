@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process'
-import { readFile, stat } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
+import { writeOciArchive } from '@mesh-flow/sandbox-image'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished } from 'vitest'
 import { BackendLifetime } from '../../src/backend-lifetime.mts'
@@ -27,6 +28,24 @@ async function newCache(lifetime = new BackendLifetime()): Promise<RootfsCache> 
 	return new RootfsCache(path.join(await temporaryDirectory(), 'images'), lifetime)
 }
 
+/** The folder that can't be written to in the archive {@link archiveWithReadOnlyFolder} writes. */
+const readOnlyFolder = 'modules'
+
+/** An OCI archive with a file in a {@link readOnlyFolder}, as `go mod download` leaves its modules. */
+async function archiveWithReadOnlyFolder(abortSignal: AbortSignal): Promise<string> {
+	const directory = await temporaryDirectory()
+	const rootfs = path.join(directory, 'rootfs')
+	const folder = path.join(rootfs, readOnlyFolder)
+	await mkdir(folder, { recursive: true })
+	await writeFile(path.join(folder, 'go.mod'), 'module example\n')
+	await chmod(folder, 0o555)
+	// Writable again for whoever cleans up the test's files.
+	onTestFinished(() => chmod(folder, 0o755))
+	const archive = path.join(directory, 'image.tar')
+	await writeOciArchive({ rootfs, ...archiveStart, archive, abortSignal })
+	return archive
+}
+
 describe.skipIf(process.platform !== 'linux')('RootfsCache with built images', () => {
 	test('imports a built image, finds it, and removes it again', async ({ abortSignal }) => {
 		// Arrange
@@ -49,6 +68,37 @@ describe.skipIf(process.platform !== 'linux')('RootfsCache with built images', (
 		expect(listed).toEqual([reference])
 		expect(await cache.has(reference, abortSignal)).toBe(false)
 		expect(await cache.built(abortSignal)).toEqual([])
+	})
+
+	test('leaves the root filesystem as the image has it, with nothing of its own in it', async ({ abortSignal }) => {
+		// Arrange
+		const cache = await newCache()
+		const reference = builtImageReference('7'.repeat(64))
+		const archive = await archiveOf({ marker: 'built\n' }, abortSignal)
+		await cache.import(archive, reference, abortSignal)
+
+		// Act
+		const rootfs = await cache.get(reference, abortSignal)
+
+		// Assert
+		expect(await readdir(rootfs.path)).toEqual(['marker'])
+	})
+
+	test('imports and removes an image with a folder that cannot be written to', async ({ abortSignal }) => {
+		// Arrange
+		const cache = await newCache()
+		const reference = builtImageReference('8'.repeat(64))
+		const archive = await archiveWithReadOnlyFolder(abortSignal)
+
+		// Act
+		await cache.import(archive, reference, abortSignal)
+		const rootfs = await cache.get(reference, abortSignal)
+		const { mode } = await stat(path.join(rootfs.path, readOnlyFolder))
+		await cache.remove(reference, abortSignal)
+
+		// Assert
+		expect(mode & 0o777).toBe(0o555)
+		expect(await readdir(path.dirname(path.dirname(rootfs.path)))).toEqual([])
 	})
 
 	test('never pulls a built image it does not have', async ({ abortSignal }) => {

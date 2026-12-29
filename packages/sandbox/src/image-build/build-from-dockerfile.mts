@@ -41,11 +41,6 @@ export interface BuildSandbox {
 	readonly base: ImageStart
 	/** Runs a command in the sandbox. Throws when it exits non-zero, with the end of what it wrote. */
 	readonly run: (command: BuildCommand, abortSignal: AbortSignal) => Promise<{ readonly output: string }>
-	/**
-	 * Undoes what the backend changed in the root filesystem for the build, such as the marker it
-	 * leaves in a build's image, and takes away its own files, before it's packed.
-	 */
-	readonly beforePack: (abortSignal: AbortSignal) => Promise<void>
 	/** The host folder at {@link buildOutputMount}. */
 	readonly outputFolder: string
 }
@@ -116,7 +111,6 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 	}
 
 	log('Packing the image.')
-	await sandbox.beforePack(abortSignal)
 	await sandbox.run(
 		{ command: ['tar', ...packArguments], environment: {}, workingDirectory: '/', ...rootUser, network: false },
 		abortSignal,

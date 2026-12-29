@@ -5,7 +5,6 @@ import { lstat, mkdir, mkdtemp, open, rename, rm, stat, writeFile } from 'node:f
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
-
 import { hasErrorCode } from './has-error-code.mts'
 import type { ImageStart } from './image-start.mts'
 import { fileDigest, ociBlobPath } from './oci-blob.mts'
@@ -48,7 +47,7 @@ export type OciArchiveOptions = ImageStart & {
 
 /**
  * Packs a root filesystem as an OCI image with one layer, into a tar of an OCI image layout, what
- * every sandbox backend imports. Needs GNU tar, which keeps owners, modes and special files as they are.
+ * the gVisor and microsandbox backends import. Needs GNU tar, which keeps owners, modes and special files as they are.
  */
 export async function writeOciArchive(options: OciArchiveOptions): Promise<void> {
 	const { abortSignal } = options

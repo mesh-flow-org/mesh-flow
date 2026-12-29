@@ -147,6 +147,18 @@ describe('microsandbox backend, on a fake SDK', () => {
 		await expect(importing).rejects.toThrow('closed')
 	})
 
+	test('refuses to import an image under a name it could pull', async ({ abortSignal }) => {
+		// Arrange
+		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(closeTimeout.toAbortSignal()))
+
+		// Act
+		const importing = backend.importImage('/images/built.tar', 'node:26-slim', abortSignal)
+
+		// Assert
+		await expect(importing).rejects.toThrow('Only an image the engine built is imported, not node:26-slim.')
+	})
+
 	test('removing an image that is already gone is fine', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
