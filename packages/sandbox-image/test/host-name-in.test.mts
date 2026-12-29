@@ -86,6 +86,17 @@ describe('hostNameIn', () => {
 		expect(readings.every((reading) => 'incomplete' in reading)).toBe(true)
 	})
 
+	test('skips a header line without a colon', () => {
+		// Arrange
+		const bytes = Buffer.from('GET /debian/ HTTP/1.1\r\nHosts\r\nHost: deb.debian.org\r\n\r\n')
+
+		// Act
+		const reading = hostNameIn(bytes)
+
+		// Assert
+		expect(reading).toEqual({ name: 'deb.debian.org' })
+	})
+
 	test('finds no name in another protocol', () => {
 		// Arrange
 		const bytes = Buffer.from('SSH-2.0-OpenSSH_9.9\r\n')

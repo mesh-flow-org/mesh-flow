@@ -18,7 +18,8 @@ export function buildNetworkCheck(rules: readonly BuildNetworkRule[]): CheckHost
 	return (host) => {
 		if (rules.length === 0) return { allowed: false, reason: "the sandbox's dockerfile has no network, so a build reaches nothing." }
 		const decision = buildNetworkDecision(rules, host)
-		// A name as patterns match it, which an `allow` takes as it is; an address as it came.
+		// Name the host as the rules match it, lower case without a root dot, so the allow advice is one a
+		// dockerfile takes; an address stays as it came.
 		return decision.allowed ? decision : { allowed: false, reason: refusalReasons[decision.because](matchableHost(host) ?? host) }
 	}
 }

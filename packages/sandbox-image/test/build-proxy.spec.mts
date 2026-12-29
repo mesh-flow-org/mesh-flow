@@ -300,7 +300,7 @@ describe('startBuildProxy', () => {
 		// Assert
 		expect(opened.status).toBe(badGateway)
 		expect(lines).toHaveLength(1)
-		expect(lines[0]).toMatch(new RegExp(`^Refused ${unresolvableName}:${String(httpsPort)}: ${unresolvableName} can't be looked up: `))
+		expect(lines[0]?.startsWith(`Refused ${unresolvableName}:${String(httpsPort)}: ${unresolvableName} can't be looked up: `)).toBe(true)
 	})
 
 	test('answers 502 when the destination takes no connection', async ({ abortSignal }) => {
