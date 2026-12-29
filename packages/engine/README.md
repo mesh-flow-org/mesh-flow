@@ -102,7 +102,7 @@ mesh-flow dev      # builds and deploys again on every change (not in node_modul
 
 `build` is [`@mesh-flow/build`](../build/README.md): in CI, build the app there and deploy what it wrote. An engine runs one app: a deploy replaces the current version, whatever app it was built from. Deploying goes over the engine's local socket; deploying to an engine on another machine needs authentication, which is still to come.
 
-A version is named by the first 12 characters of the tarball's SHA-256, so the same build deploys as the same version. Deploying makes a version the current one; webhooks and schedules follow it at once. A run copies its version's tarball next to its record when it starts, so `restart` and `resume` run the code it first ran, also after a new deploy. The engine keeps only the current version in its home, and removes an older one once no run is copying it.
+A version is named by the first 12 characters of the SHA-256 of the tarball deployed, so the same build deploys as the same version. A Dockerfile app's version is kept without what its sandbox image is built from, as the image has it already. Deploying makes a version the current one; webhooks and schedules follow it at once. A run copies its version's tarball next to its record when it starts, so `restart` and `resume` run the code it first ran, also after a new deploy. The engine keeps only the current version in its home, and removes an older one once no run is copying it.
 
 ```bash
 mesh-flow app        # 3f2a9c0d1e7b  built 2026-11-09T10:00:00.000Z

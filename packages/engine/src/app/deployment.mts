@@ -15,6 +15,7 @@ import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
 import { copyTarball, copyTarballWithout } from './copy-tarball.mts'
 import type { SandboxImages } from './sandbox-images.mts'
+import { entryPath } from './tarball-entry.mts'
 
 /**
  * One deployed version of the app: its tarball, what it declares, and the sandbox its runs get. The
@@ -320,7 +321,7 @@ async function manifestIn(tarball: string): Promise<AppManifest> {
 	let text: string | undefined
 	await listTarball({
 		file: tarball,
-		filter: (entry) => entry.replace(/^\.\//, '') === appManifestFile,
+		filter: (entry) => entryPath(entry) === appManifestFile,
 		onReadEntry: (entry) => {
 			const chunks: Buffer[] = []
 			entry.on('data', (chunk: Buffer) => chunks.push(chunk))

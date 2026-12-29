@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { temporaryDirectory, test } from '@mesh-flow/test-support'
@@ -37,6 +38,24 @@ describe('copyTarballWithout', () => {
 		expect((await readdir(unpacked)).toSorted()).toEqual(['image.json', 'main.mjs'])
 		expect((await readFile(path.join(unpacked, 'main.mjs'))).equals(Buffer.alloc(largeLength, 'main'))).toBe(true)
 		expect(await readdir(folder)).toEqual(['app.tgz'])
+	})
+
+	test('copies an app of many files whole', async ({ abortSignal }) => {
+		// Arrange
+		const app = await temporaryDirectory()
+		const lengths = [...Array.from({ length: 1000 }, () => 10), ...Array.from({ length: 500 }, () => 20_000)]
+		await Promise.all(lengths.map((length, index) => writeFile(path.join(app, `${String(index)}.md`), randomBytes(length))))
+		const source = path.join(await temporaryDirectory(), 'app.tgz')
+		await tar.create({ gzip: true, file: source, cwd: app }, ['.'])
+		const target = path.join(await temporaryDirectory(), 'app.tgz')
+
+		// Act
+		await copyTarballWithout('image', source, target, abortSignal)
+
+		// Assert
+		const sizes = new Map<string, number>()
+		await tar.list({ file: target, onReadEntry: (entry) => sizes.set(entry.path, entry.size) })
+		expect(lengths.map((_length, index) => sizes.get(`./${String(index)}.md`))).toEqual(lengths)
 	})
 
 	test('stops at an abort halfway, and leaves nothing behind', async () => {

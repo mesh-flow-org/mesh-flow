@@ -18,7 +18,7 @@ import {
 	type DeploymentVersion,
 } from '../src/app/deployment.mts'
 import type { SandboxImages } from '../src/app/sandbox-images.mts'
-import { isInFolder } from '../src/app/tarball-entry.mts'
+import { entryPath, isInFolder } from '../src/app/tarball-entry.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { deferred } from './support/deferred.mts'
 import { dockerfileApp } from './support/dockerfile-app.mts'
@@ -112,7 +112,7 @@ describe('openDeployment', () => {
 		const entries: string[] = []
 		await tar.list({ file: deployed.tarball, onReadEntry: (entry) => entries.push(entry.path) })
 		expect(entries.filter((entry) => isInFolder(entry, appImageFolder))).toEqual([])
-		expect(entries.some((entry) => isInFolder(entry, appManifestFile))).toBe(true)
+		expect(entries.map(entryPath)).toContain(appManifestFile)
 	})
 
 	test('makes the last deploy the current version and removes the earlier one', async () => {
