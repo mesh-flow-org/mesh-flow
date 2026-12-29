@@ -1,6 +1,8 @@
 /**
  * One step of a {@link Dockerfile}, in the order the file has them. A `run` is a shell command as
- * text, or a program and its arguments when the file writes it as a JSON array.
+ * text, or a program and its arguments when the file writes it as a JSON array. The values of
+ * `workdir`, `user`, `env` and `arg` are as written, with their quotes and escapes, for the build to
+ * read as it expands their variables.
  */
 export type DockerfileStep =
 	| { readonly kind: 'run'; readonly command: string | readonly string[]; readonly line: number }

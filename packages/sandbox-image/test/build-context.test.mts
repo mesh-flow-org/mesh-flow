@@ -84,7 +84,7 @@ describe('contextFiles', () => {
 			problems: [
 				'line 2: COPY ../secrets leaves the build context.',
 				"line 3: COPY missing.sh matches no file that .dockerignore doesn't leave out.",
-				'line 4: COPY link.sh takes link.sh, a symbolic link: copy what it points at.',
+				'line 4: COPY link.sh takes link.sh, a symbolic link: copy what it points at, or leave it out in .dockerignore.',
 			],
 		})
 	})
@@ -105,9 +105,9 @@ describe('contextFiles as Docker reads a context', () => {
 		expect(reading).toEqual({
 			success: false,
 			problems: [
-				'line 2: COPY linked/secret.txt takes linked, a symbolic link: copy what it points at.',
-				'line 3: COPY linked/*.txt takes linked, a symbolic link: copy what it points at.',
-				'line 4: COPY . takes linked, a symbolic link: copy what it points at.',
+				'line 2: COPY linked/secret.txt takes linked, a symbolic link: copy what it points at, or leave it out in .dockerignore.',
+				'line 3: COPY linked/*.txt takes linked, a symbolic link: copy what it points at, or leave it out in .dockerignore.',
+				'line 4: COPY . takes linked, a symbolic link: copy what it points at, or leave it out in .dockerignore.',
 			],
 		})
 	})
