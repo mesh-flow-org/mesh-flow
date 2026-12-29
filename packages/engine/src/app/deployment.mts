@@ -226,6 +226,9 @@ async function manifestIn(tarball: string): Promise<AppManifest> {
 	if (text === undefined) throw new EngineError('invalid', `The app has no ${appManifestFile}: deploy what mesh-flow build wrote.`)
 	const parsed = AppManifest.safeParse(parseJsonOrUndefined(text))
 	if (!parsed.success) throw new EngineError('invalid', `The app's ${appManifestFile} isn't valid:\n${z.prettifyError(parsed.error)}`)
+	if ('dockerfile' in parsed.data.description.sandbox) {
+		throw new EngineError('invalid', "The app's sandbox is built from a Dockerfile, which this engine can't build yet.")
+	}
 	const sandbox = SandboxSpecification.safeParse(parsed.data.description.sandbox)
 	if (!sandbox.success)
 		throw new EngineError('invalid', `The app's sandbox isn't one the engine can make:\n${z.prettifyError(sandbox.error)}`)

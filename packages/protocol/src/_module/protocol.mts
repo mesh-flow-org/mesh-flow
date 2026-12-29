@@ -4,7 +4,16 @@
  *
  * @module
  */
-export { AppManifest, appManifestFile, appMountsFolder, AppPlatform } from '../app-manifest.mts'
+export {
+	appImageContext,
+	appImageDockerfile,
+	appImageFolder,
+	AppImageSource,
+	AppManifest,
+	appManifestFile,
+	appMountsFolder,
+	AppPlatform,
+} from '../app-manifest.mts'
 export { appSourceMapMarker } from '../app-source-map.mts'
 export { ConnectorName } from '../connector-name.mts'
 export {
@@ -52,6 +61,8 @@ export { InputRequest, LoginAnswer, LoginRequest, RuntimeRequest, WakeRequest } 
 export { RunStart, TriggerReference } from '../run-start.mts'
 export { servedPrefixLength } from '../served-path.mts'
 export {
+	DockerfileSandboxDescription,
+	ImageSandboxDescription,
 	JsonSchema,
 	SandboxDescription,
 	SignatureScheme,

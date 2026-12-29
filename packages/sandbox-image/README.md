@@ -1,0 +1,33 @@
+# @mesh-flow/sandbox-image
+
+Sandbox images from a Dockerfile in a mesh-flow app. An app whose sandbox is `dockerfile({ path })` (from `@mesh-flow/core`) has its image built by the engine, so no image has to be pushed to a registry first. This package holds what the build and the engine share about it:
+
+- `readDockerfile(text)` reads a Dockerfile into its base image and steps, or into its problems: every line outside the subset that every sandbox backend builds the same;
+- `contextFiles(directory, dockerfile, abortSignal)` finds the files of the build context that the `COPY` steps take, without what `.dockerignore` leaves out. Patterns match as Docker's do, names that start with a `.` too, and a symbolic link a `COPY` would take is refused, also a folder on its way. Only the context's own `.dockerignore` is read, not one named after the Dockerfile;
+- `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice.
+
+## The Dockerfile subset
+
+E2B builds a template from a Dockerfile with only some of its instructions, and the other backends keep to the same, so a sandbox is the same on all of them. A Dockerfile is for installing software, so it takes:
+
+- one `FROM` with an image, without flags, a stage name or variables: no multi-stage builds;
+- `RUN`, as a shell command or a JSON array, without flags such as `--mount` and without heredocs;
+- `COPY` of paths or patterns in the build context, without flags, heredocs, quotes, escapes or variables. It copies files, not empty folders, and a source that `.dockerignore` leaves no file of is refused;
+- `WORKDIR`, `USER`, `ENV` and `ARG`.
+
+`ADD`, `CMD`, `ENTRYPOINT`, `EXPOSE`, `VOLUME`, `HEALTHCHECK`, `LABEL`, `SHELL` and the rest are refused, each with why, and so are parser directives such as `# syntax=`. There are no build arguments and no build secrets: whatever needs a credential goes through the gateway when a run needs it.
+
+```ts
+import { readFile } from 'node:fs/promises'
+import { contextFiles, imageSourceHash, readDockerfile } from '@mesh-flow/sandbox-image'
+
+const abortSignal = AbortSignal.timeout(60_000)
+const dockerfileText = await readFile('sandbox/Dockerfile', 'utf8')
+const reading = readDockerfile(dockerfileText)
+if (!reading.success) throw new Error(reading.problems.join('\n'))
+
+const reached = await contextFiles('sandbox', reading.dockerfile, abortSignal)
+if (!reached.success) throw new Error(reached.problems.join('\n'))
+
+const hash = await imageSourceHash(dockerfileText, reached.files, abortSignal)
+```
