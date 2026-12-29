@@ -6,7 +6,10 @@ import { defaultCpus, defaultMemoryMb } from './sandbox-defaults.mts'
 
 /** How the image of {@link dockerfile} is built. */
 export interface DockerfileBuildOptions {
-	/** The folder its `COPY` steps copy from, relative to the app's folder, such as `./`. Default: the Dockerfile's folder. */
+	/**
+	 * The folder the Dockerfile's `COPY` steps copy from, relative to the app's folder, such as
+	 * `./`. Default: the Dockerfile's folder.
+	 */
 	readonly context?: string
 	/**
 	 * The hosts the build's `RUN` steps may reach, as `allow` and `deny` rules, such as
@@ -42,7 +45,7 @@ export interface DockerfileOptions {
  * Runs the app in a sandbox built from a Dockerfile in its repository, so no image has to be pushed
  * to a registry first. `mesh-flow build` checks the Dockerfile and packs it with the files its
  * `COPY` steps take; the engine builds the image when the app is deployed, and again only when
- * the Dockerfile, those files, the base image or the build's `network` change.
+ * the Dockerfile, those files, the base image or `build.network` change.
  *
  * The Dockerfile is for installing software, and keeps to what every sandbox backend builds the
  * same: one `FROM`, then `RUN`, `COPY`, `WORKDIR`, `USER`, `ENV` and `ARG`, without flags or

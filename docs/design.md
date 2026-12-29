@@ -331,17 +331,17 @@ export default defineMeshFlow({
   resolves it, then checks the addresses and refuses this machine and its local networks, such as
   the cloud's metadata address, so hosts and addresses can be scanned and blocked as tool calls
   are. It reaches only the hosts `dockerfile({ build: { network } })` allows: `allow` and `deny`
-  rules of host names and `*.` patterns, a deny winning, with named lists such as `allowDebian` and a
-  toolchain's `allowNpm`. Without `network`, the package sources of Debian, Ubuntu and Alpine;
-  with `network: []`, nothing. A backend that tunnels to an address, as microsandbox does, is
-  checked by the name in the TLS ClientHello or HTTP `Host`, which the proxy resolves and connects
-  to itself. Only those first bytes are read, so an allowed name reaches its servers, and on a
-  shared CDN what else they serve. A protocol whose server speaks first, such as SMTP, names no host
-  and is dropped. A gVisor build sandbox has no DNS, so a refused name isn't even looked up there;
-  the microsandbox build VM looks names up itself, so DNS stays a way out on it. microsandbox
-  sends the VM's connections to the proxy itself; a gVisor build mounts a small static forwarder,
-  written in Go, that listens on the sandbox's loopback for `HTTP(S)_PROXY` and forwards to the
-  proxy's socket.
+  rules of host names and `*.` patterns, a deny winning, with named lists such as `allowDebian` and
+  a toolchain's `allowNpm`. Without `build.network`, the package sources of Debian, Ubuntu and
+  Alpine; with `build: { network: [] }`, nothing. A backend that tunnels to an address, as
+  microsandbox does, is checked by the name in the TLS ClientHello or HTTP `Host`, which the proxy
+  resolves and connects to itself. Only those first bytes are read, so an allowed name reaches its
+  servers, and on a shared CDN what else they serve. A protocol whose server speaks first, such as
+  SMTP, names no host and is dropped. A gVisor build sandbox has no DNS, so a refused name isn't
+  even looked up there; the microsandbox build VM looks names up itself, so DNS stays a way out on
+  it. microsandbox sends the VM's connections to the proxy itself; a gVisor build mounts a small
+  static forwarder, written in Go, that listens on the sandbox's loopback for `HTTP(S)_PROXY` and
+  forwards to the proxy's socket.
 - **A built image is rebuilt and removed by rules.** It is known by the hash of its source, its
   network and the digest its base tag points at now, so it is built again when any changes, or on
   `deploy --rebuild`. It is removed once neither the current version, a version a starting run

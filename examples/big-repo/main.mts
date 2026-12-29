@@ -25,8 +25,8 @@ export default defineMeshFlow({
 		memoryMb: 4096,
 		registries: [nugetOrg, awsCodeArtifacts],
 		build: {
-			// It installs ICU with apt-get and the .NET SDK with dotnet-install.sh, and may install a
-			// global npm tool, such as one a repository's scripts need.
+			// The Dockerfile installs ICU with apt-get and the .NET SDK with dotnet-install.sh, and may
+			// install a global npm tool, such as one a repository's scripts need.
 			network: [allowDebian, allowDotnetInstall, allowNpm],
 		},
 	}),

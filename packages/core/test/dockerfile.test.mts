@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { allowDebian } from '../src/app/allow-debian.mts'
 import { allow, deny } from '../src/app/build-network.mts'
+import { defaultBuildNetwork } from '../src/app/default-build-network.mts'
 import { dockerfile } from '../src/app/dockerfile.mts'
 
 describe('dockerfile', () => {
@@ -40,6 +41,32 @@ describe('dockerfile', () => {
 			registries: [],
 			network: [],
 		})
+	})
+
+	test('keeps the default of the build option it is not given', () => {
+		// Arrange
+		const builds = [{}, { context: './' }, { network: [] }]
+
+		// Act
+		const sandboxes = builds.map((build) => dockerfile({ path: './sandbox/Dockerfile', build }))
+
+		// Assert
+		expect(sandboxes.map(({ dockerfile: { context }, network }) => ({ context, network }))).toEqual([
+			{ context: 'sandbox', network: defaultBuildNetwork },
+			{ context: '.', network: defaultBuildNetwork },
+			{ context: 'sandbox', network: [] },
+		])
+	})
+
+	test('names the build option it refuses', () => {
+		// Arrange
+		const build = { context: 'sandbox' }
+
+		// Act
+		const making = () => dockerfile({ path: './Dockerfile', build })
+
+		// Assert
+		expect(making).toThrow("dockerfile's build.context starts with ./, as a path relative to the app's folder: sandbox")
 	})
 
 	test("refuses paths outside the app's folder", () => {
