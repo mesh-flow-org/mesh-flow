@@ -116,7 +116,7 @@ import { develop } from './workflows/develop.mts'
 // The Dockerfile installs a tool with `RUN npm install --global`.
 export default defineMeshFlow({
 	sandbox: dockerfile({
-		path: 'Dockerfile',
+		path: './Dockerfile',
 		network: [
 			allowDebian(),
 			allowNpm(),

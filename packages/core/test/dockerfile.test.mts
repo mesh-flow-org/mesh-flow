@@ -6,7 +6,7 @@ import { dockerfile } from '../src/app/dockerfile.mts'
 describe('dockerfile', () => {
 	test("takes the Dockerfile's folder as its build context, with the default resources", () => {
 		// Arrange
-		const options = { path: 'sandbox/Dockerfile' }
+		const options = { path: './sandbox/Dockerfile' }
 
 		// Act
 		const sandbox = dockerfile(options)
@@ -25,9 +25,9 @@ describe('dockerfile', () => {
 		})
 	})
 
-	test('takes a context and resources of its own, as paths with / between folders', () => {
+	test('takes a context and resources of its own', () => {
 		// Arrange
-		const options = { path: './sandbox\\Dockerfile', context: '.', cpus: 4, memoryMb: 4096, network: [] }
+		const options = { path: './sandbox/../sandbox/Dockerfile', context: './', cpus: 4, memoryMb: 4096, network: [] }
 
 		// Act
 		const sandbox = dockerfile(options)
@@ -44,7 +44,7 @@ describe('dockerfile', () => {
 
 	test("refuses paths outside the app's folder", () => {
 		// Arrange
-		const outside = [{ path: '../Dockerfile' }, { path: '/srv/Dockerfile' }, { path: 'Dockerfile', context: 'sandbox/../..' }]
+		const outside = [{ path: './../Dockerfile' }, { path: './Dockerfile', context: './sandbox/../..' }]
 
 		// Act
 		const refusals = outside.map((options) => () => dockerfile(options))
@@ -53,15 +53,34 @@ describe('dockerfile', () => {
 		for (const refusal of refusals) expect(refusal).toThrow(/has to be in the app's folder/)
 	})
 
-	test('refuses an empty path or context', () => {
+	test("refuses a path that doesn't start with ./, also an absolute, home or Windows one", () => {
 		// Arrange
-		const empty = [{ path: '' }, { path: 'Dockerfile', context: ' ' }]
+		const unmarked = [
+			{ path: 'Dockerfile' },
+			{ path: '' },
+			{ path: '/srv/Dockerfile' },
+			{ path: '~/Dockerfile' },
+			{ path: '../Dockerfile' },
+			{ path: 'C:\\app\\Dockerfile' },
+			{ path: './Dockerfile', context: 'sandbox' },
+		]
 
 		// Act
-		const refusals = empty.map((options) => () => dockerfile(options))
+		const refusals = unmarked.map((options) => () => dockerfile(options))
 
 		// Assert
-		for (const refusal of refusals) expect(refusal).toThrow(/is empty: name a path in the app's folder/)
+		for (const refusal of refusals) expect(refusal).toThrow(/starts with \.\/, as a path relative to the app's folder/)
+	})
+
+	test('refuses a backslash between folders, also on Windows', () => {
+		// Arrange
+		const options = { path: './sandbox\\Dockerfile' }
+
+		// Act
+		const making = () => dockerfile(options)
+
+		// Assert
+		expect(making).toThrow("dockerfile's path has / between folders, also on Windows: ./sandbox\\Dockerfile")
 	})
 
 	test('takes the network rules it is given, in their order', () => {
@@ -69,7 +88,7 @@ describe('dockerfile', () => {
 		const network = [allowDebian(), allow('*.example.org', 'mirror.example.com'), deny('legacy.example.org')]
 
 		// Act
-		const sandbox = dockerfile({ path: 'Dockerfile', network })
+		const sandbox = dockerfile({ path: './Dockerfile', network })
 
 		// Assert
 		expect(sandbox.network).toEqual([

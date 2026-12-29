@@ -90,6 +90,9 @@ importers:
       '@mesh-flow/toolchain-dotnet':
         specifier: workspace:*
         version: link:../../packages/toolchain-dotnet
+      '@mesh-flow/toolchain-node':
+        specifier: workspace:*
+        version: link:../../packages/toolchain-node
     devDependencies:
       '@mesh-flow/engine':
         specifier: workspace:*

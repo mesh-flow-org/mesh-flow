@@ -82,7 +82,7 @@ import { develop } from './workflows/develop.mts'
 // The Dockerfile installs the .NET SDK on a Node.js 26 image, with dotnet-install.sh.
 export default defineMeshFlow({
 	sandbox: dockerfile({
-		path: 'Dockerfile',
+		path: './Dockerfile',
 		registries: [nugetOrg],
 		network: [
 			allowDebian(),

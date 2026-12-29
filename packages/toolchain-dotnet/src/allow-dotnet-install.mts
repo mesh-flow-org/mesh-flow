@@ -6,7 +6,7 @@ import { allow, type BuildNetworkRule } from '@mesh-flow/core'
  *
  * ```ts
  * dockerfile({
- * 	path: 'Dockerfile',
+ * 	path: './Dockerfile',
  * 	network: [
  * 		allowDebian(),
  * 		allowDotnetInstall(),

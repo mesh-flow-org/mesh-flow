@@ -17,7 +17,7 @@ function rule(kind: BuildNetworkRule['kind'], patterns: readonly string[]): Buil
  *
  * ```ts
  * dockerfile({
- * 	path: 'Dockerfile',
+ * 	path: './Dockerfile',
  * 	network: [
  * 		allowDebian(),
  * 		allow('*.example.org'),

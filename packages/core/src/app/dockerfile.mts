@@ -6,11 +6,11 @@ import { defaultCpus, defaultMemoryMb } from './sandbox-defaults.mts'
 /** The sandbox of {@link dockerfile}: a Dockerfile in the app's repository and what the sandbox may use. */
 export interface DockerfileOptions {
 	/**
-	 * The Dockerfile, relative to the app's folder (where its `package.json` is), such as `Dockerfile`
-	 * or `sandbox/Dockerfile`. Its image needs Node.js 26 or newer.
+	 * The Dockerfile, relative to the app's folder (where its `package.json` is) and in it, such as
+	 * `./Dockerfile` or `./sandbox/Dockerfile`. Its image needs Node.js 26 or newer.
 	 */
 	readonly path: string
-	/** The folder its `COPY` steps copy from, relative to the app's folder. Default: the Dockerfile's folder. */
+	/** The folder its `COPY` steps copy from, relative to the app's folder, such as `./`. Default: the Dockerfile's folder. */
 	readonly context?: string
 	/** The CPUs the sandbox gets. Default: 2. */
 	readonly cpus?: number
@@ -48,7 +48,7 @@ export interface DockerfileOptions {
  *
  * export default defineMeshFlow({
  * 	sandbox: dockerfile({
- * 		path: 'Dockerfile',
+ * 		path: './Dockerfile',
  * 		memoryMb: 4096,
  * 		registries: [nugetOrg],
  * 		network: [
@@ -74,15 +74,23 @@ export function dockerfile(options: DockerfileOptions): DockerfileSandboxDescrip
 	})
 }
 
-/** A Windows drive, such as `C:`, which no path relative to the app starts with. */
-const windowsDrive = /^[a-z]:/i
+/** How a path relative to the app's folder starts: `./`, or `.` alone for the folder itself. */
+const appRelativeStart = /^\.(\/|$)/
 
-/** `relative` as a path in the app's folder, with `/` between folders; throws for one outside it. */
+/**
+ * `relative` as a path in the app's folder, with `/` between folders, from one written as such:
+ * starting with `./`, so it reads as a path. Throws for any other, and for one that leaves the
+ * folder: the Dockerfile and its files are packed with the app, built from what's in git.
+ */
 function appRelative(relative: string, optionName: string): string {
-	if (relative.trim() === '') throw new Error(`dockerfile's ${optionName} is empty: name a path in the app's folder.`)
-	const normalized = path.posix.normalize(relative.replaceAll('\\', '/'))
-	if (path.posix.isAbsolute(normalized) || windowsDrive.test(normalized) || normalized === '..' || normalized.startsWith('../')) {
-		throw new Error(`dockerfile's ${optionName} has to be in the app's folder, relative to it: ${relative}`)
+	if (!appRelativeStart.test(relative)) {
+		throw new Error(`dockerfile's ${optionName} starts with ./, as a path relative to the app's folder: ${relative}`)
+	}
+	if (relative.includes('\\')) throw new Error(`dockerfile's ${optionName} has / between folders, also on Windows: ${relative}`)
+	// Without a / at the end, so `./` is `.` and `./sandbox/` is `sandbox`.
+	const normalized = path.posix.normalize(relative).replace(/(?<=.)\/+$/, '')
+	if (normalized === '..' || normalized.startsWith('../')) {
+		throw new Error(`dockerfile's ${optionName} has to be in the app's folder: ${relative}`)
 	}
 	return normalized
 }
