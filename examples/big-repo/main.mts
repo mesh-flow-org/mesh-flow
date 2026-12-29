@@ -19,7 +19,7 @@ const startLabel = 'ai-develop'
 
 export default defineMeshFlow({
 	sandbox: dockerfile({
-		path: 'Dockerfile',
+		path: './Dockerfile',
 		memoryMb: 4096,
 		registries: [nugetOrg, awsCodeArtifacts],
 	}),
