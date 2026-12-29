@@ -42,10 +42,10 @@ export interface SandboxBackend {
 	remove(id: string, abortSignal: AbortSignal): Promise<void>
 	/**
 	 * Makes the image in an OCI archive, a tar of an OCI image layout as `writeOciArchive`
-	 * (`@mesh-flow/sandbox-image`) writes it, or `podman save --format oci-archive` and `docker
-	 * save` do, known here as `reference`, which
-	 * `builtImageReference` names. A sandbox can then be created from it with no registry. A built
-	 * image's reference is its build's own, so importing one that is already here does nothing.
+	 * (`@mesh-flow/sandbox-image`) writes it, or `podman save --format oci-archive` and
+	 * `docker save` do, known here as `reference`, which `builtImageReference` names. A sandbox
+	 * can then be created from it with no registry. A built image's reference is its build's
+	 * own, so importing one that is already here does nothing.
 	 */
 	importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void>
 	/** Whether an image built and imported here as `reference` is still here. */
