@@ -22,4 +22,4 @@ while [ "$passes" -gt 0 ]; do
 	done
 	passes=$((passes - 1))
 done
-mkdir -p "$1"`
+if [ ! -e "$1" ] && [ ! -L "$1" ]; then mkdir -p "$1"; fi`

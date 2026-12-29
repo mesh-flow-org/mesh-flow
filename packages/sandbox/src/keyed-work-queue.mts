@@ -6,8 +6,8 @@ export type KeyedWork = <Result>(key: string, abortSignal: AbortSignal, work: ()
 /**
  * A queue for each key, so work under one never overlaps, such as an import and a removal of one
  * image. Work is kept for the backend's close, and runs after `before` as well, such as a sweep of
- * what a crash left.
- * Work whose caller has stopped waiting by its turn doesn't start; once started, only close stops it.
+ * what a crash left. Work whose caller has stopped waiting by its turn doesn't start; once started,
+ * only close stops it.
  */
 export function keyedWorkQueue(lifetime: BackendLifetime, before: () => Promise<void> = () => Promise.resolve()): KeyedWork {
 	const lastWork = new Map<string, Promise<unknown>>()
