@@ -23,6 +23,8 @@ Decided designs:
 - [ui.md](ui.md): the UI, settings wizard and credential store, with a simple run view.
 - [npm-releases.md](npm-releases.md): publishing `@mesh-flow/*` to npm with independent versions,
   semantic-release and trusted publishing.
+- [connector-ui.md](connector-ui.md): first-party connectors render their own tool calls in the
+  run view, with the generic bar as the fallback (issue #89).
 
 ## POC pattern
 

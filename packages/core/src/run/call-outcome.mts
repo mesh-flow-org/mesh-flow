@@ -4,17 +4,22 @@ import type { EventFields } from './run-events.mts'
 /** The most characters of a result an event keeps. */
 const maxResultLength = 4000
 
+/** The most characters of JSON an event keeps of what a tool's `display` gave. */
+const maxDisplayLength = 4000
+
 /**
  * The fields of a call's `-succeeded` event, so the run view can show it: what it returned as
  * text, with byte arrays shown as their length, and the line that titles it. The text is for
  * reading, not for parsing: a longer one is cut to {@link maxResultLength} characters, says how
- * much is left out, and has `resultCut` set.
+ * much is left out, and has `resultCut` set. What the tool's `display` gave is data for a view, so
+ * it's never cut: a longer one is left out, and `displayLeftOut` is set.
  */
-export function callOutcome({ output, title }: ToolOutcome<unknown>): EventFields {
+export function callOutcome({ output, title, display }: ToolOutcome<unknown>): EventFields {
 	const text = typeof output === 'string' ? output : asJson(output)
 	return {
 		...(text === undefined ? {} : shown(text)),
 		...(title === undefined ? {} : { title }),
+		...displayed(display),
 	}
 }
 
@@ -23,6 +28,18 @@ function shown(text: string): EventFields {
 	if (text.length <= maxResultLength) return { result: text }
 	const leftOut = text.length - maxResultLength
 	return { result: `${text.slice(0, maxResultLength)}… (${String(leftOut)} more characters)`, resultCut: true }
+}
+
+/** `value` as the event's `display`, exactly as JSON gives it back. Nothing when JSON can't hold it. */
+function displayed(value: unknown): EventFields {
+	if (value === undefined) return {}
+	try {
+		const json = JSON.stringify(value)
+		if (json.length > maxDisplayLength) return { displayLeftOut: true }
+		return { display: JSON.parse(json) as unknown }
+	} catch {
+		return {}
+	}
 }
 
 /** `value` as JSON with byte arrays as their length, or a note when JSON can't hold it, such as a cycle or a bigint. */

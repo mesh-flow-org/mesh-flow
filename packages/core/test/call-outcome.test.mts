@@ -47,4 +47,28 @@ describe('callOutcome', () => {
 		// Assert
 		expect(outcome).toEqual({ result: "(a value JSON can't show)" })
 	})
+
+	test('keeps the display as data, as JSON gives it back', () => {
+		// Act
+		const outcome = callOutcome({ output: 'done', title: undefined, display: { key: 'PROJ-1', assignee: undefined, labels: ['web'] } })
+
+		// Assert
+		expect(outcome).toStrictEqual({ result: 'done', display: { key: 'PROJ-1', labels: ['web'] } })
+	})
+
+	test('leaves out a display that is too long, rather than cutting it, and says so', () => {
+		// Act
+		const outcome = callOutcome({ output: 'done', title: undefined, display: { summary: 'x'.repeat(4000) } })
+
+		// Assert
+		expect(outcome).toEqual({ result: 'done', displayLeftOut: true })
+	})
+
+	test("leaves out a display that JSON can't hold", () => {
+		// Act
+		const outcome = callOutcome({ output: 'done', title: undefined, display: { count: 1n } })
+
+		// Assert
+		expect(outcome).toEqual({ result: 'done' })
+	})
 })

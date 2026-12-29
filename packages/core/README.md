@@ -119,6 +119,34 @@ export const readTicket = tool('readTicket', {
 })
 ```
 
+`display` picks the few fields of a call that a connector's own view of it shows in the run view. The event keeps them as data, while the result is text that gets cut. Keep it small: more than 4000 characters of JSON is left out.
+
+```ts
+import { tool } from '@mesh-flow/core'
+import { z } from 'zod'
+
+const tickets = new Map([
+	[
+		'ABC-1',
+		{
+			summary: 'The login button does nothing on Safari.',
+			status: 'Open',
+			history: ['Created', 'Triaged'],
+		},
+	],
+])
+
+export const readTicket = tool('readTicket', {
+	input: z.object({ key: z.string() }),
+	action: async ({ key }) => tickets.get(key),
+	display: ({ key }, ticket) => ({
+		key,
+		summary: ticket?.summary,
+		status: ticket?.status,
+	}),
+})
+```
+
 A tool that reads something fixed for the run besides its input can name it in `reads`, such as a path with a hash of the content in it. A loop that has the tool then starts over when it changes (see [Reruns](#reruns)).
 
 A tool settles as soon as its signal aborts, even when its action doesn't: the call is wrapped in `untilAborted(promise, abortSignal)`, which packages can use for their own waits too.
@@ -542,7 +570,7 @@ A loop whose input changed, such as the next comment of a list that grew, starts
 
 ## Events
 
-Every workflow, loop, turn, tool call, exit call, input and dependency node is an event in a tree: each has an `id` and the `parentId` of the event it happened in, and ends with a `-succeeded` or `-failed` event. They go to the engine as they happen. A tool call's `-succeeded` event has what it returned as `result`, as text for reading, with byte arrays shown as their length and cut to 4000 characters (then `resultCut` is set), and its `describe` line as `title`. A `describe` that throws only loses the title. A host tool's stub takes `describe` the same way.
+Every workflow, loop, turn, tool call, exit call, input and dependency node is an event in a tree: each has an `id` and the `parentId` of the event it happened in, and ends with a `-succeeded` or `-failed` event. They go to the engine as they happen. A tool call's `-succeeded` event has what it returned as `result`, as text for reading, with byte arrays shown as their length and cut to 4000 characters (then `resultCut` is set), and its `describe` line as `title`. What its `display` gave is there as `display`, as data. It's never cut: past 4000 characters of JSON it's left out, and `displayLeftOut` is set. A `describe` or `display` that throws only loses its own field, and so does a `display` that gives a promise. A host tool's stub takes both the same way.
 
 ## Stopping
 
