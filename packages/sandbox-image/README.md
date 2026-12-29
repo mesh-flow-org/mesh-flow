@@ -41,7 +41,7 @@ const hash = await imageSourceHash(dockerfileText, reached.files, abortSignal)
 The engine builds the image when the app is deployed. These are what it builds with:
 
 - `baseImageDigest(image, abortSignal)` looks up the digest the base image's tag points at now, so a newer base image builds the image again; a registry that doesn't answer within 30 seconds counts as unreachable. `pinnedImage(image, digest)` names exactly that image, which a sandbox backend's own build pulls;
-- `findImageBuilder(abortSignal)` says whether Docker 25 or newer, or Podman, is there to build with;
+- `findImageBuilder(abortSignal)` says whether Docker 25 or newer, running Linux containers, or Podman is there to build with;
 - `buildImageWith(options)` builds the Dockerfile with that tool and saves the image as an OCI archive, which a sandbox backend imports.
 
 ```ts
@@ -64,6 +64,25 @@ await buildImageWith({
 	abortSignal,
 })
 ```
+
+## The build proxy
+
+A build reaches the network only through a build proxy, which the engine starts for each build. It checks each destination after resolving it, connects to the address it checked, and logs what it reached and what it refused. A refusal answers 403, and a destination it can't look up or reach, or a check that fails, 502. `internetOnly` refuses this machine and its local networks, such as the cloud's metadata address. A backend gets its endpoints: a Unix socket (a named pipe on Windows), which the forwarder in a build sandbox forwards `127.0.0.1:3128` to, and a loopback address for a backend that proxies a sandbox's connections itself.
+
+```ts
+import { duration } from '@mesh-flow/duration'
+import { internetOnly, startBuildProxy } from '@mesh-flow/sandbox-image'
+
+const proxy = await startBuildProxy({
+	checkDestination: internetOnly,
+	log: console.log,
+	abortSignal: duration.of('10m').toAbortSignal(),
+})
+console.log(proxy.socket, proxy.address)
+await proxy.close()
+```
+
+The forwarder is a static Linux binary, built from Go for amd64 and arm64 with the package (Go 1.24 or newer). `forwarderBinary()` is the path of the one for this machine's architecture, and `proxyEnvironment()` is what a build step's environment needs to use it.
 
 ## Pack a built image
 

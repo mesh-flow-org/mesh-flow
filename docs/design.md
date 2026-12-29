@@ -324,6 +324,12 @@ export default defineMeshFlow({
   backend, so no registry is involved. An image without Node.js 26 or newer fails the deploy.
   While it builds, runs don't start or continue: a webhook delivery is answered 503 with
   `Retry-After`, and a schedule's tick is skipped.
+- **A build reaches the network only through the engine's build proxy.** The build sandbox has no
+  network of its own: the engine runs a proxy per build, which checks every destination after
+  resolving it and refuses this machine and its local networks, such as the cloud's metadata
+  address, so hosts and addresses can be scanned and blocked as tool calls are. microsandbox sends
+  the VM's connections to it itself; a gVisor build mounts a small static forwarder, written in Go,
+  that listens on the sandbox's loopback for `HTTP(S)_PROXY` and forwards to the proxy's socket.
 - **A built image is rebuilt and removed by rules.** It is known by the hash of its source and the
   digest its base tag points at now, so it is built again when either changes, or on
   `deploy --rebuild`. It is removed once neither the current version nor a run that isn't

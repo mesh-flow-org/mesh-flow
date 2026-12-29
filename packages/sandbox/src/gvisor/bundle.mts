@@ -12,8 +12,6 @@ export interface BundleOptions {
 	readonly memoryMb: number
 	/** Host folders to mount, on top of `/proc`, `/dev` and `/sys`. */
 	readonly mounts?: readonly BundleMount[]
-	/** Whether it shares the host's network namespace, for `runsc --network=host`. Default: a namespace of its own. */
-	readonly hostNetwork?: boolean
 }
 
 /** A host folder in the sandbox. */
@@ -81,7 +79,7 @@ export async function writeBundle(directory: string, options: BundleOptions): Pr
 			})),
 		],
 		linux: {
-			namespaces: ['pid', ...(options.hostNetwork === true ? [] : ['network']), 'ipc', 'uts', 'mount'].map((type) => ({ type })),
+			namespaces: ['pid', 'network', 'ipc', 'uts', 'mount'].map((type) => ({ type })),
 			resources: {
 				memory: { limit: options.memoryMb * 1024 * 1024 },
 				cpu: { quota: options.cpus * cpuPeriod, period: cpuPeriod },

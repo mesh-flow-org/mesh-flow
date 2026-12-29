@@ -28,9 +28,11 @@ const buildIdBytes = 6
 const cleanupTimeout = duration.of('30s')
 
 /**
- * Builds a Dockerfile in a microVM of its base image, pulled from its registry as any image is. The
- * VM has the network, as a microsandbox VM has by default, so a `RUN` can install software. The
- * result is packed from inside the VM, into a folder of the host's it has mounted.
+ * Builds a Dockerfile in a microVM of its base image, pulled from its registry as any image is.
+ * microsandbox sends every connection out of the VM to the build proxy, so a `RUN` can install
+ * software, and reaches only what the proxy lets through: the proxy sees the address a connection
+ * was for, as the VM resolved it. The result is packed from inside the VM, into a folder of the
+ * host's it has mounted.
  */
 export function buildImageOnMicrosandbox(lifetime: BackendLifetime, build: BackendImageBuild): Promise<void> {
 	// Kept, so closing the backend waits for the build to stop and remove its sandbox.
@@ -58,6 +60,8 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 			.memory(build.memoryMb)
 			.volume(buildContextMount, (mount: Mount) => mount.bind(path.resolve(build.context)).readonly())
 			.volume(buildOutputMount, (mount: Mount) => mount.bind(outputFolder))
+			// Every connection out of the VM goes to the build proxy, as a CONNECT to the address it was for.
+			.proxy((proxy) => proxy.httpConnect(build.proxy.address))
 			.create()
 		// One that's created after the build was aborted is removed once it's there.
 		const vm = await abortable(lifetime.keep(starting), abortSignal, (late) => lifetime.keep(removeSandbox(late)))

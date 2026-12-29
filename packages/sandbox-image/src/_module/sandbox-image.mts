@@ -8,9 +8,26 @@
  */
 export { baseImageDigest, type BaseImageDigest } from '../base-image-digest.mts'
 export { contextFiles, type ContextFile, type ContextReading } from '../build-context.mts'
+export {
+	internetOnly,
+	isLocalAddress,
+	type BuildDestination,
+	type CheckDestination,
+	type DestinationDecision,
+} from '../build-destination.mts'
+export { startBuildProxy, type BuildProxy, type BuildProxyEndpoints, type BuildProxyOptions } from '../build-proxy.mts'
 export { buildImageWith, findImageBuilder, type BuildImageOptions, type ImageBuilderTool } from '../cli-image-builder.mts'
 export { copySourcePath, isCopyPattern, leavesBuildContext } from '../copy-source.mts'
 export type { Dockerfile, DockerfileStep } from '../dockerfile.mts'
+export {
+	forwarderAddress,
+	forwarderArchitectures,
+	forwarderBinary,
+	forwarderMount,
+	proxyEnvironment,
+	proxySocketMount,
+	type ForwarderArchitecture,
+} from '../forwarder.mts'
 export type { ImageBuildRequest } from '../image-build-request.mts'
 export { dockerHub, parseImageName, pinnedImage, type ImageName } from '../image-name.mts'
 export { imageSourceHash } from '../image-source-hash.mts'

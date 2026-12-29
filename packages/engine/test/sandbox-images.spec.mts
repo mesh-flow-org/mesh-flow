@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { connect } from 'node:net'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { isBuiltImage, type SandboxBackend } from '@mesh-flow/sandbox'
@@ -255,6 +256,31 @@ describe('sandboxImages', () => {
 		expect(await backend.hasImage(later.image, abortSignal)).toBe(true)
 	})
 
+	test('gives a build its own proxy to reach the network through, and stops it once the build is done', async ({ abortSignal }) => {
+		// Arrange
+		const sockets: { readonly socket: string; readonly answered: boolean }[] = []
+		const images = sandboxImages({
+			layout: hostSandboxLayout,
+			backend: hostBackend(await temporaryDirectory()),
+			folder: await temporaryDirectory(),
+			log: () => undefined,
+			findBuild: () =>
+				Promise.resolve(async ({ archive, proxy }) => {
+					sockets.push({ socket: proxy.socket, answered: await listensOn(proxy.socket) })
+					await writeFile(archive, '')
+				}),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+		})
+		const folder = await dockerfileApp(hello)
+
+		// Act
+		await withPackedApp(folder, async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal), abortSignal)
+
+		// Assert
+		expect(sockets.map(({ answered }) => answered)).toEqual([true])
+		expect(await listensOn(sockets[0]?.socket ?? '')).toBe(false)
+	})
+
 	test("builds with the backend's own builder when there is no Docker or Podman", async ({ abortSignal }) => {
 		// Arrange
 		vi.mocked(findImageBuilder).mockResolvedValueOnce(undefined)
@@ -419,3 +445,17 @@ describe('sandboxImages', () => {
 		expect(await backend.hasImage(importedImage.mock.calls[0]?.[1] ?? '', abortSignal)).toBe(false)
 	})
 })
+
+/** Whether something listens on the socket or named pipe `socket`. */
+function listensOn(socket: string): Promise<boolean> {
+	const { promise, resolve } = Promise.withResolvers<boolean>()
+	const connection = connect(socket)
+	connection.once('connect', () => {
+		connection.destroy()
+		resolve(true)
+	})
+	connection.once('error', () => {
+		resolve(false)
+	})
+	return promise
+}

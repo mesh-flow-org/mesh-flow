@@ -23,10 +23,10 @@ export interface RunscCall {
 	 */
 	readonly logFile?: string
 	/**
-	 * `host` for a build sandbox, which reaches the network as the host does, so a `RUN` can install
-	 * software. Default `none`: only loopback.
+	 * Whether the sandbox may connect to host Unix sockets mounted into it (`--host-uds=open`),
+	 * which is how a build sandbox reaches the build proxy. Default: it may not.
 	 */
-	readonly network?: 'none' | 'host'
+	readonly hostSockets?: boolean
 }
 
 export interface RunscResult {
@@ -42,13 +42,13 @@ export interface RunscResult {
 const outputGrace = duration.of('200ms')
 
 /**
- * Runs `runsc <flags> <args>`. Aborting kills it. Without a network (`--network=none`) unless the
- * call asks for the host's, and the sandbox can't connect to the host's Unix sockets either, so it
- * has no way out.
+ * Runs `runsc <flags> <args>`. Aborting kills it. Always without a network (`--network=none`):
+ * only loopback. The sandbox can't connect to the host's Unix sockets either unless the call asks
+ * for it, so it has no way out but the one it's given.
  */
 export function runsc(config: RunscConfig, commandArguments: readonly string[], call: RunscCall): Promise<RunscResult> {
 	const [program = 'runsc', ...prefix] = config.command
-	const flags = [`--root=${config.root}`, `--network=${call.network ?? 'none'}`]
+	const flags = [`--root=${config.root}`, '--network=none', ...(call.hostSockets === true ? ['--host-uds=open'] : [])]
 	if (config.platform !== undefined) flags.push(`--platform=${config.platform}`)
 
 	const log = call.logFile === undefined ? undefined : freshFile(call.logFile)

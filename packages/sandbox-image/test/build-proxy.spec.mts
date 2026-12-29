@@ -1,0 +1,413 @@
+import { once } from 'node:events'
+import { readdir } from 'node:fs/promises'
+import { createServer as createHttpServer, request, type IncomingMessage } from 'node:http'
+import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { setTimeout } from 'node:timers/promises'
+import { duration } from '@mesh-flow/duration'
+import { neverSettles, settlesWithin, test } from '@mesh-flow/test-support'
+import { describe, expect, onTestFinished } from 'vitest'
+import type { CheckDestination } from '../src/build-destination.mts'
+import { folderPrefix, startBuildProxy, type BuildProxy, type BuildProxyOptions } from '../src/build-proxy.mts'
+import { badGateway, connectionEstablished, forbidden } from '../src/proxy-status.mts'
+
+/** How soon the proxy has to have stopped, or dropped a connection. */
+const promptly = duration.of('2s')
+
+/** How long a check that settles late gets to open something, if it wrongly could. */
+const settleTime = duration.of('500ms')
+
+/** A port nothing is expected to listen on, for a target the check refuses anyway. */
+const discardPort = 9
+
+/** The status of an answer that went through. */
+const ok = 200
+
+/** A body length longer than the part a destination that breaks off sends. */
+const promisedLength = 100
+
+/** An address on the internet, which the check only looks at. */
+const internetTarget = '93.184.215.14:80'
+
+/** The port a server listens on. */
+function portOf(server: { address: () => AddressInfo | string | null }): number {
+	const address = server.address()
+	if (address === null || typeof address === 'string') throw new Error('The server listens on no TCP port.')
+	return address.port
+}
+
+/** Lets every destination through: the tests' servers are on loopback, which the default check refuses. */
+const allowAll: CheckDestination = () => Promise.resolve({ allowed: true })
+
+/** The folders build proxies keep their sockets in, right now. */
+async function proxyFolders(): Promise<string[]> {
+	return (await readdir(tmpdir())).filter((name) => name.startsWith(folderPrefix))
+}
+
+/** A build proxy for one test, closed when it ends. */
+async function testProxy(options: Partial<BuildProxyOptions> & Pick<BuildProxyOptions, 'abortSignal'>): Promise<BuildProxy> {
+	const proxy = await startBuildProxy({ checkDestination: allowAll, log: () => undefined, ...options })
+	onTestFinished(() => proxy.close())
+	return proxy
+}
+
+/** A TCP server on loopback that answers each line with the line in capitals. */
+async function upperCaseServer(): Promise<{ readonly port: number; readonly connections: Set<Socket> }> {
+	const connections = new Set<Socket>()
+	const server: Server = createServer((socket) => {
+		connections.add(socket)
+		socket.on('close', () => connections.delete(socket))
+		socket.on('data', (data) => socket.write(data.toString('utf8').toUpperCase()))
+	})
+	server.listen(0, '127.0.0.1')
+	await once(server, 'listening')
+	onTestFinished(() => {
+		server.close()
+		for (const socket of connections) socket.destroy()
+	})
+	return { port: portOf(server), connections }
+}
+
+/** An HTTP server on loopback that answers with the `Host` it was sent and the path it was asked for. */
+async function echoingHttpServer(): Promise<{ readonly port: number }> {
+	const server = createHttpServer((incoming, response) => response.end(`${incoming.headers.host ?? ''} ${incoming.url ?? ''}`))
+	server.listen(0, '127.0.0.1')
+	await once(server, 'listening')
+	onTestFinished(() => {
+		server.close()
+		server.closeAllConnections()
+	})
+	return { port: portOf(server) }
+}
+
+/** What a `CONNECT` through the proxy's Unix socket answered: its status, and the tunnel's socket. */
+interface OpenedTunnel {
+	readonly status: number
+	readonly socket: Socket
+}
+
+/** Opens a `CONNECT` tunnel through the proxy's Unix socket. */
+async function openTunnel(socket: string, target: string): Promise<OpenedTunnel> {
+	const connecting = request({ socketPath: socket, method: 'CONNECT', path: target })
+	connecting.end()
+	const { promise, resolve } = Promise.withResolvers<OpenedTunnel>()
+	connecting.once('connect', (response: IncomingMessage, tunnelSocket: Socket) => {
+		onTestFinished(() => {
+			tunnelSocket.destroy()
+		})
+		resolve({ status: response.statusCode ?? 0, socket: tunnelSocket })
+	})
+	return await promise
+}
+
+/** Sends a request for `path` through the proxy's loopback address, and resolves with its status and body. */
+async function throughLoopback(
+	address: string,
+	path: string,
+	headers: Record<string, string> = {},
+): Promise<{ readonly status: number | undefined; readonly body: string }> {
+	const [host, port] = address.split(':')
+	const { promise, resolve } = Promise.withResolvers<IncomingMessage>()
+	const fetching = request({ host, port: Number(port), path, headers }, resolve)
+	fetching.end()
+	const answer = await promise
+	return { status: answer.statusCode, body: (await answer.toArray()).join('') }
+}
+
+describe('startBuildProxy', () => {
+	test('tunnels a CONNECT through its Unix socket to the destination', async ({ abortSignal }) => {
+		// Arrange
+		const { port } = await upperCaseServer()
+		const proxy = await testProxy({ abortSignal })
+
+		// Act
+		const opened = await openTunnel(proxy.socket, `127.0.0.1:${String(port)}`)
+		const { promise: answering, resolve } = Promise.withResolvers<Buffer>()
+		opened.socket.once('data', resolve)
+		opened.socket.write('hello')
+		const answer = await answering
+
+		// Assert
+		expect(opened.status).toBe(connectionEstablished)
+		expect(String(answer)).toBe('HELLO')
+	})
+
+	test('takes a CONNECT to port 80, which a URL would leave out', async ({ abortSignal }) => {
+		// Arrange
+		const targets: string[] = []
+		const proxy = await testProxy({
+			checkDestination: (destination) => {
+				targets.push(`${destination.host}:${String(destination.port)}`)
+				return Promise.resolve({ allowed: false, reason: 'only looked at.' })
+			},
+			abortSignal,
+		})
+
+		// Act
+		const opened = await openTunnel(proxy.socket, internetTarget)
+
+		// Assert
+		expect(opened.status).toBe(forbidden)
+		expect(targets).toEqual([internetTarget])
+	})
+
+	test('forwards a plain HTTP request in absolute form, with the Host its URL names', async ({ abortSignal }) => {
+		// Arrange
+		const { port } = await echoingHttpServer()
+		const proxy = await testProxy({ abortSignal })
+		const target = `http://127.0.0.1:${String(port)}/debian/dists?x=1`
+
+		// Act
+		const answer = await throughLoopback(proxy.address, target, { host: 'internal.example', 'proxy-authorization': 'Basic eA==' })
+
+		// Assert
+		expect(answer).toEqual({ status: 200, body: `127.0.0.1:${String(port)} /debian/dists?x=1` })
+	})
+
+	test('refuses what its check refuses, with the reason, and logs it', async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const proxy = await testProxy({
+			checkDestination: () => Promise.resolve({ allowed: false, reason: 'blocked by a test.' }),
+			log: (line) => lines.push(line),
+			abortSignal,
+		})
+
+		// Act
+		const opened = await openTunnel(proxy.socket, `127.0.0.1:${String(discardPort)}`)
+
+		// Assert
+		expect(opened.status).toBe(forbidden)
+		expect(lines).toEqual([`Refused 127.0.0.1:${String(discardPort)}: blocked by a test.`])
+	})
+
+	test('answers 502 when the destination takes no connection', async ({ abortSignal }) => {
+		// Arrange
+		const unused = createServer()
+		unused.listen(0, '127.0.0.1')
+		await once(unused, 'listening')
+		const freePort = portOf(unused)
+		await new Promise((resolve) => unused.close(resolve))
+		const proxy = await testProxy({ abortSignal })
+
+		// Act
+		const opened = await openTunnel(proxy.socket, `127.0.0.1:${String(freePort)}`)
+
+		// Assert
+		expect(opened.status).toBe(badGateway)
+	})
+
+	test('answers 502 when its check fails, and goes on', async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const proxy = await testProxy({
+			checkDestination: () => Promise.reject(new Error('The blocklist is down.')),
+			log: (line) => lines.push(line),
+			abortSignal,
+		})
+
+		// Act
+		const opened = await openTunnel(proxy.socket, internetTarget)
+		const forwarded = await throughLoopback(proxy.address, `http://${internetTarget}/`)
+
+		// Assert
+		expect(opened.status).toBe(badGateway)
+		expect(forwarded.status).toBe(badGateway)
+		expect(lines).toEqual([
+			`Refused ${internetTarget}: The check failed: The blocklist is down.`,
+			`Refused ${internetTarget}: The check failed: The blocklist is down.`,
+		])
+	})
+
+	test('answers 502 when its check throws before it returns a promise', async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const proxy = await testProxy({
+			checkDestination: () => {
+				throw new Error('The blocklist is down.')
+			},
+			log: (line) => lines.push(line),
+			abortSignal,
+		})
+
+		// Act
+		const opened = await openTunnel(proxy.socket, internetTarget)
+
+		// Assert
+		expect(opened.status).toBe(badGateway)
+		expect(lines).toEqual([`Refused ${internetTarget}: The check failed: The blocklist is down.`])
+	})
+
+	test('logs no refusal for a check it stopped by closing', async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const checking = Promise.withResolvers<undefined>()
+		const proxy = await testProxy({
+			checkDestination: (_destination, givenAbortSignal) => {
+				checking.resolve(undefined)
+				return new Promise((_resolve, reject) => {
+					givenAbortSignal.addEventListener('abort', () => {
+						reject(new Error('The check was stopped.'))
+					})
+				})
+			},
+			log: (line) => lines.push(line),
+			abortSignal,
+		})
+		const connecting = request({ socketPath: proxy.socket, method: 'CONNECT', path: internetTarget })
+		connecting.on('error', () => undefined)
+		connecting.end()
+		await checking.promise
+
+		// Act
+		await proxy.close()
+		await setTimeout(settleTime.to('ms'))
+
+		// Assert
+		expect(lines).toEqual([])
+	})
+
+	test('cuts a plain HTTP answer off when the destination breaks off mid-answer', async ({ abortSignal }) => {
+		// Arrange
+		const server = createHttpServer((_incoming, response) => {
+			response.writeHead(ok, { 'content-length': String(promisedLength) })
+			response.write('partial')
+			setImmediate(() => response.socket?.destroy())
+		})
+		server.listen(0, '127.0.0.1')
+		await once(server, 'listening')
+		onTestFinished(() => {
+			server.close()
+			server.closeAllConnections()
+		})
+		const proxy = await testProxy({ abortSignal })
+		const [host, port] = proxy.address.split(':')
+
+		// Act
+		const answering = Promise.withResolvers<IncomingMessage>()
+		request({ host, port: Number(port), path: `http://127.0.0.1:${String(portOf(server))}/` }, answering.resolve).end()
+		const answer = await answering.promise
+		// The cut-off answer errors, and is read to its end.
+		answer.on('error', () => undefined)
+		answer.resume()
+		const cutOff = new Promise<boolean>((resolve) => {
+			answer.once('close', () => {
+				resolve(answer.complete)
+			})
+		})
+
+		// Assert
+		await expect(settlesWithin(cutOff, promptly)).resolves.toBe(false)
+	})
+
+	test('closes promptly while a tunnel is open, and drops both ends', async ({ abortSignal }) => {
+		// Arrange
+		const { port, connections } = await upperCaseServer()
+		const proxy = await testProxy({ abortSignal })
+		const opened = await openTunnel(proxy.socket, `127.0.0.1:${String(port)}`)
+		const dropped = once(opened.socket, 'close')
+
+		// Act
+		const closing = proxy.close()
+
+		// Assert
+		await expect(settlesWithin(closing, promptly)).resolves.toBeUndefined()
+		await expect(settlesWithin(dropped, promptly)).resolves.toBeDefined()
+		await expect.poll(() => connections.size).toBe(0)
+	})
+
+	test('closes promptly while a check never settles', async ({ abortSignal }) => {
+		// Arrange
+		const checking = Promise.withResolvers<undefined>()
+		let checkAbortSignal: AbortSignal | undefined
+		const proxy = await testProxy({
+			checkDestination: (_destination, givenAbortSignal) => {
+				checkAbortSignal = givenAbortSignal
+				checking.resolve(undefined)
+				return neverSettles()
+			},
+			abortSignal,
+		})
+		const connecting = request({ socketPath: proxy.socket, method: 'CONNECT', path: `127.0.0.1:${String(discardPort)}` })
+		connecting.on('error', () => undefined)
+		const dropped = new Promise((resolve) => connecting.once('close', resolve))
+		connecting.end()
+		await checking.promise
+
+		// Act
+		const closing = proxy.close()
+
+		// Assert
+		await expect(settlesWithin(closing, promptly)).resolves.toBeUndefined()
+		await expect(settlesWithin(dropped, promptly)).resolves.toBeUndefined()
+		expect(checkAbortSignal?.aborted).toBe(true)
+	})
+
+	test('opens nothing for a check that allows only once the proxy has closed', async ({ abortSignal }) => {
+		// Arrange
+		const { port, connections } = await upperCaseServer()
+		const checking = Promise.withResolvers<undefined>()
+		const allowing = Promise.withResolvers<{ readonly allowed: true }>()
+		const proxy = await testProxy({
+			checkDestination: () => {
+				checking.resolve(undefined)
+				return allowing.promise
+			},
+			abortSignal,
+		})
+		const connecting = request({ socketPath: proxy.socket, method: 'CONNECT', path: `127.0.0.1:${String(port)}` })
+		connecting.on('error', () => undefined)
+		connecting.end()
+		await checking.promise
+		await proxy.close()
+
+		// Act
+		allowing.resolve({ allowed: true })
+		await setTimeout(settleTime.to('ms'))
+
+		// Assert
+		expect(connections.size).toBe(0)
+	})
+
+	test('rejects, and leaves nothing behind, when aborted while it starts', async ({ abortSignal }) => {
+		// Arrange
+		const controller = new AbortController()
+		const reason = new Error('Shutting down.')
+		const before = await proxyFolders()
+
+		// Act
+		const starting = startBuildProxy({
+			checkDestination: allowAll,
+			log: () => undefined,
+			abortSignal: AbortSignal.any([abortSignal, controller.signal]),
+		})
+		controller.abort(reason)
+
+		// Assert
+		await expect(starting).rejects.toBe(reason)
+		expect((await proxyFolders()).filter((name) => !before.includes(name))).toEqual([])
+	})
+
+	test('stops when its abort signal aborts', async ({ abortSignal }) => {
+		// Arrange
+		const controller = new AbortController()
+		const proxy = await testProxy({ abortSignal: AbortSignal.any([abortSignal, controller.signal]) })
+		const reaches = () =>
+			new Promise<boolean>((resolve) => {
+				const socket = connect(proxy.socket)
+				socket.on('error', () => {
+					resolve(false)
+				})
+				socket.on('connect', () => {
+					socket.destroy()
+					resolve(true)
+				})
+			})
+
+		// Act
+		controller.abort(new Error('Shutting down.'))
+
+		// Assert
+		await expect.poll(reaches, { timeout: promptly.to('ms') }).toBe(false)
+	})
+})

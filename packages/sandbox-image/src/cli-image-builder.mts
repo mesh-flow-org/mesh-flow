@@ -9,6 +9,9 @@ const removeTimeout = duration.of('30s')
 /** The oldest Docker whose `docker save` writes an OCI image layout. */
 const minimumDockerMajor = 25
 
+/** What `docker version` calls a daemon that runs Linux containers. */
+const linuxDaemon = 'linux'
+
 /** What a built image is tagged as in the tool's own store, before a random part, until it's saved. */
 const buildTagPrefix = 'localhost/mesh-flow-build'
 
@@ -25,11 +28,13 @@ export interface BuildImageOptions extends ImageBuildRequest {
 
 /**
  * The tool that builds images here: Docker when its daemon answers, else Podman, else none. Docker
- * has to be 25 or newer, whose `docker save` writes an OCI image layout.
+ * has to be 25 or newer, whose `docker save` writes an OCI image layout, and run Linux containers:
+ * a daemon of Windows containers builds no Linux image.
  */
 export async function findImageBuilder(abortSignal: AbortSignal): Promise<ImageBuilderTool | undefined> {
-	const dockerVersion = await toolAnswer(['docker', 'version', '--format', '{{.Server.Version}}'], abortSignal)
-	if (dockerVersion !== undefined && dockerSavesOci(dockerVersion)) return 'docker'
+	const docker = await toolAnswer(['docker', 'version', '--format', '{{.Server.Os}} {{.Server.Version}}'], abortSignal)
+	const [operatingSystem, version] = docker?.trim().split(' ') ?? []
+	if (operatingSystem === linuxDaemon && version !== undefined && dockerSavesOci(version)) return 'docker'
 	if ((await toolAnswer(['podman', 'version'], abortSignal)) !== undefined) return 'podman'
 	return undefined
 }

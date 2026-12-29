@@ -16,6 +16,7 @@ import { prepareRootfs } from '../../src/gvisor/rootfs.mts'
 import type { SandboxBackend } from '../../src/sandbox-backend.mts'
 import type { Sandbox } from '../../src/sandbox.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
+import { testBuildProxy } from '../support/build-proxy.mts'
 import { blobFile } from '../support/oci-archives.mts'
 
 const execFileAsync = promisify(execFile)
@@ -49,6 +50,9 @@ const stepRunsFor = duration.of('2s')
 
 /** The hash the image built from a Dockerfile is named by: any will do, as nothing else builds it. */
 const builtImageHash = 'e'.repeat(64)
+
+/** How long a test's build proxy may live: longer than any build test runs. */
+const buildProxyLifetime = duration.of('20m')
 
 function timeout(time = duration.of('1m')): AbortSignal {
 	return time.toAbortSignal()
@@ -109,6 +113,7 @@ async function longBuild(backend: SandboxBackend, image: string, abortSignal: Ab
 	const { promise: stepStarted, resolve: markStepStarted } = Promise.withResolvers<undefined>()
 	const building = backend.buildImage({
 		dockerfile,
+		proxy: await testBuildProxy(abortSignal),
 		context: scratch,
 		archive: path.join(scratch, 'image.tar'),
 		cpus: 1,
@@ -317,6 +322,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 						'COPY scripts/ /opt/scripts/',
 						'COPY ["with space.txt", "/spaced/"]',
 						'RUN echo "$GREETING, $TOOL" > built && cat greeting.txt >> built',
+						`RUN node -e "fetch('https://registry.npmjs.org/-/ping').then((response) => console.log(response.status))" > reached`,
 						'USER nobody',
 						'RUN id -u > /tmp/uid',
 						'USER root',
@@ -326,11 +332,14 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				const archive = path.join(scratch, 'image.tar')
 				const reference = builtImageReference(builtImageHash)
 				const log: string[] = []
+				const proxyLog: string[] = []
+				const proxy = await testBuildProxy(timeout(buildProxyLifetime), (line) => proxyLog.push(line))
 
 				// Act
 				await step('build the image', () =>
 					backend.buildImage({
 						dockerfile,
+						proxy,
 						context,
 						archive,
 						cpus: 1,
@@ -344,6 +353,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))
 				cleanUp(sandbox.id)
 				const built = await sandbox.exec(['cat', '/workspace/built', '/tmp/uid', '/spaced/with space.txt'], { abortSignal: timeout() })
+				const reached = await sandbox.exec(['cat', '/workspace/reached'], { abortSignal: timeout() })
 				const tool = await sandbox.exec(['/opt/scripts/tool.sh'], { abortSignal: timeout() })
 				const environment = await sandbox.exec(['sh', '-c', 'echo "$TOOL $GREETING"'], { abortSignal: timeout() })
 				await sandbox.destroy(timeout())
@@ -355,9 +365,46 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect(tool.stdout).toBe('tool ran\n')
 				// ENV stays in the image, and an ARG only in the build.
 				expect(environment.stdout).toBe('installed \n')
-				expect(log).toContain('Step 7 of 10: line 8, RUN')
+				expect(log).toContain('Step 7 of 11: line 8, RUN')
+				// A RUN reaches the internet only through the build proxy.
+				expect(reached.stdout).toBe('200\n')
+				// microsandbox resolves the name in the VM, so its proxy sees the address the name had there.
+				expect(proxyLog.filter((line) => line.startsWith('Reached ') && line.endsWith(':443.'))).toHaveLength(1)
 			},
 			duration.of('15m').to('ms'),
+		)
+
+		test.skipIf(!buildsImagesItself)(
+			"fails a RUN that reaches for what the build proxy refuses, such as the cloud's metadata address",
+			async () => {
+				// Arrange
+				const scratch = await temporaryDirectory()
+				const dockerfile = path.join(scratch, 'Dockerfile')
+				await writeFile(
+					dockerfile,
+					`FROM ${image}\nRUN node -e "fetch('http://169.254.169.254/latest/meta-data/').then((response) => process.exit(response.ok ? 0 : 1))"\n`,
+				)
+				const proxyLog: string[] = []
+				const proxy = await testBuildProxy(timeout(buildProxyLifetime), (line) => proxyLog.push(line))
+
+				// Act
+				const building = backend.buildImage({
+					dockerfile,
+					proxy,
+					context: scratch,
+					archive: path.join(scratch, 'image.tar'),
+					cpus: 1,
+					memoryMb: 1024,
+					log: () => undefined,
+					abortSignal: timeout(duration.of('8m')),
+				})
+
+				// Assert
+				await expect(building).rejects.toThrow('Line 2 of the Dockerfile failed')
+				// The proxy refuses it; microsandbox already keeps the VM off the metadata address itself.
+				expect(proxyLog.filter((line) => line.startsWith('Reached '))).toEqual([])
+			},
+			duration.of('10m').to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -377,6 +424,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// Act
 				await backend.buildImage({
 					dockerfile,
+					proxy: await testBuildProxy(timeout(buildProxyLifetime)),
 					context: scratch,
 					archive: path.join(scratch, 'image.tar'),
 					baseDigest: lookedUp.digest,
@@ -416,6 +464,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// Act
 				await backend.buildImage({
 					dockerfile,
+					proxy: await testBuildProxy(timeout(buildProxyLifetime)),
 					context: scratch,
 					archive: path.join(scratch, 'image.tar'),
 					baseDigest: lookedUp.digest,

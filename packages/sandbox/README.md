@@ -77,23 +77,31 @@ await sandbox.startInBackground(['node', '/srv/runtime.mjs'], { abortSignal, log
 
 ### Images built from a Dockerfile
 
-An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it into an OCI archive with Docker or Podman, or, on a machine without either, with `buildImage` on the backend itself: each step runs in a sandbox of its base image that reaches the network, so a `RUN` can install software, and the result is packed from inside it. `importImage` then imports the archive under the name `builtImageReference` gives a tag of that build's own, and a sandbox is created from that name, with no registry. An image already there is kept as it is, since its name is its build's own. `hasImage` says whether one is there, `builtImages` lists the images built here, which is how unused ones are found, and `removeImage` takes one away once nothing uses it:
+An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it into an OCI archive with Docker or Podman, or, on a machine without either, with `buildImage` on the backend itself: each step runs in a sandbox of its base image, which reaches the network only through the build proxy it is given, so a `RUN` can install software, and the result is packed from inside it. `importImage` then imports the archive under the name `builtImageReference` gives a tag of that build's own, and a sandbox is created from that name, with no registry. An image already there is kept as it is, since its name is its build's own. `hasImage` says whether one is there, `builtImages` lists the images built here, which is how unused ones are found, and `removeImage` takes one away once nothing uses it:
 
 ```ts
 import { randomBytes } from 'node:crypto'
 import { builtImageReference } from '@mesh-flow/sandbox'
+import { internetOnly, startBuildProxy } from '@mesh-flow/sandbox-image'
 
 const tagBytes = 16
 const archive = 'image.tar'
+const proxy = await startBuildProxy({
+	checkDestination: internetOnly,
+	log: console.log,
+	abortSignal,
+})
 await backend.buildImage({
 	dockerfile: 'sandbox/Dockerfile',
 	context: 'sandbox',
+	proxy,
 	archive,
 	cpus: 2,
 	memoryMb: 2048,
 	log: console.log,
 	abortSignal,
 })
+await proxy.close()
 
 // Any hex tag of 16 to 64 digits names it; the engine takes a random one for each build.
 const image = builtImageReference(randomBytes(tagBytes).toString('hex'))
@@ -118,7 +126,7 @@ for (const listed of await backend.builtImages(abortSignal)) {
 What such a build needs and does differently from a Docker build:
 
 - The base image needs `/bin/sh`, `cp` and GNU `tar`, which a build runs inside it: a distroless image can't be built this way. Extended attributes, such as file capabilities, aren't packed.
-- A `RUN` reaches the network directly, without the host's proxy settings, so on a host that only reaches the internet through a proxy, a step that downloads something fails.
+- A `RUN` reaches the network only through the build proxy, which the engine starts for each build. On gVisor, `HTTP_PROXY` and `HTTPS_PROXY` point it at a forwarder on the sandbox's loopback, so a tool that ignores those can't reach out. On microsandbox the VM's connections go to the proxy whatever the tool. So a step that looks a name up itself before it connects, or that speaks something other than HTTP and HTTPS through no proxy, such as `git://` or ssh, gets through on microsandbox and fails on gVisor, whose build sandbox has no DNS: keep `RUN` steps to downloads over HTTP and HTTPS. The proxy doesn't go through the host's own proxy settings, so on a host that only reaches the internet through a proxy, a step that downloads something fails.
 - A step's output is logged once the step is done, not as it goes.
 - gVisor starts a sandbox as root whatever the image's `USER` says; the user only applies to the build's own `RUN` steps there.
 - The base image is pulled pinned to the digest the engine looked up, when it could. That pull is removed once the build is done, unless the image was there before, as when an app names that very reference.
@@ -233,8 +241,8 @@ const backend = e2bBackend({ apiKey, domain: 'e2b.internal.example', templates: 
 
   It pulls images from Docker Hub itself, no Docker needed: each layer is checked against its digest, and the image's `Env` and `WorkingDir` apply. Other registries aren't supported yet. The unpacked files belong to the user the engine runs as, so with `sudo runsc` setuid bits are lost; root in the sandbox gets Docker's default capabilities and can still write everywhere.
 
-  Its sandboxes run with `--network=none` and can't connect to the host's Unix sockets either. The build sandbox of `buildImage` is the exception: it shares the host's network (`--network=host`), and so it can also reach ports on the host itself. Its base image comes from Docker Hub, as every gVisor image does.
-- **microsandbox** builds with `buildImage` in a VM with the network, of a base image from any registry it pulls from.
+  Its sandboxes run with `--network=none` and can't connect to the host's Unix sockets either. The build sandbox of `buildImage` has no network either, but can connect to the host's Unix sockets (`--host-uds=open`), which is how its forwarder reaches the build proxy's socket. The forwarder needs a build of `@mesh-flow/sandbox-image` (`pnpm --filter @mesh-flow/sandbox-image build:forwarder` in a checkout); a published package has it. Its base image comes from Docker Hub, as every gVisor image does.
+- **microsandbox** builds with `buildImage` in a VM whose connections all go to the build proxy, of a base image from any registry it pulls from.
 - **E2B** builds a Dockerfile as a template itself, which isn't wired in yet: `buildImage` and `importImage` refuse.
 
 ## Tests
