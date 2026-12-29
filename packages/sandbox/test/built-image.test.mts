@@ -27,12 +27,12 @@ describe('builtImageReference', () => {
 describe('isBuiltImage', () => {
 	test('tells a built image from an image on a registry', () => {
 		// Arrange
-		const references = [builtImageReference(tag), 'node:26-slim', 'localhost/mesh-flow-sandbox:latest']
+		const references = [builtImageReference(tag), 'node:26-slim', 'localhost/mesh-flow-sandbox:latest', `${builtImageReference(tag)}:more`]
 
 		// Act
 		const built = references.map(isBuiltImage)
 
 		// Assert
-		expect(built).toEqual([true, false, false])
+		expect(built).toEqual([true, false, false, false])
 	})
 })
