@@ -123,4 +123,50 @@ describe('readDockerfile', () => {
 		// Assert
 		expect(reading).toEqual({ success: false, problems: ['line 1: RUN comes before FROM.', 'there is no FROM.'] })
 	})
+
+	test('leaves comment lines out of a continued RUN, also indented ones', () => {
+		// Arrange
+		const text = ['FROM node:26-slim', 'RUN apt-get install \\', '    # a tool for downloads', '  curl'].join('\n')
+
+		// Act
+		const reading = readDockerfile(text)
+
+		// Assert
+		expect(reading).toEqual({
+			success: true,
+			dockerfile: { base: 'node:26-slim', steps: [{ kind: 'run', command: 'apt-get install   curl', line: 2 }] },
+		})
+	})
+
+	test('keeps the quotes and escapes of ENV and ARG values, for the build to read as it expands them', () => {
+		// Arrange
+		const text = ['FROM node:26-slim', `ENV A='$B' C="$D" E=\\$F`, `ARG G=1 H='$I'`].join('\n')
+
+		// Act
+		const reading = readDockerfile(text)
+
+		// Assert
+		expect(reading).toEqual({
+			success: true,
+			dockerfile: {
+				base: 'node:26-slim',
+				steps: [
+					{ kind: 'env', variables: { A: "'$B'", C: '"$D"', E: '\\$F' }, line: 2 },
+					{ kind: 'arg', name: 'G', defaultValue: '1', line: 3 },
+					{ kind: 'arg', name: 'H', defaultValue: "'$I'", line: 3 },
+				],
+			},
+		})
+	})
+
+	test('refuses an ENV variable without a value', () => {
+		// Arrange
+		const text = ['FROM node:26-slim', 'ENV A=1 B'].join('\n')
+
+		// Act
+		const reading = readDockerfile(text)
+
+		// Assert
+		expect(reading).toEqual({ success: false, problems: ['line 2: ENV gives each variable a value: B has none, such as B=value.'] })
+	})
 })

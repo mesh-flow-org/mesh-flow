@@ -5,7 +5,7 @@
  * @module
  */
 export { baseImageDigest, type BaseImageDigest } from '../base-image-digest.mts'
-export { contextFiles, dockerignoreFile, type ContextFile, type ContextReading } from '../build-context.mts'
+export { contextFiles, type ContextFile, type ContextReading } from '../build-context.mts'
 export { buildImageWith, findImageBuilder, type BuildImageOptions, type ImageBuilderTool } from '../cli-image-builder.mts'
 export type { Dockerfile, DockerfileStep } from '../dockerfile.mts'
 export { parseImageName, type ImageName } from '../image-name.mts'
