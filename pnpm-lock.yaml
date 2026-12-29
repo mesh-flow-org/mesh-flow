@@ -790,7 +790,7 @@ importers:
         version: 26.6.6
       tsdown:
         specifier: ^0.23.4
-        version: 0.23.7(tsx@4.23.15)(typescript@6.0.3)
+        version: 0.23.7(@tsdown/css@0.23.7)(tsx@4.23.15)(typescript@6.0.3)
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
