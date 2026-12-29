@@ -380,10 +380,10 @@ hypervisor, gVisor locally without one (design section 3).
   traffic has to go through the engine's build proxy, and BuildKit's `RUN` only has the default,
   host or no network. Its `--ssh` forwarding, which could have carried a proxy socket into a step,
   only carries the ssh-agent protocol. Running the steps with `docker run` works only where a host
-  Unix socket can be mounted, so not on Docker Desktop or `podman machine`. The backend's own builder
-  does the same everywhere, without BuildKit's layer cache, and pulls its base image itself, without
-  the machine's registry logins: a base image has to be pullable without credentials, and on gVisor
-  it has to come from Docker Hub.
+  Unix socket can be mounted, so not on Docker Desktop or `podman machine`. The backend's own
+  builder does the same everywhere, without BuildKit's layer cache, and pulls its base image
+  itself, without the machine's registry logins: a base image has to be pullable without
+  credentials, and on gVisor it has to come from Docker Hub.
 
 ## Tooling
 
