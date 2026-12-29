@@ -18,9 +18,9 @@ const Descriptor = z.looseObject({ digest: z.string(), size: z.number() })
 const Index = z.looseObject({ manifests: z.array(Descriptor) })
 const Manifest = z.looseObject({ config: Descriptor, layers: z.array(Descriptor) })
 
-/** Where the blob a descriptor names is in the unpacked layout `layout`. */
-function blobFile(layout: string, descriptor: z.infer<typeof Descriptor>): string {
-	return path.join(layout, 'blobs', 'sha256', descriptor.digest.slice('sha256:'.length))
+/** Where the blob `digest` is in the unpacked layout `layout`. */
+function blobFile(layout: string, digest: string): string {
+	return path.join(layout, 'blobs', 'sha256', digest.slice('sha256:'.length))
 }
 
 /** A folder with a root filesystem holding one file, and where to write its archive. */
@@ -50,9 +50,9 @@ describe('writeOciArchive', () => {
 		const index = Index.parse(JSON.parse(await readFile(path.join(layout, 'index.json'), 'utf8')))
 		const [manifestDescriptor] = index.manifests
 		if (manifestDescriptor === undefined) throw new Error('The index has no manifest.')
-		const manifest = Manifest.parse(JSON.parse(await readFile(blobFile(layout, manifestDescriptor), 'utf8')))
+		const manifest = Manifest.parse(JSON.parse(await readFile(blobFile(layout, manifestDescriptor.digest), 'utf8')))
 		for (const descriptor of [manifestDescriptor, manifest.config, ...manifest.layers]) {
-			const content = await readFile(blobFile(layout, descriptor))
+			const content = await readFile(blobFile(layout, descriptor.digest))
 			expect({ digest: `sha256:${createHash('sha256').update(content).digest('hex')}`, size: content.length }).toEqual({
 				digest: descriptor.digest,
 				size: descriptor.size,
