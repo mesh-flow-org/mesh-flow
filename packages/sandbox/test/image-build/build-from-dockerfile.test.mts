@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
-import { ociArchitecture, readDockerfile, type Dockerfile } from '@mesh-flow/sandbox-image'
+import { ociArchitecture, readDockerfile, type Dockerfile, type Progress } from '@mesh-flow/sandbox-image'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { afterRunScript } from '../../src/image-build/after-run-script.mts'
@@ -95,6 +95,35 @@ describe('buildFromDockerfile', () => {
 		expect(commands.at(-1)?.command).toEqual(expect.arrayContaining(['tar', '--exclude=./.backend']))
 	})
 
+	test('reports packing the image, the root filesystem with the size du gives first', async ({ abortSignal }) => {
+		// Arrange
+		const { sandbox } = await recordingSandbox()
+		const sized: BuildSandbox = {
+			...sandbox,
+			run: async (command, runAbortSignal) =>
+				command.command.join(' ').includes('du -s') ? { output: 'bytes 4096\n' } : sandbox.run(command, runAbortSignal),
+		}
+		const updates: Progress[] = []
+
+		// Act
+		await buildFromDockerfile({
+			dockerfile: dockerfileOf('FROM node:26-slim\nRUN true\n'),
+			sandbox: sized,
+			context: await temporaryDirectory(),
+			archive: path.join(await temporaryDirectory(), 'image.tar'),
+			log: () => undefined,
+			progress: (update) => {
+				updates.push(update)
+			},
+			abortSignal,
+		})
+
+		// Assert
+		expect(updates[0]).toEqual({ task: 'Packing the root filesystem', doneBytes: 0, totalBytes: 4096, state: 'running' })
+		const ends = updates.filter(({ state }) => state !== 'running').map(({ task }) => task)
+		expect(ends).toEqual(['Packing the root filesystem', 'Copying the layer', 'Hashing the layer', 'Writing the image archive'])
+	})
+
 	test('runs each step with what the steps before it set, and packs the image with what they leave', async ({ abortSignal }) => {
 		// Arrange
 		const dockerfile = dockerfileOf(
@@ -146,7 +175,8 @@ describe('buildFromDockerfile', () => {
 		await building
 
 		// Assert
-		const [run, end] = commands.slice(-3)
+		// The packing's own two commands, du and tar, come after them.
+		const [run, end] = commands.slice(-4)
 		expect(run?.command).toEqual([...shell, 'service start'])
 		expect(end).toMatchObject({
 			command: [...shell, afterRunScript, scriptName, '/work'],

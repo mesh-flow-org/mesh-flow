@@ -101,6 +101,10 @@ try {
 		cpus: 2,
 		memoryMb: 2048,
 		log: console.log,
+		// How far packing the built image has come, task by task: `doneBytes` of about `totalBytes`.
+		progress: ({ task, doneBytes, state }) => {
+			console.log(task, doneBytes, state)
+		},
 		abortSignal,
 	})
 } finally {
