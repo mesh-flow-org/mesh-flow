@@ -10,7 +10,7 @@ import { madeProviders, type ModelProvider, type ModelProviderFactory } from './
 
 /** What `defineMeshFlow` takes. */
 export interface MeshFlowOptions {
-	/** The sandbox every run gets, such as `image({ name: 'node:26-slim' })`. */
+	/** The sandbox every run gets, such as `image({ name: 'node:26-slim' })` or `dockerfile({ path: './Dockerfile' })`. */
 	readonly sandbox: SandboxDescription
 	/**
 	 * The model providers the app's agents may run on, in the order a model is looked up: the first

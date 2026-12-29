@@ -1,15 +1,13 @@
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import {
 	digestPattern,
-	digestPrefix,
+	fileDigest,
 	indexMediaTypes,
 	ociArchitecture,
+	ociBlobPath,
 	ociOperatingSystem,
 	type ImageStart,
 } from '@mesh-flow/sandbox-image'
@@ -54,11 +52,11 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 		}
 		const readBlobJson = async (digest: string, description: string): Promise<unknown> => {
 			try {
-				await assertDigest(await regularFile(layout, blobPath(digest)), digest, abortSignal)
+				await assertBlobDigest(await regularFile(layout, ociBlobPath(digest)), digest, abortSignal)
 			} catch (error) {
 				throw new Error(`The image archive ${archive} has no readable ${description}.`, { cause: error })
 			}
-			return readJson(blobPath(digest), description)
+			return readJson(ociBlobPath(digest), description)
 		}
 		let descriptor = pickManifest(Index.parse(await readJson('index.json', 'index.json')), archive)
 		for (let depth = 0; descriptor.mediaType !== undefined && indexMediaTypes.includes(descriptor.mediaType); depth++) {
@@ -68,8 +66,8 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 		}
 		const manifest = Manifest.parse(await readBlobJson(descriptor.digest, 'manifest'))
 		for (const layer of manifest.layers) {
-			const file = await regularFile(layout, blobPath(layer.digest))
-			await assertDigest(file, layer.digest, abortSignal)
+			const file = await regularFile(layout, ociBlobPath(layer.digest))
+			await assertBlobDigest(file, layer.digest, abortSignal)
 			await applyLayer(file, rootfs, abortSignal)
 		}
 		return ImageConfig.parse(await readBlobJson(manifest.config.digest, 'image config'))
@@ -90,11 +88,6 @@ function pickManifest(index: z.infer<typeof Index>, archive: string): z.infer<ty
 	return match
 }
 
-/** Where a blob is in an image layout, from the layout's root. */
-function blobPath(digest: string): string {
-	return path.join('blobs', 'sha256', digest.slice(digestPrefix.length))
-}
-
 /**
  * The file `relative` in the unpacked layout, refused when it is a symbolic link or anything else
  * but a file, or a link on its way leads out of the layout: a link in an archive could otherwise
@@ -111,9 +104,7 @@ async function regularFile(layout: string, relative: string): Promise<string> {
 }
 
 /** Checks that `file` has the SHA-256 `digest`, as every blob in a layout has to. */
-async function assertDigest(file: string, digest: string, abortSignal: AbortSignal): Promise<void> {
-	const hash = createHash('sha256')
-	await pipeline(createReadStream(file), hash, { signal: abortSignal })
-	const actual = `${digestPrefix}${hash.digest('hex')}`
+async function assertBlobDigest(file: string, digest: string, abortSignal: AbortSignal): Promise<void> {
+	const actual = await fileDigest(file, abortSignal)
 	if (actual !== digest) throw new Error(`The image blob ${digest} came in with the digest ${actual}.`)
 }

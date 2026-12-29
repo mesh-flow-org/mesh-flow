@@ -8,6 +8,15 @@ Sandbox images from a Dockerfile in a mesh-flow app. An app whose sandbox is `do
 - `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice;
 - `writeOciArchive(options)` packs a built root filesystem as an OCI archive with one layer, what every sandbox backend imports.
 
+## Install
+
+```bash
+pnpm add @mesh-flow/sandbox-image@alpha
+```
+
+The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
+packages together while on alpha: alphas may break each other.
+
 Which base image digest the image is built on is under [The base image](#the-base-image), and how a build reaches the network under [The build proxy](#the-build-proxy).
 
 ## The Dockerfile subset
@@ -95,14 +104,14 @@ The forwarder is a static Linux binary, built from Go for amd64 and arm64 with t
 
 ## Pack a built image
 
-A builder that ends with a root filesystem in a folder packs it for the sandbox backends. It needs GNU tar, which keeps owners, modes and special files:
+A builder packs what it built for the sandbox backends, as the backends' own builder does: the root filesystem as a tar with the paths from `.`, packed with GNU tar, which keeps owners, modes and special files. It has to be a file, not a link or a pipe, as a build step could leave in its place. A builder that has the root filesystem in a folder instead passes it as `rootfs`, and it's packed here:
 
 ```ts
 import { duration } from '@mesh-flow/duration'
 import { writeOciArchive } from '@mesh-flow/sandbox-image'
 
 await writeOciArchive({
-	rootfs: '/var/lib/mesh-flow/build/rootfs',
+	layer: '/var/lib/mesh-flow/build/layer.tar',
 	environment: ['PATH=/usr/local/bin:/usr/bin:/bin'],
 	workingDirectory: '/',
 	archive: '/var/lib/mesh-flow/build/image.tar',

@@ -36,7 +36,7 @@ export interface DockerfileOptions {
  * Runs the app in a sandbox built from a Dockerfile in its repository, so no image has to be pushed
  * to a registry first. `mesh-flow build` checks the Dockerfile and packs it with the files its
  * `COPY` steps take; the engine builds the image when the app is deployed, and again only when
- * those files or the base image change.
+ * the Dockerfile, those files, the base image or the `network` change.
  *
  * The Dockerfile is for installing software, and keeps to what every sandbox backend builds the
  * same: one `FROM`, then `RUN`, `COPY`, `WORKDIR`, `USER`, `ENV` and `ARG`, without flags or

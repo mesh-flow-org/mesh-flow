@@ -118,7 +118,7 @@ While an image builds, runs don't start or continue, the UI says so, and the ver
 The engine removes a built image once no deployed version and no run uses it. An archived run counts as done with its image, so archiving the last run of an older version removes that image, and such a run can't be taken out of the archive or restarted any more. A run whose record can't be read when the engine starts counts as using nothing, so its image is removed too.
 
 ```bash
-mesh-flow deploy             # builds the sandbox image first when its source or base image changed
+mesh-flow deploy             # builds the sandbox image first when its source, base image or network changed
 mesh-flow deploy --rebuild   # builds it again even when nothing it can see changed
 ```
 

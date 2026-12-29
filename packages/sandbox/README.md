@@ -92,17 +92,20 @@ const proxy = await startBuildProxy({
 	log: console.log,
 	abortSignal,
 })
-await backend.buildImage({
-	dockerfile: 'sandbox/Dockerfile',
-	context: 'sandbox',
-	proxy,
-	archive,
-	cpus: 2,
-	memoryMb: 2048,
-	log: console.log,
-	abortSignal,
-})
-await proxy.close()
+try {
+	await backend.buildImage({
+		dockerfile: 'sandbox/Dockerfile',
+		context: 'sandbox',
+		proxy,
+		archive,
+		cpus: 2,
+		memoryMb: 2048,
+		log: console.log,
+		abortSignal,
+	})
+} finally {
+	await proxy.close()
+}
 
 // Any hex tag of 16 to 64 digits names it; the engine takes a random one for each build.
 const image = builtImageReference(randomBytes(tagBytes).toString('hex'))
@@ -234,18 +237,15 @@ const backend = e2bBackend({ apiKey, domain: 'e2b.internal.example', templates: 
 ## Where they differ
 
 - **Timers across a pause.** E2B stops the guest's monotonic clock, so a `setTimeout` inside the sandbox doesn't count paused time. gVisor's does. Wall-clock waits belong in the engine. `Date.now()` is right after a resume everywhere.
-- **E2B** builds sandboxes from templates, not images: `templates` maps each image to one, and the template fixes CPUs and memory. A sandbox runs at most `timeout` (a `Duration`, 24 hours by default) before E2B pauses it by itself, which limits what an engine that died leaves running.
-- **Built images.** gVisor unpacks an imported archive as it unpacks a pull, and microsandbox loads it with its SDK.
-- **microsandbox** refuses a full snapshot while it manages a running job, which is why `startInBackground` uses `setsid -f` instead.
+- **E2B** builds sandboxes from templates, not images: `templates` maps each image to one, and the template fixes CPUs and memory. A sandbox runs at most `timeout` (a `Duration`, 24 hours by default) before E2B pauses it by itself, which limits what an engine that died leaves running. It builds a Dockerfile as a template itself, which isn't wired in yet: `buildImage` and `importImage` refuse.
+- **microsandbox** refuses a full snapshot while it manages a running job, which is why `startInBackground` uses `setsid -f` instead. It builds with `buildImage` in a VM whose connections all go to the build proxy, of a base image from any registry it pulls from, and loads a built archive with its SDK.
 - **gVisor** needs Linux and root (`runsc: ['sudo', 'runsc']` otherwise). A pause writes all memory to disk before it returns: under a second on a fast disk, seconds on a slow one. Processes started with `runsc exec` don't survive a checkpoint, only the container's init and its children, so the init is a small shell that starts each `startInBackground` process as its own child. Its options:
   - `directory`: images, bundles, checkpoints and runsc's state. Keep it across restarts.
   - `platform`: runsc's platform, `systrap` by default; `kvm` is faster where `/dev/kvm` exists.
 
   It pulls images from Docker Hub itself, no Docker needed: each layer is checked against its digest, and the image's `Env` and `WorkingDir` apply. Other registries aren't supported yet. The unpacked files belong to the user the engine runs as, so with `sudo runsc` setuid bits are lost; root in the sandbox gets Docker's default capabilities and can still write everywhere.
 
-  Its sandboxes run with `--network=none` and can't connect to the host's Unix sockets either. The build sandbox of `buildImage` has no network either, but can connect to the host's Unix sockets (`--host-uds=open`), which is how its forwarder reaches the build proxy's socket. The forwarder needs a build of `@mesh-flow/sandbox-image` (`pnpm --filter @mesh-flow/sandbox-image build:forwarder` in a checkout); a published package has it. Its base image comes from Docker Hub, as every gVisor image does.
-- **microsandbox** builds with `buildImage` in a VM whose connections all go to the build proxy, of a base image from any registry it pulls from.
-- **E2B** builds a Dockerfile as a template itself, which isn't wired in yet: `buildImage` and `importImage` refuse.
+  It unpacks a built archive as it unpacks a pull. Its sandboxes run with `--network=none` and can't connect to the host's Unix sockets either. The build sandbox of `buildImage` has no network either, but can connect to the host's Unix sockets (`--host-uds=open`), which is how its forwarder reaches the build proxy's socket. The forwarder needs a build of `@mesh-flow/sandbox-image` (`pnpm --filter @mesh-flow/sandbox-image build:forwarder` in a checkout); a published package has it. Its base image comes from Docker Hub, as every gVisor image does.
 
 ## Tests
 

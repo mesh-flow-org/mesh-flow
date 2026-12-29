@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { constants, createWriteStream } from 'node:fs'
+import { mkdir, mkdtemp, open, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 
 import type { ImageStart } from './image-start.mts'
+import { fileDigest, ociBlobPath } from './oci-blob.mts'
 import { digestPrefix, ociArchitecture, ociMediaTypes, ociOperatingSystem } from './oci.mts'
 
 const execFileAsync = promisify(execFile)
@@ -16,6 +17,9 @@ const ociSchemaVersion = 2
 
 /** The version of the OCI image layout this writes, in its `oci-layout` file. */
 const ociLayoutVersion = '1.0.0'
+
+/** How a layer is opened: never through a link, and without waiting on a pipe's writer. */
+const layerOpenFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
 
 /** What {@link writeOciArchive} packs: a root filesystem and what a process in it starts with. */
 export type OciArchiveOptions = ImageStart & {
@@ -29,7 +33,11 @@ export type OciArchiveOptions = ImageStart & {
 				readonly rootfs: string
 		  }
 		| {
-				/** The root filesystem packed already, as a tar with the paths from `.`, which becomes the layer as it is. */
+				/**
+				 * The root filesystem packed already, as a tar with the paths from `.`, which becomes the
+				 * layer as it is. It has to be a file itself, not a link to one: a build step may have put
+				 * a link there, to a file of this machine.
+				 */
 				readonly layer: string
 		  }
 	)
@@ -48,8 +56,8 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 		await mkdir(blobs, { recursive: true })
 		const layer =
 			'layer' in options
-				? await copyIntoBlobs(options.layer, blobs, abortSignal)
-				: await moveIntoBlobs(await packLayer(options.rootfs, layout, abortSignal), blobs, abortSignal)
+				? await copyIntoBlobs(options.layer, layout, abortSignal)
+				: await moveIntoBlobs(await packLayer(options.rootfs, layout, abortSignal), layout, abortSignal)
 		const platform = { architecture: ociArchitecture(), os: ociOperatingSystem }
 		const config = await writeJsonBlob(
 			blobs,
@@ -105,30 +113,35 @@ async function packLayer(rootfs: string, layout: string, abortSignal: AbortSigna
 }
 
 /** Moves `file` into the layout's blobs, named by its digest. */
-async function moveIntoBlobs(file: string, blobs: string, abortSignal: AbortSignal): Promise<Descriptor> {
+async function moveIntoBlobs(file: string, layout: string, abortSignal: AbortSignal): Promise<Descriptor> {
 	const descriptor = await describeBlob(file, abortSignal)
-	await rename(file, blobPath(blobs, descriptor))
+	await rename(file, path.join(layout, ociBlobPath(descriptor.digest)))
 	return descriptor
 }
 
-/** Copies `file` into the layout's blobs, named by its digest: it's someone else's to keep. */
-async function copyIntoBlobs(file: string, blobs: string, abortSignal: AbortSignal): Promise<Descriptor> {
-	const descriptor = await describeBlob(file, abortSignal)
-	await copyFile(file, blobPath(blobs, descriptor))
-	return descriptor
+/**
+ * Copies `file` into the layout's blobs, named by its digest: it's someone else's to keep. Read
+ * once, from what was opened, so it can't be swapped for a link between the check and the copy.
+ */
+async function copyIntoBlobs(file: string, layout: string, abortSignal: AbortSignal): Promise<Descriptor> {
+	const handle = await open(file, layerOpenFlags).catch((error: unknown) => {
+		throw new Error(`The image's layer ${file} couldn't be opened as a file: a link isn't taken.`, { cause: error })
+	})
+	try {
+		const status = await handle.stat()
+		if (!status.isFile()) throw new Error(`The image's layer ${file} isn't a file.`)
+		const copy = path.join(layout, 'layer.tar')
+		await pipeline(handle.createReadStream({ autoClose: false }), createWriteStream(copy), { signal: abortSignal })
+		return await moveIntoBlobs(copy, layout, abortSignal)
+	} finally {
+		await handle.close()
+	}
 }
 
 /** The digest and size of `file`. */
 async function describeBlob(file: string, abortSignal: AbortSignal): Promise<Descriptor> {
-	const hash = createHash('sha256')
-	await pipeline(createReadStream(file), hash, { signal: abortSignal })
 	const { size } = await stat(file)
-	return { digest: `${digestPrefix}${hash.digest('hex')}`, size }
-}
-
-/** Where a blob goes in the layout's blobs. */
-function blobPath(blobs: string, descriptor: Descriptor): string {
-	return path.join(blobs, descriptor.digest.slice(digestPrefix.length))
+	return { digest: await fileDigest(file, abortSignal), size }
 }
 
 /** Writes `value` as JSON into the layout's blobs, named by its digest. */

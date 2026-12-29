@@ -45,6 +45,9 @@ interface AsRootOptions {
 /** How many random bytes name a build's container. */
 const buildIdBytes = 6
 
+/** What a build's container name starts with, before its random bytes. */
+const buildContainerPrefix = 'build-'
+
 /**
  * Builds a Dockerfile in a gVisor container of its base image, pulled from Docker Hub as any image
  * is. The container has no network: a `RUN` reaches the build proxy through the forwarder, which
@@ -64,7 +67,7 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 	const abortSignal = lifetime.bind(build.abortSignal)
 	const forwarder = await forwarderOrThrow()
 	const dockerfile = await readDockerfileAt(build.dockerfile, abortSignal)
-	const id = `build-${randomBytes(buildIdBytes).toString('hex')}`
+	const id = `${buildContainerPrefix}${randomBytes(buildIdBytes).toString('hex')}`
 	const directory = path.join(layout.builds, id)
 	const outputFolder = path.join(directory, 'output')
 	const { image: base, pinnedByBuild } = buildBase(dockerfile.base, build.baseDigest)

@@ -132,11 +132,14 @@ export async function main(argv: readonly string[]): Promise<void> {
 	program
 		.command('deploy')
 		.description(
-			'Hands a built app to the engine on this machine as its new current version. A Dockerfile sandbox is built first, when its Dockerfile, files or base image changed; runs wait meanwhile. Its webhooks and schedules follow it; runs keep the version they started on.',
+			'Hands a built app to the engine on this machine as its new current version. A Dockerfile sandbox is built first, when its Dockerfile, files, base image or network changed; runs wait meanwhile. Its webhooks and schedules follow it; runs keep the version they started on.',
 		)
 		.argument('[folder]', 'the built app', defaultOut)
 		.addOption(directoryOption())
-		.option('--rebuild', "builds a Dockerfile app's sandbox image even when one from the same Dockerfile, files and base image is there")
+		.option(
+			'--rebuild',
+			"builds a Dockerfile app's sandbox image even when one from the same Dockerfile, files, base image and network is there",
+		)
 		.action(async (folder: string, options: { directory: string; rebuild?: boolean }) => {
 			const directory = path.resolve(options.directory)
 			const deployAbortSignal = deployTimeout.toAbortSignal()

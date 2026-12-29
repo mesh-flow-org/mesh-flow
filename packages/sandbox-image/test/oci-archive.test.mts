@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
@@ -8,6 +8,7 @@ import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support
 import { describe, expect } from 'vitest'
 import { z } from 'zod'
 import { writeOciArchive } from '../src/oci-archive.mts'
+import { ociBlobPath } from '../src/oci-blob.mts'
 
 const run = promisify(execFile)
 
@@ -20,7 +21,7 @@ const Manifest = z.looseObject({ config: Descriptor, layers: z.array(Descriptor)
 
 /** Where the blob `digest` is in the unpacked layout `layout`. */
 function blobFile(layout: string, digest: string): string {
-	return path.join(layout, 'blobs', 'sha256', digest.slice('sha256:'.length))
+	return path.join(layout, ociBlobPath(digest))
 }
 
 /** A folder with a root filesystem holding one file, and where to write its archive. */
@@ -36,6 +37,32 @@ async function packing(): Promise<{ readonly directory: string; readonly rootfs:
 const start = { environment: ['PATH=/usr/bin'], workingDirectory: '/' }
 
 describe('writeOciArchive', () => {
+	test('takes a packed layer, and refuses one that is a link or a pipe, as a build step may leave it', async ({ abortSignal }) => {
+		// Arrange
+		const { directory, rootfs, archive } = await packing()
+		const layer = path.join(directory, 'layer.tar')
+		await run('tar', ['-cf', layer, '-C', rootfs, '.'], { signal: abortSignal })
+		const linked = path.join(directory, 'linked.tar')
+		await symlink(layer, linked)
+		const pipe = path.join(directory, 'pipe.tar')
+		await run('mkfifo', [pipe], { signal: abortSignal })
+
+		// Act
+		const packings = [layer, linked, pipe].map((packed) =>
+			writeOciArchive({ layer: packed, ...start, archive, abortSignal }).then(
+				() => 'packed',
+				(error: unknown) => (error instanceof Error ? error.message : String(error)),
+			),
+		)
+
+		// Assert
+		expect(await Promise.all(packings)).toEqual([
+			'packed',
+			`The image's layer ${linked} couldn't be opened as a file: a link isn't taken.`,
+			`The image's layer ${pipe} isn't a file.`,
+		])
+	})
+
 	test('writes an OCI layout whose index, manifest and config name their blobs by digest', async ({ abortSignal }) => {
 		// Arrange
 		const { directory, rootfs, archive } = await packing()

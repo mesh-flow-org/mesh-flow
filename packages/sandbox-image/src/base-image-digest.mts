@@ -52,19 +52,27 @@ export async function baseImageDigest(
 	}
 }
 
+/** The only protocol a token realm is asked over. */
+const secureRealmProtocol = 'https:'
+
 /** A `HEAD` request for the manifest at `url`, with an anonymous pull token when there is one. */
 async function headManifest(url: string, abortSignal: AbortSignal, token?: string): Promise<Response> {
 	const authorization: Record<string, string> = token === undefined ? {} : { authorization: `Bearer ${token}` }
 	return fetch(url, { method: 'HEAD', headers: { accept: manifestAccept, ...authorization }, signal: abortSignal })
 }
 
-/** A pull token from the realm a `WWW-Authenticate: Bearer …` challenge names, without credentials. */
+/**
+ * A pull token from the realm a `WWW-Authenticate: Bearer …` challenge names, without credentials.
+ * Only an `https:` realm is asked: the registry names it, and a plain `http:` one could be anything
+ * on this machine's network whose answer is then sent on as a token.
+ */
 async function anonymousToken(challenge: string, abortSignal: AbortSignal): Promise<string | undefined> {
 	if (!/^bearer /i.test(challenge)) return undefined
 	const parameters = new Map([...challenge.matchAll(/(\w+)="([^"]*)"/g)].map((match) => [match[1] ?? '', match[2] ?? '']))
 	const realm = parameters.get('realm')
 	if (realm === undefined) return undefined
-	const tokenUrl = new URL(realm)
+	const tokenUrl = URL.parse(realm)
+	if (tokenUrl?.protocol !== secureRealmProtocol) return undefined
 	for (const name of ['service', 'scope']) {
 		const value = parameters.get(name)
 		if (value !== undefined) tokenUrl.searchParams.set(name, value)

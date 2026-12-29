@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { digestPrefix, writeOciArchive } from '@mesh-flow/sandbox-image'
+import { ociBlobPath, writeOciArchive } from '@mesh-flow/sandbox-image'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { z } from 'zod'
 
@@ -38,7 +38,7 @@ export async function repackedArchive(archive: string, edit: (layout: string) =>
 
 /** Where the blob `digest` is in the layout folder `layout`. */
 export function blobFile(layout: string, digest: string): string {
-	return path.join(layout, 'blobs', 'sha256', digest.slice(digestPrefix.length))
+	return path.join(layout, ociBlobPath(digest))
 }
 
 /** An OCI layout's index, with the one manifest a test archive has. */
