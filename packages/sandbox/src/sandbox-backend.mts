@@ -8,7 +8,11 @@ import type { SandboxSpecification } from './sandbox-specification.mts'
 export interface BackendImageBuild {
 	/** The Dockerfile, in the subset `readDockerfile` takes. */
 	readonly dockerfile: string
-	/** The build context: the folder its `COPY` steps take files from. */
+	/**
+	 * The build context: the folder its `COPY` steps take files from. A pattern is matched without
+	 * what `.dockerignore` leaves out, but what a `COPY` takes is copied as the folder has it, so give
+	 * only what `contextFiles` (`@mesh-flow/sandbox-image`) takes, as the engine does.
+	 */
 	readonly context: string
 	/** The OCI archive to write, which a sandbox backend imports. */
 	readonly archive: string
@@ -58,10 +62,10 @@ export interface SandboxBackend {
 	/** Removes a sandbox by id, running or paused. Removing one that is already gone is fine. */
 	remove(id: string, abortSignal: AbortSignal): Promise<void>
 	/**
-	 * Makes the image in an OCI archive, a tar of an OCI image layout as the engine's builds write
-	 * it with `writeOciArchive` (`@mesh-flow/sandbox-image`), known here as `reference`, which `builtImageReference` names. A sandbox
-	 * can then be created from it with no registry. A built image's reference is its build's
-	 * own, so importing one that is already here does nothing.
+	 * Makes the image in an OCI archive, a tar of an OCI image layout as the engine's builds write it
+	 * with `writeOciArchive` (`@mesh-flow/sandbox-image`), known here as `reference`, which
+	 * `builtImageReference` names. A sandbox can then be created from it with no registry. A built
+	 * image's reference is its build's own, so importing one that is already here does nothing.
 	 */
 	importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void>
 	/** Whether an image built and imported here as `reference` is still here. */

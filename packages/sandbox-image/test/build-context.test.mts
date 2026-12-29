@@ -221,7 +221,9 @@ async function filesOf(directory: string, abortSignal: AbortSignal): Promise<rea
 }
 
 describe('copyPatternMatches', () => {
-	test('gives the files and folders a pattern matches, dotfiles too, but not what is in a matched folder', async ({ abortSignal }) => {
+	test('gives what a pattern matches, dotfiles too, but not what is in a matched folder, nor the folder it starts in', async ({
+		abortSignal,
+	}) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		await writeFiles(directory, {
@@ -233,7 +235,7 @@ describe('copyPatternMatches', () => {
 		})
 
 		// Act
-		const matches = await copyPatternMatches(directory, 'config/*', abortSignal)
+		const matches = await copyPatternMatches(directory, 'config/**', abortSignal)
 
 		// Assert
 		expect(matches).toEqual(['config/.npmrc', 'config/nested', 'config/settings.json'])

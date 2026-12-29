@@ -7,6 +7,7 @@ import { readDockerfile, type Dockerfile } from '@mesh-flow/sandbox-image'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { buildFromDockerfile, type BuildCommand, type BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
+import { shell } from '../../src/image-build/build-shell.mts'
 import { configOf } from '../support/oci-archives.mts'
 
 const execFileAsync = promisify(execFile)
@@ -19,6 +20,11 @@ function dockerfileOf(text: string): Dockerfile {
 	const reading = readDockerfile(text)
 	if (!reading.success) throw new Error(reading.problems.join('\n'))
 	return reading.dockerfile
+}
+
+/** A script command's own arguments: after the shell, its script and the script's name. */
+function scriptArgumentsOf(command: BuildCommand | undefined): readonly string[] | undefined {
+	return command?.command.slice(shell.length + 2)
 }
 
 /**
@@ -100,9 +106,9 @@ describe('buildFromDockerfile', () => {
 
 		// Assert
 		const environment = { PATH: '/opt/tool/bin:/usr/bin', BASE: 'yes', TOOL_HOME: '/opt/tool', CHANNEL: 'stable' }
-		expect(commands[0]?.command.slice(4)).toEqual(['/opt/tool', '0', '0'])
+		expect(scriptArgumentsOf(commands[0])).toEqual(['/opt/tool', '0', '0'])
 		expect(commands[0]).toMatchObject({ workingDirectory: '/', userId: 0, network: false })
-		expect(commands[1]?.command.slice(4)).toEqual(['folder', '/opt/tool', 'setup.sh'])
+		expect(scriptArgumentsOf(commands[1])).toEqual(['folder', '/opt/tool', 'setup.sh'])
 		expect(commands[2]).toEqual({
 			command: ['/bin/sh', '-c', './setup.sh $CHANNEL'],
 			environment,
@@ -131,7 +137,7 @@ describe('buildFromDockerfile', () => {
 
 		// Assert
 		const [, makeFolder, copy, run] = commands
-		expect(makeFolder?.command.slice(4)).toEqual(['/site', '101', '101'])
+		expect(scriptArgumentsOf(makeFolder)).toEqual(['/site', '101', '101'])
 		expect(makeFolder).toMatchObject({ userId: 0 })
 		expect(copy?.command.slice(-2)).toEqual(['/site', 'index.html'])
 		expect(copy).toMatchObject({ userId: 0, network: false })
@@ -205,7 +211,7 @@ describe('buildFromDockerfile', () => {
 		await building
 
 		// Assert
-		expect(commands[0]?.command.slice(4)).toEqual(['folder', '/etc/app', 'config/.npmrc', 'config/app.json'])
+		expect(scriptArgumentsOf(commands[0])).toEqual(['folder', '/etc/app', 'config/.npmrc', 'config/app.json'])
 	})
 
 	test("refuses a COPY pattern that matches nothing, before it's copied", async ({ abortSignal }) => {

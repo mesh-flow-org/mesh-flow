@@ -7,10 +7,13 @@ import { oneBuildAtATime } from '../../src/image-build/one-build-at-a-time.mts'
 /** How soon a caller that stops waiting has to be let go. */
 const promptly = duration.of('2s')
 
+/** How long a lifetime may take to close once its test is done. */
+const closeTimeout = duration.of('5s')
+
 /** A backend lifetime that closes when the test is done. */
 function testLifetime(): BackendLifetime {
 	const lifetime = new BackendLifetime()
-	onTestFinished(() => lifetime.close(duration.of('5s').toAbortSignal()))
+	onTestFinished(() => lifetime.close(closeTimeout.toAbortSignal()))
 	return lifetime
 }
 
@@ -19,6 +22,9 @@ describe('oneBuildAtATime', () => {
 		// Arrange
 		const buildTurn = oneBuildAtATime(testLifetime())
 		const { promise: firstHolds, reject: failFirst } = Promise.withResolvers<undefined>()
+		onTestFinished(() => {
+			failFirst(new Error('The test is done.'))
+		})
 		const { promise: firstStarted, resolve: markFirstStarted } = Promise.withResolvers<undefined>()
 		const started: string[] = []
 
@@ -47,6 +53,9 @@ describe('oneBuildAtATime', () => {
 		// Arrange
 		const buildTurn = oneBuildAtATime(testLifetime())
 		const { promise: firstHolds, resolve: finishFirst } = Promise.withResolvers<undefined>()
+		onTestFinished(() => {
+			finishFirst(undefined)
+		})
 		const first = buildTurn(abortSignal, () => firstHolds)
 		const caller = new AbortController()
 		let started = false

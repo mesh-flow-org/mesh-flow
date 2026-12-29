@@ -10,7 +10,7 @@ import { digestPrefix, type BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { tarballFile, type DeployOptions } from '../src/app/deployment.mts'
-import { builtImagesFile, sandboxImages, shownRefusals, type SandboxImages } from '../src/app/sandbox-images.mts'
+import { builtImagesFile, sandboxImages, shownRefusals, type SandboxImages, type SandboxImagesOptions } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { countingBuild, dockerfileApp, manifestOf, pinnedDigest } from './support/dockerfile-app.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
@@ -34,15 +34,26 @@ async function preparePacked(
 	)
 }
 
+/**
+ * Sandbox images on a host backend in folders of their own, without a log, and with a base image
+ * whose tag points at {@link pinnedDigest}, unless the test says otherwise.
+ */
+async function testSandboxImages(options: Partial<SandboxImagesOptions>): Promise<SandboxImages> {
+	return sandboxImages({
+		layout: hostSandboxLayout,
+		backend: hostBackend(await temporaryDirectory()),
+		folder: await temporaryDirectory(),
+		log: () => undefined,
+		lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+		...options,
+	})
+}
+
 describe('sandboxImages', () => {
 	test('gives an app on a registry its image as it names it, building nothing', async ({ abortSignal }) => {
 		// Arrange
 		const { build } = countingBuild()
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
-			log: () => undefined,
+		const images = await testSandboxImages({
 			build,
 		})
 		const folder = await builtApp(hello)
@@ -61,11 +72,8 @@ describe('sandboxImages', () => {
 		let current = pinnedDigest
 		const lookUpBaseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: current })
 		const backend = hostBackend(await temporaryDirectory())
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
+		const images = await testSandboxImages({
 			backend,
-			folder: await temporaryDirectory(),
-			log: () => undefined,
 			build,
 			lookUpBaseDigest,
 		})
@@ -103,16 +111,11 @@ describe('sandboxImages', () => {
 	test('says it is building while it builds, and tells its listeners when it starts and ends', async ({ abortSignal }) => {
 		// Arrange
 		let duringBuild: unknown
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
-			log: () => undefined,
+		const images = await testSandboxImages({
 			build: async ({ archive }) => {
 				duringBuild = images.building()
 				await writeFile(archive, '')
 			},
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 			now: () => new Date('2026-12-28T12:00:00.000Z'),
 		})
 		const changes = vi.fn<() => void>()
@@ -133,10 +136,7 @@ describe('sandboxImages', () => {
 		const { build } = countingBuild()
 		const lines: string[] = []
 		let lookUp: BaseImageDigest = { success: true, digest: pinnedDigest }
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
+		const images = await testSandboxImages({
 			log: (line) => lines.push(line),
 			build,
 			lookUpBaseDigest: () => Promise.resolve(lookUp),
@@ -167,10 +167,7 @@ describe('sandboxImages', () => {
 		// Arrange
 		const { build } = countingBuild()
 		const lines: string[] = []
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
+		const images = await testSandboxImages({
 			log: (line) => lines.push(line),
 			build,
 			lookUpBaseDigest: () => Promise.resolve({ success: false, problem: 'ghcr.io wants a sign-in to look up node:26-slim.' }),
@@ -192,13 +189,9 @@ describe('sandboxImages', () => {
 	test('refuses a Dockerfile app on E2B before it builds anything', async ({ abortSignal }) => {
 		// Arrange
 		const { build } = countingBuild()
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
+		const images = await testSandboxImages({
 			backend: { ...hostBackend(await temporaryDirectory()), name: 'e2b' },
-			folder: await temporaryDirectory(),
-			log: () => undefined,
 			build,
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
@@ -220,13 +213,9 @@ describe('sandboxImages', () => {
 				failCreate ? Promise.reject(new Error('No room for a sandbox.')) : backend.create(specification, createAbortSignal),
 		}
 		const { build } = countingBuild()
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
+		const images = await testSandboxImages({
 			backend: flaky,
-			folder: await temporaryDirectory(),
-			log: () => undefined,
 			build,
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -258,16 +247,11 @@ describe('sandboxImages', () => {
 	test('gives a build its own proxy to reach the network through, and stops it once the build is done', async ({ abortSignal }) => {
 		// Arrange
 		const sockets: { readonly socket: string; readonly answered: boolean }[] = []
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
-			log: () => undefined,
+		const images = await testSandboxImages({
 			build: async ({ archive, proxy }) => {
 				sockets.push({ socket: proxy.socket, answered: await listensOn(proxy.socket) })
 				await writeFile(archive, '')
 			},
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
@@ -283,16 +267,12 @@ describe('sandboxImages', () => {
 		// Arrange
 		const lines: string[] = []
 		const statuses: number[] = []
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
+		const images = await testSandboxImages({
 			log: (line) => lines.push(line),
 			build: async ({ archive, proxy }) => {
 				statuses.push(await connectStatus(proxy.address, 'localhost:9'))
 				await writeFile(archive, '')
 			},
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
@@ -308,18 +288,13 @@ describe('sandboxImages', () => {
 		abortSignal,
 	}) => {
 		// Arrange
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
-			log: () => undefined,
+		const images = await testSandboxImages({
 			build: async ({ proxy }) => {
 				// A step that retries is refused the same way each time.
 				await connectStatus(proxy.address, 'localhost:9')
 				await connectStatus(proxy.address, 'localhost:9')
 				throw new Error('Line 2 of the Dockerfile failed: it exited with 22.')
 			},
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
@@ -337,16 +312,11 @@ describe('sandboxImages', () => {
 	test('shows at most 20 refusals in a failed build, and counts the rest', async ({ abortSignal }) => {
 		// Arrange
 		const refusedPorts = Array.from({ length: shownRefusals + 1 }, (_, index) => index + 1)
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
-			log: () => undefined,
+		const images = await testSandboxImages({
 			build: async ({ proxy }) => {
 				for (const port of refusedPorts) await connectStatus(proxy.address, `localhost:${String(port)}`)
 				throw new Error('Line 2 of the Dockerfile failed: it exited with 22.')
 			},
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
@@ -362,13 +332,8 @@ describe('sandboxImages', () => {
 	test('builds again when the network changed, as the image may have fetched what it now may not', async ({ abortSignal }) => {
 		// Arrange
 		const { build } = countingBuild()
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
-			log: () => undefined,
+		const images = await testSandboxImages({
 			build,
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -394,12 +359,8 @@ describe('sandboxImages', () => {
 		// Arrange
 		const backend = hostBackend(await temporaryDirectory())
 		const buildImage = vi.spyOn(backend, 'buildImage')
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
+		const images = await testSandboxImages({
 			backend,
-			folder: await temporaryDirectory(),
-			log: () => undefined,
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
@@ -423,13 +384,9 @@ describe('sandboxImages', () => {
 			},
 		}
 		const { build } = countingBuild()
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
+		const images = await testSandboxImages({
 			backend: oldNode,
-			folder: await temporaryDirectory(),
-			log: () => undefined,
 			build,
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const removedImage = vi.spyOn(oldNode, 'removeImage')
@@ -445,13 +402,8 @@ describe('sandboxImages', () => {
 	test('settles promptly when aborted, also while a build never settles', async ({ abortSignal }) => {
 		// Arrange
 		const controller = new AbortController()
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
-			log: () => undefined,
+		const images = await testSandboxImages({
 			build: () => neverSettles(),
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -484,13 +436,10 @@ describe('sandboxImages', () => {
 		const log = vi.fn<(message: string) => void>()
 		const imagesFolder = await temporaryDirectory()
 		await writeFile(path.join(imagesFolder, builtImagesFile), '{"a":')
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
+		const images = await testSandboxImages({
 			folder: imagesFolder,
 			log,
 			build,
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -516,13 +465,9 @@ describe('sandboxImages', () => {
 		// Arrange
 		const { build } = countingBuild()
 		const folder = await temporaryDirectory()
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
+		const images = await testSandboxImages({
 			folder,
-			log: () => undefined,
 			build,
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const app = await dockerfileApp(hello)
 		await preparePacked(images, app, abortSignal)
@@ -549,13 +494,8 @@ describe('sandboxImages', () => {
 	])('refuses an app whose Dockerfile is $kind, asking to build it again', async ({ replace }, { abortSignal }) => {
 		// Arrange
 		const { build } = countingBuild()
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: hostBackend(await temporaryDirectory()),
-			folder: await temporaryDirectory(),
-			log: () => undefined,
+		const images = await testSandboxImages({
 			build,
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const app = await dockerfileApp(hello)
 		await replace(path.join(app, appImageDockerfile))
@@ -575,13 +515,10 @@ describe('sandboxImages', () => {
 		const imagesFolder = await temporaryDirectory()
 		// A folder with something in it where the record goes, so it can't be written.
 		await mkdir(path.join(imagesFolder, builtImagesFile, 'in-the-way'), { recursive: true })
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
+		const images = await testSandboxImages({
 			backend,
 			folder: imagesFolder,
-			log: () => undefined,
 			build,
-			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const importedImage = vi.spyOn(backend, 'importImage')
 		const folder = await dockerfileApp(hello)

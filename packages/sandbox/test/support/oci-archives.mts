@@ -41,7 +41,9 @@ export function blobFile(layout: string, digest: string): string {
 	return path.join(layout, 'blobs', 'sha256', digest.slice(digestPrefix.length))
 }
 
+/** An OCI layout's index, with the one manifest a test archive has. */
 const Index = z.object({ manifests: z.tuple([z.object({ digest: z.string() })]) })
+/** An image manifest, as far as a test reads it: its config. */
 const Manifest = z.object({ config: z.object({ digest: z.string() }) })
 
 /** The image config in an OCI archive: its one manifest's config blob. */

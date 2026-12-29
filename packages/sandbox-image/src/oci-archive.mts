@@ -36,8 +36,7 @@ export type OciArchiveOptions = ImageStart & {
 
 /**
  * Packs a root filesystem as an OCI image with one layer, into a tar of an OCI image layout, what
- * every sandbox backend imports. Needs GNU tar,
- * which keeps owners, modes and special files as they are.
+ * every sandbox backend imports. Needs GNU tar, which keeps owners, modes and special files as they are.
  */
 export async function writeOciArchive(options: OciArchiveOptions): Promise<void> {
 	const { abortSignal } = options

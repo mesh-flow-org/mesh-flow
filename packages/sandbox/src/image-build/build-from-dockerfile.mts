@@ -13,8 +13,9 @@ import { messageOf } from '../message-of.mts'
 import { buildContextMount, buildOutputMount, forwarderMount, proxySocketMount } from './build-mounts.mts'
 import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
-import { copyScript, workdirScript } from './copy-script.mts'
+import { copyIntoFolder, copyOntoPath, copyScript } from './copy-script.mts'
 import { expandVariables } from './expand-variables.mts'
+import { workdirScript } from './workdir-script.mts'
 
 /** The line a step from the base image's config is on: it's on none of the Dockerfile's. */
 const baseImageLine = 0
@@ -152,7 +153,7 @@ async function applyStep(state: BuildState, step: DockerfileStep, context: StepC
 			const destination = path.posix.resolve(state.workingDirectory, step.destination)
 			const intoFolder = step.sources.length > 1 || step.destination.endsWith('/') || step.sources.some(isCopyPattern)
 			const sources = await copySources(step.sources, context)
-			await run([...shell, copyScript, scriptName, intoFolder ? 'folder' : 'path', destination, ...sources], {
+			await run([...shell, copyScript, scriptName, intoFolder ? copyIntoFolder : copyOntoPath, destination, ...sources], {
 				user: rootUser,
 				network: false,
 			})
@@ -207,7 +208,7 @@ async function copySources(sources: readonly string[], context: StepContext): Pr
 			paths.push(relative === '' ? '.' : relative)
 			continue
 		}
-		const matches = await copyPatternMatches(context.context, relative, context.abortSignal)
+		const matches = await copyPatternMatches(context.context, source, context.abortSignal)
 		if (matches.length === 0) throw new Error(`COPY ${source} matches no file that .dockerignore doesn't leave out.`)
 		paths.push(...matches)
 	}

@@ -82,19 +82,23 @@ export async function contextFiles(directory: string, dockerfile: Dockerfile, ab
 }
 
 /**
- * What the `COPY` pattern `source` matches in the build context in `directory`, as paths in it,
- * sorted, without what `.dockerignore` leaves out: the files and folders it matches, as
- * {@link contextFiles} matches them, but not what's in a folder it matches too. So a build can copy
- * each one as a path, a name that starts with a `.` included.
+ * What the `COPY` source `source`, a pattern as the Dockerfile has it, matches in the build context
+ * in `directory`, as paths in it, sorted, without what `.dockerignore` leaves out: the files and
+ * folders it matches, as {@link contextFiles} matches them, but not what's in a folder it matches
+ * too, nor the folder the pattern starts in, as `src/**` in Docker matches what's in `src`. So a
+ * build can copy each one as a path, a name that starts with a `.` included.
  */
 export async function copyPatternMatches(directory: string, source: string, abortSignal: AbortSignal): Promise<readonly string[]> {
 	abortSignal.throwIfAborted()
 	const context = contextOf(directory, await dockerignoreRules(directory, abortSignal), abortSignal)
 	const relative = copySourcePath(source)
-	const reached = await reach(context, picomatch.scan(relative).base)
+	const base = picomatch.scan(relative).base
+	const reached = await reach(context, base)
 	if ('problem' in reached) return []
 	const isMatch = copyPatternMatcher(relative)
-	const matched = new Set(reached.entries.filter((entry) => isMatch(entry.relative)).map((entry) => entry.relative))
+	const matched = new Set(
+		reached.entries.filter((entry) => entry.relative !== base && isMatch(entry.relative)).map((entry) => entry.relative),
+	)
 	// A match in a folder that's matched too is copied with that folder.
 	const inMatchedFolder = (match: string) =>
 		folderPaths(match)
