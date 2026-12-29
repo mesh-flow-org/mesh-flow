@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
@@ -8,6 +8,7 @@ import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support
 import { describe, expect } from 'vitest'
 import { z } from 'zod'
 import { writeOciArchive } from '../src/oci-archive.mts'
+import { ociBlobPath } from '../src/oci-blob.mts'
 
 const run = promisify(execFile)
 
@@ -20,7 +21,7 @@ const Manifest = z.looseObject({ config: Descriptor, layers: z.array(Descriptor)
 
 /** Where the blob `digest` is in the unpacked layout `layout`. */
 function blobFile(layout: string, digest: string): string {
-	return path.join(layout, 'blobs', 'sha256', digest.slice('sha256:'.length))
+	return path.join(layout, ociBlobPath(digest))
 }
 
 /** A folder with a root filesystem holding one file, and where to write its archive. */
@@ -32,10 +33,46 @@ async function packing(): Promise<{ readonly directory: string; readonly rootfs:
 	return { directory, rootfs, archive: path.join(directory, 'image.tar') }
 }
 
+/** `packed` when `writing` fulfils, or the message it rejects with. */
+async function outcomeOf(writing: Promise<void>): Promise<string> {
+	return writing.then(
+		() => 'packed',
+		(error: unknown) => (error instanceof Error ? error.message : String(error)),
+	)
+}
+
 /** What a process in the image starts with. */
 const start = { environment: ['PATH=/usr/bin'], workingDirectory: '/' }
 
 describe('writeOciArchive', () => {
+	test('takes a packed layer, and refuses one that is a link, as a build step may leave it', async ({ abortSignal }) => {
+		// Arrange
+		const { directory, rootfs, archive } = await packing()
+		const layer = path.join(directory, 'layer.tar')
+		await run('tar', ['-cf', layer, '-C', rootfs, '.'], { signal: abortSignal })
+		const linked = path.join(directory, 'linked.tar')
+		await symlink(layer, linked)
+
+		// Act
+		const packings = [layer, linked].map((packed) => outcomeOf(writeOciArchive({ layer: packed, ...start, archive, abortSignal })))
+
+		// Assert
+		expect(await Promise.all(packings)).toEqual(['packed', `The image's layer ${linked} is a link, which isn't taken.`])
+	})
+
+	test.skipIf(process.platform === 'win32')('refuses a packed layer that is a pipe, rather than wait on it', async ({ abortSignal }) => {
+		// Arrange
+		const { directory, archive } = await packing()
+		const pipe = path.join(directory, 'pipe.tar')
+		await run('mkfifo', [pipe], { signal: abortSignal })
+
+		// Act
+		const outcome = outcomeOf(writeOciArchive({ layer: pipe, ...start, archive, abortSignal }))
+
+		// Assert
+		expect(await outcome).toBe(`The image's layer ${pipe} isn't a file.`)
+	})
+
 	test('writes an OCI layout whose index, manifest and config name their blobs by digest', async ({ abortSignal }) => {
 		// Arrange
 		const { directory, rootfs, archive } = await packing()

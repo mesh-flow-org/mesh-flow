@@ -29,7 +29,7 @@ const builtPage = fileURLToPath(new URL('../dist/app', import.meta.url))
 const launchTimeout = duration.of('25s')
 
 /** How long a late answer takes at most to reach the page, once it's let go. */
-const promptlyForThePage = duration.of('300ms')
+const lateAnswerArrival = duration.of('300ms')
 
 /** Launches a browser: the one at `CHROMIUM_PATH`, or else the installed Chrome, as CI runners have. */
 function openBrowser(): Promise<Browser> {
@@ -358,13 +358,18 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(signedOut).toContain('Sign-in needed')
 	})
 
-	test('says so while a deploy builds the sandbox image, and stops once it is built', async ({ browser }) => {
+	test.for([
+		{ shown: 'the overview', at: '/' },
+		{ shown: "a run's page", at: `/runs/${standInRunId(1)}/` },
+	])('says so on $shown while a deploy builds the sandbox image, and stops once it is built', async ({ at }, { browser }) => {
 		// Arrange
-		const { page, url, engine } = await openUi(browser)
+		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running' }] })
 		const banner = page.getByRole('status').filter({ hasText: 'Building the sandbox image' })
+		// The address signs the page in; after that, any page opens.
+		await page.goto(url)
 
 		// Act
-		await page.goto(url)
+		await page.goto(new URL(at, url).href)
 		await page.getByRole('navigation').waitFor()
 		const shownBefore = await banner.isVisible()
 		engine.setBuilding(true)
@@ -400,7 +405,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		engine.setBuilding(false)
 		await newer
 		releaseFirst(undefined)
-		await page.waitForTimeout(promptlyForThePage.to('ms'))
+		await page.waitForTimeout(lateAnswerArrival.to('ms'))
 
 		// Assert
 		expect(await banner.isVisible()).toBe(false)

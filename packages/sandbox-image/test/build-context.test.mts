@@ -3,7 +3,8 @@ import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
-import { contextFiles, type ContextFile } from '../src/build-context.mts'
+import { contextFiles, copyPatternMatches, type ContextFile } from '../src/build-context.mts'
+import { patternRule } from '../src/docker-pattern.mts'
 import type { Dockerfile } from '../src/dockerfile.mts'
 import { imageSourceHash } from '../src/image-source-hash.mts'
 
@@ -81,6 +82,7 @@ describe('contextFiles', () => {
 		// Assert
 		expect(reading).toEqual({
 			success: false,
+			file: 'Dockerfile',
 			problems: [
 				'line 2: COPY ../secrets leaves the build context.',
 				"line 3: COPY missing.sh matches no file that .dockerignore doesn't leave out.",
@@ -104,6 +106,7 @@ describe('contextFiles as Docker reads a context', () => {
 		// Assert
 		expect(reading).toEqual({
 			success: false,
+			file: 'Dockerfile',
 			problems: [
 				'line 2: COPY linked/secret.txt takes linked, a symbolic link: copy what it points at, or leave it out in .dockerignore.',
 				'line 3: COPY linked/*.txt takes linked, a symbolic link: copy what it points at, or leave it out in .dockerignore.',
@@ -150,6 +153,24 @@ describe('contextFiles as Docker reads a context', () => {
 
 		// Assert
 		expect(reading.success && reading.files.map((file) => file.relative)).toEqual(['.npmrc', 'B.txt', 'aa.txt', 'z.txt', 'å.txt'])
+	})
+
+	test('takes parentheses and braces in a pattern as themselves, and refuses a class that is not closed', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		await writeFiles(directory, { 'app/(group)/page.tsx': '', 'app/{z}/page.tsx': '' })
+
+		// Act
+		const reading = await contextFiles(directory, copying('app/(group)/*.tsx', 'app/{z}*'), abortSignal)
+		const open = await contextFiles(directory, copying('app/[a'), abortSignal)
+
+		// Assert
+		expect(reading).toMatchObject({ success: true, files: [{ relative: 'app/(group)/page.tsx' }, { relative: 'app/{z}/page.tsx' }] })
+		expect(open).toEqual({
+			success: false,
+			file: 'Dockerfile',
+			problems: [`line 2: COPY app/[a isn't a pattern: ${patternRule}.`],
+		})
 	})
 
 	test('fails on a .dockerignore it cannot read, rather than leaving nothing out', async ({ abortSignal }) => {
@@ -219,3 +240,25 @@ async function filesOf(directory: string, abortSignal: AbortSignal): Promise<rea
 	if (!reading.success) throw new Error(reading.problems.join('\n'))
 	return reading.files
 }
+
+describe('copyPatternMatches', () => {
+	test('gives what a pattern matches, dotfiles too, but not what is in a matched folder, nor the folder it starts in', async ({
+		abortSignal,
+	}) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		await writeFiles(directory, {
+			'.dockerignore': 'config/*.log\n',
+			'config/.npmrc': 'registry\n',
+			'config/settings.json': '{}\n',
+			'config/old.log': 'old output\n',
+			'config/nested/deep.json': '{}\n',
+		})
+
+		// Act
+		const matches = await copyPatternMatches(directory, 'config/**', abortSignal)
+
+		// Assert
+		expect(matches).toEqual(['config/.npmrc', 'config/nested', 'config/settings.json'])
+	})
+})

@@ -2,8 +2,9 @@ import { Image, Sandbox as MicrosandboxSdkSandbox } from 'microsandbox'
 import { abortable } from '../abortable.mts'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
-import { builtImageIn, isBuiltImage } from '../built-image.mts'
-import { imageWorkQueue } from '../image-work-queue.mts'
+import { assertBuiltImage, builtImageIn, isBuiltImage } from '../built-image.mts'
+import { oneBuildAtATime } from '../image-build/one-build-at-a-time.mts'
+import { keyedWorkQueue } from '../keyed-work-queue.mts'
 import { PausedSandbox } from '../paused-sandbox.mts'
 import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
@@ -28,7 +29,8 @@ export function microsandboxBackend(): SandboxBackend {
 	 * Imports and removals on each image, in the order they were asked for, so an import and a
 	 * removal never cross, and an import after an import finds the image there.
 	 */
-	const queue = imageWorkQueue(lifetime)
+	const queue = keyedWorkQueue(lifetime)
+	const buildTurn = oneBuildAtATime(lifetime)
 
 	/**
 	 * The SDK takes no signals: a create or restore keeps going after an abort. `close` waits for
@@ -96,6 +98,7 @@ export function microsandboxBackend(): SandboxBackend {
 		},
 
 		async importImage(archive: string, reference: string, abortSignal: AbortSignal): Promise<void> {
+			assertBuiltImage(reference)
 			const bound = lifetime.bind(abortSignal)
 			await abortable(
 				queue(reference, bound, () => loadIfMissing(archive, reference, lifetime)),
@@ -105,7 +108,7 @@ export function microsandboxBackend(): SandboxBackend {
 
 		hasImage: (reference, abortSignal) => hasImage(reference, lifetime, lifetime.bind(abortSignal)),
 
-		buildImage: (build) => buildImageOnMicrosandbox(lifetime, build),
+		buildImage: (build) => buildTurn(build.abortSignal, () => buildImageOnMicrosandbox(lifetime, build)),
 
 		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
 			const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))

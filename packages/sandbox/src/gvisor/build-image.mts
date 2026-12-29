@@ -1,19 +1,21 @@
 import { randomBytes } from 'node:crypto'
-import { access, mkdir, readdir, rm } from 'node:fs/promises'
+import { access, mkdir, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { forwarderAddress, forwarderBinary, forwarderMount, messageOf, proxyEnvironment, proxySocketMount } from '@mesh-flow/sandbox-image'
+import { forwarderAddress, forwarderBinary, proxyEnvironment } from '@mesh-flow/sandbox-image'
 import type { BackendLifetime } from '../backend-lifetime.mts'
 import { buildBase } from '../image-build/build-base.mts'
-import { buildContextMount, buildFromDockerfile, buildOutputMount, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
-import { shell } from '../image-build/build-shell.mts'
+import { buildFromDockerfile, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
+import { buildContextMount, buildOutputMount, forwarderMount, proxySocketMount } from '../image-build/build-mounts.mts'
 import { failedCommandMessage } from '../image-build/failed-command.mts'
 import { readDockerfileAt } from '../image-build/read-dockerfile-at.mts'
+import { messageOf } from '../message-of.mts'
 import type { BackendImageBuild } from '../sandbox-backend.mts'
 import { writeBundle } from './bundle.mts'
 import type { Layout } from './layout.mts'
-import { imageMarker, type RootfsCache } from './rootfs.mts'
-import { runsc, runscOrThrow, type RunscConfig } from './runsc.mts'
+import { removeFolder } from './remove-folder.mts'
+import { prepareRootfs, type RootfsCache } from './rootfs.mts'
+import { runsc, runscOrThrow, tailOf, type RunscConfig } from './runsc.mts'
 
 /** What a gVisor build works with: the backend's own runsc, folders and images. */
 export interface GvisorBuildBackend {
@@ -32,8 +34,22 @@ const buildInit = ['sh', '-c', 'while :; do sleep 3600; done']
 /** How long the forwarder may take to listen, once started. */
 const forwarderStartTimeout = duration.of('10s')
 
+/** How a build runs a command in its container. */
+interface ExecOptions {
+	/** Stops the command. Default: what stops the build. */
+	readonly execAbortSignal?: AbortSignal
+	/** Where runsc writes the command's output: a file, so it outlives a detached command. */
+	readonly logFile?: string
+}
+
+/** The folder a base image the build pulls for itself is unpacked in, in the build's own. */
+const baseFolder = 'base'
+
 /** How many random bytes name a build's container. */
 const buildIdBytes = 6
+
+/** What a build's container name starts with, before its random bytes. */
+const buildContainerPrefix = 'build-'
 
 /**
  * Builds a Dockerfile in a gVisor container of its base image, pulled from Docker Hub as any image
@@ -54,17 +70,17 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 	const abortSignal = lifetime.bind(build.abortSignal)
 	const forwarder = await forwarderOrThrow()
 	const dockerfile = await readDockerfileAt(build.dockerfile, abortSignal)
-	const id = `build-${randomBytes(buildIdBytes).toString('hex')}`
+	const id = `${buildContainerPrefix}${randomBytes(buildIdBytes).toString('hex')}`
 	const directory = path.join(layout.builds, id)
 	const outputFolder = path.join(directory, 'output')
 	const { image: base, pinnedByBuild } = buildBase(dockerfile.base, build.baseDigest)
-	let pulledByBuild = false
 	try {
-		await removeLeftOverBuilds(config, layout, abortSignal)
-		// One that's there already may be another's, such as an app that names this very image.
-		pulledByBuild = pinnedByBuild && !(await images.has(base, abortSignal))
+		await removeLeftOverBuilds(config, layout, build.log, abortSignal)
 		build.log(`Pulling ${base}.`)
-		const rootfs = await images.get(base, abortSignal)
+		// A pull the build pinned goes in the build's own folder, and with it: in the images' folder, a
+		// sandbox of an app that names this very image could come to run on it meanwhile.
+		const isShared = !pinnedByBuild || (await images.has(base, abortSignal))
+		const rootfs = isShared ? await images.get(base, abortSignal) : await prepareRootfs(path.join(directory, baseFolder), base, abortSignal)
 		await mkdir(outputFolder, { recursive: true })
 		const bundle = path.join(directory, 'bundle')
 		await writeBundle(bundle, {
@@ -87,19 +103,36 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 			hostSockets: true,
 			logFile: path.join(directory, 'init.log'),
 		})
-		const asRoot = async (command: readonly string[], { detach = false } = {}) => {
-			const flags = ['--user=0:0', ...(detach ? ['--detach'] : [])]
-			const result = await runsc(config, ['exec', ...flags, id, ...command], { abortSignal, hostSockets: true })
-			if (result.exitCode !== 0) throw new Error(failedCommandMessage(result.exitCode, `${result.stdout}${result.stderr}`))
+		const execInBuild = async (
+			flags: readonly string[],
+			command: readonly string[],
+			{ execAbortSignal = abortSignal, logFile }: ExecOptions = {},
+		) => {
+			const result = await runsc(config, ['exec', ...flags, id, ...command], {
+				abortSignal: execAbortSignal,
+				hostSockets: true,
+				...(logFile === undefined ? {} : { logFile }),
+			})
+			const output = `${result.stdout}${result.stderr}`
+			if (result.exitCode !== 0) throw new Error(failedCommandMessage(result.exitCode, logFile === undefined ? output : tailOf(logFile)))
+			return { output }
 		}
+		const asRoot = '--user=0:0'
 		const proxySocket = path.posix.join(proxySocketMount, path.basename(build.proxy.socket))
-		await asRoot([forwarderMount, forwarderAddress, proxySocket], { detach: true })
+		const forwarderLog = path.join(directory, 'forwarder.log')
+		await execInBuild([asRoot, '--detach'], [forwarderMount, forwarderAddress, proxySocket], { logFile: forwarderLog })
 		// The forwarder takes its timeout as a Go duration, which whole milliseconds are.
-		await asRoot([forwarderMount, '-wait', forwarderAddress, `${String(forwarderStartTimeout.to('ms'))}ms`])
+		await execInBuild([asRoot], [forwarderMount, '-wait', forwarderAddress, `${String(forwarderStartTimeout.to('ms'))}ms`]).catch(
+			(error: unknown) => {
+				// Why it doesn't listen is in its own log, which goes with the build's folder.
+				throw new Error(`The build's forwarder didn't start: ${messageOf(error)}\n${tailOf(forwarderLog)}`, { cause: error })
+			},
+		)
 		const proxyVariables = proxyEnvironment()
 		const sandbox: BuildSandbox = {
 			base: rootfs,
 			outputFolder,
+			backendFolders: [],
 			run: async (command, runAbortSignal) => {
 				const flags = [
 					`--user=${String(command.userId)}:${String(command.groupId)}`,
@@ -109,44 +142,42 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 						([name, value]) => `--env=${name}=${value}`,
 					),
 				]
-				const result = await runsc(config, ['exec', ...flags, id, ...command.command], {
-					abortSignal: lifetime.bind(runAbortSignal),
-					hostSockets: true,
-				})
-				const written = `${result.stdout}${result.stderr}`
-				if (result.exitCode !== 0) throw new Error(failedCommandMessage(result.exitCode, written))
-				return { output: written }
+				return await execInBuild(flags, command.command, { execAbortSignal: lifetime.bind(runAbortSignal) })
 			},
-			beforePack: () => asRoot([...shell, beforePackScript]),
 		}
-		await buildFromDockerfile({ dockerfile, sandbox, archive: build.archive, log: build.log, abortSignal })
+		await buildFromDockerfile({ dockerfile, sandbox, context: build.context, archive: build.archive, log: build.log, abortSignal })
 	} finally {
 		lifetime.untrack(id)
 		await lifetime.keep(removeBuild(config, id, directory, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
 			build.log(`Removing the build ${id} failed: ${messageOf(error)}`)
 		})
-		if (pulledByBuild) {
-			await lifetime.keep(images.remove(base, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {
-				build.log(`Removing the base image ${base} failed: ${messageOf(error)}`)
-			})
-		}
 	}
 }
 
-/** Takes away the image marker the base image's root filesystem has here, before the root filesystem is packed. */
-const beforePackScript = `rm -f /${imageMarker}`
-
-/** Removes what a build left when the engine stopped halfway: the backend builds one image at a time. */
-async function removeLeftOverBuilds(config: RunscConfig, layout: Layout, abortSignal: AbortSignal): Promise<void> {
+/**
+ * Removes what a build left when the engine stopped halfway: the backend builds one image at a time.
+ * What can't be removed, such as paths a `RUN` made too long, is reported and only takes up space.
+ */
+export async function removeLeftOverBuilds(
+	config: RunscConfig,
+	layout: Layout,
+	log: (line: string) => void,
+	abortSignal: AbortSignal,
+): Promise<void> {
 	const leftOverIds = await readdir(layout.builds).catch(() => [])
-	for (const id of leftOverIds) await removeBuild(config, id, path.join(layout.builds, id), abortSignal)
+	for (const id of leftOverIds) {
+		await removeBuild(config, id, path.join(layout.builds, id), abortSignal).catch((error: unknown) => {
+			abortSignal.throwIfAborted()
+			log(`Removing the build ${id}, which is over, failed: ${messageOf(error)}`)
+		})
+	}
 }
 
 /** Removes the build's container, whether or not it still runs, and its folder. */
 async function removeBuild(config: RunscConfig, id: string, directory: string, abortSignal: AbortSignal): Promise<void> {
 	await runsc(config, ['kill', id, 'KILL'], { abortSignal })
 	await runsc(config, ['delete', '--force', id], { abortSignal })
-	await rm(directory, { recursive: true, force: true })
+	await removeFolder(directory)
 }
 
 /**

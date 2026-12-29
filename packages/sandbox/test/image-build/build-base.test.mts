@@ -1,10 +1,11 @@
+import { digestPrefix } from '@mesh-flow/sandbox-image'
 import { test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { buildBase } from '../../src/image-build/build-base.mts'
 
 const base = 'node:26-slim'
-const digest = `sha256:${'a'.repeat(64)}`
-const otherDigest = `sha256:${'b'.repeat(64)}`
+const digest = `${digestPrefix}${'a'.repeat(64)}`
+const otherDigest = `${digestPrefix}${'b'.repeat(64)}`
 
 describe('buildBase', () => {
 	test('pins a tag to the digest it is given, as a pull of its own', () => {

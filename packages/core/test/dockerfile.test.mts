@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'vitest'
+import { allowDebian } from '../src/app/allow-debian.mts'
+import { allow, deny } from '../src/app/build-network.mts'
 import { dockerfile } from '../src/app/dockerfile.mts'
 
 describe('dockerfile', () => {
@@ -15,12 +17,17 @@ describe('dockerfile', () => {
 			cpus: 2,
 			memoryMb: 2048,
 			registries: [],
+			network: [
+				{ kind: 'allow', hosts: ['deb.debian.org', 'security.debian.org'] },
+				{ kind: 'allow', hosts: ['archive.ubuntu.com', 'security.ubuntu.com', 'ports.ubuntu.com'] },
+				{ kind: 'allow', hosts: ['dl-cdn.alpinelinux.org'] },
+			],
 		})
 	})
 
-	test('takes a context and resources of its own', () => {
+	test('takes a context, resources and an empty network of its own', () => {
 		// Arrange
-		const options = { path: './sandbox/../sandbox/Dockerfile', context: './', cpus: 4, memoryMb: 4096 }
+		const options = { path: './sandbox/../sandbox/Dockerfile', context: './', cpus: 4, memoryMb: 4096, network: [] }
 
 		// Act
 		const sandbox = dockerfile(options)
@@ -31,6 +38,7 @@ describe('dockerfile', () => {
 			cpus: 4,
 			memoryMb: 4096,
 			registries: [],
+			network: [],
 		})
 	})
 
@@ -73,5 +81,55 @@ describe('dockerfile', () => {
 
 		// Assert
 		expect(making).toThrow("dockerfile's path has / between folders, also on Windows: ./sandbox\\Dockerfile")
+	})
+
+	test('refuses a network rule written by hand whose host is no host pattern', () => {
+		// Arrange
+		const network = [{ kind: 'allow', hosts: ['Deb.debian.org'] }] as const
+
+		// Act
+		const defining = () => dockerfile({ path: './Dockerfile', network })
+
+		// Assert
+		expect(defining).toThrow('allow: "Deb.debian.org" is in upper case: write it as deb.debian.org.')
+	})
+
+	test('takes the network rules it is given, in their order', () => {
+		// Arrange
+		const network = [allowDebian, allow('*.example.org', 'mirror.example.com'), deny('legacy.example.org')]
+
+		// Act
+		const sandbox = dockerfile({ path: './Dockerfile', network })
+
+		// Assert
+		expect(sandbox.network).toEqual([
+			{ kind: 'allow', hosts: ['deb.debian.org', 'security.debian.org'] },
+			{ kind: 'allow', hosts: ['*.example.org', 'mirror.example.com'] },
+			{ kind: 'deny', hosts: ['legacy.example.org'] },
+		])
+	})
+})
+
+describe('allow and deny', () => {
+	test('refuse what is not a host pattern', () => {
+		// Arrange
+		const patterns = ['Example.org', 'https://example.org', '*.org', 'exa mple.org', '10.0.0.1', '10.0.0.1/8', '*example.org', '']
+
+		// Act
+		const refusals = patterns.map((pattern) => () => allow(pattern))
+
+		// Assert
+		for (const refusal of refusals) expect(refusal).toThrow(/^allow: /)
+	})
+
+	test('refuse a rule with no host', () => {
+		// Arrange
+		const hosts: string[] = []
+
+		// Act
+		const making = () => deny(...hosts)
+
+		// Assert
+		expect(making).toThrow("deny names no host: give it one or more, such as deny('example.org').")
 	})
 })

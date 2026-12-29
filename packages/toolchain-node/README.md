@@ -105,6 +105,28 @@ export default defineMeshFlow({
 - Package documents and tarballs are reachable. `/-/`, the registry's own API (search, audit, users), isn't: restore doesn't need it, so `npm audit` doesn't work in the sandbox.
 - Only reads go through: the proxy refuses anything but a `GET`, so nothing can publish.
 - Yarn asks for `registry.yarnpkg.com` by default, and its lockfiles name it, so it isn't served by `npmRegistry`.
+- A sandbox built from a Dockerfile reaches the registry in its build only through its `network`: `allowNpm` there lets a `RUN npm install --global` install a tool.
+
+```ts
+// main.mts
+import { allowDebian, defineMeshFlow, dockerfile, userTrigger } from '@mesh-flow/core'
+import { allowNpm } from '@mesh-flow/toolchain-node'
+import { develop } from './workflows/develop.mts'
+
+// The Dockerfile installs a tool with `RUN npm install --global`.
+export default defineMeshFlow({
+	sandbox: dockerfile({
+		path: './Dockerfile',
+		network: [
+			allowDebian,
+			allowNpm,
+		],
+	}),
+	workflows: [
+		userTrigger(develop),
+	],
+})
+```
 
 ### Registries outside the checkout
 

@@ -44,6 +44,19 @@ describe('baseImageDigest', () => {
 		])
 	})
 
+	test('asks no token of a realm that is not https, and goes on without one', async ({ abortSignal }) => {
+		// Arrange
+		const challenge = 'Bearer realm="http://127.0.0.1:8080/token",service="registry.example.org"'
+		const requests = stubFetch(() => new Response(null, { status: 401, headers: { 'www-authenticate': challenge } }))
+
+		// Act
+		const found = await baseImageDigest('registry.example.org/tools:1', abortSignal)
+
+		// Assert
+		expect(found.success).toBe(false)
+		expect(requests.map((request) => request.url)).toEqual(['https://registry.example.org/v2/tools/manifests/1'])
+	})
+
 	test('takes a pinned digest as it is, without asking', async ({ abortSignal }) => {
 		// Arrange
 		const requests = stubFetch(() => new Response(null, { status: 500 }))

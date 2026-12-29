@@ -16,6 +16,14 @@ const lineContinuation = /\\[ \t]*$/
 /** A comment line, which a continued instruction skips. */
 const commentLine = /^[ \t]*#/
 
+/** A line that ends in more than one backslash. */
+const doubleBackslashEnd = /\\\\[ \t]*$/
+
+/** Whether a line, not a comment, ends in two backslashes or more. */
+export function endsInTwoBackslashes(line: string): boolean {
+	return !commentLine.test(line) && doubleBackslashEnd.test(line)
+}
+
 /** The lines of a Dockerfile, without their line ends: `\r\n`, `\n` or `\r`, as the parser reads them. */
 export function dockerfileLines(text: string): readonly string[] {
 	return text.split(/\r\n|\r|\n/)

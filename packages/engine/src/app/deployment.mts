@@ -4,27 +4,28 @@ import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { replaceFile } from '@mesh-flow/gateway'
-import { AppManifest, appManifestFile, isDockerfileSandbox } from '@mesh-flow/protocol'
+import { appImageFolder, AppManifest, appManifestFile, isDockerfileSandbox } from '@mesh-flow/protocol'
 import { abortable, SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
-import type { ImageBuilding } from '../control/control-client.mts'
+import type { ImageBuilding } from '../control/image-building.mts'
 import { countedKeys } from '../counted-keys.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
-import { copyTarball } from './copy-tarball.mts'
+import { copyTarball, copyTarballWithout } from './copy-tarball.mts'
 import type { SandboxImages } from './sandbox-images.mts'
+import { entryPath } from './tarball-entry.mts'
 
 /**
  * One deployed version of the app: its tarball, what it declares, and the sandbox its runs get. The
  * app of a version never changes; the sandbox of a Dockerfile app does when its base image moved.
  */
 export interface DeploymentVersion {
-	/** The first characters of the tarball's SHA-256: the same build deploys as the same version. */
+	/** The first characters of the SHA-256 of the tarball deployed: the same build deploys as the same version. */
 	readonly version: string
 	readonly manifest: AppManifest
-	/** The built app, packed: what a run's sandbox gets. */
+	/** The built app, packed, without what its sandbox image is built from: what a run's sandbox gets. */
 	readonly tarball: string
 	/** The sandbox a run of this version gets: its image as the app names it, or as the engine built it. */
 	readonly sandbox: SandboxSpecification
@@ -70,7 +71,9 @@ export interface Deployment {
 	/**
 	 * Removes the built sandbox images that neither the current version, a version a `withCurrent`
 	 * holds, nor one of `runImages` uses, asking `runImages` again before each image. It waits for a
-	 * deploy under way, so the image a deploy is about to make current is never taken. Never rejects.
+	 * deploy under way, so the image a deploy is about to make current is never taken. A call while
+	 * one is queued and not begun joins it, and that pass asks the first caller's `runImages`. Never
+	 * rejects.
 	 */
 	readonly removeUnusedImages: (runImages: () => ReadonlySet<string>) => Promise<void>
 	/**
@@ -142,9 +145,11 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 	let writing: Promise<unknown> = Promise.resolve()
 	let closed = false
 	/** Stops an image removal under way, which waits for nothing else to finish, and a look for an image after one. */
-	const closing = new AbortController()
+	const closeAbortController = new AbortController()
 	/** The image removal under way, if one is. */
 	let removal: Promise<void> | undefined
+	/** An image removal queued that hasn't begun, which a later ask joins: it asks what's in use as it goes. */
+	let waitingRemoval: Promise<void> | undefined
 	const queued = <Result,>(write: () => Promise<Result>): Promise<Result> => {
 		if (closed) return Promise.reject(new EngineError('conflict', 'The engine is shutting down.'))
 		const next = writing.then(write)
@@ -194,7 +199,10 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 				if (!(await versionIsComplete(folder))) {
 					try {
 						await mkdir(folder, { recursive: true })
-						await copyTarball(tarball, path.join(folder, tarballFile), abortSignal)
+						// Every run copies it, and what its image was built from is in the image already.
+						const kept = path.join(folder, tarballFile)
+						if (manifest.imageSource === undefined) await copyTarball(tarball, kept, abortSignal)
+						else await copyTarballWithout(appImageFolder, tarball, kept, abortSignal)
 						await writeSandbox(folder, sandbox, abortSignal)
 						// Written last: it marks the version complete.
 						await replaceFile(path.join(folder, appManifestFile), JSON.stringify(manifest, null, '\t'), { abortSignal })
@@ -206,6 +214,9 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 				} else {
 					// The same build, with its image built again: runs started before keep the image they have.
 					await writeSandbox(folder, sandbox, abortSignal)
+					// Taken as current before anything else is awaited, so a deploy aborted after this write leaves
+					// the engine on the image the version's folder now names, and image removal keeps it.
+					if (version === current?.version) current = { ...current, sandbox }
 				}
 				abortSignal.throwIfAborted()
 				await replaceFile(path.join(root, currentFile), version, { abortSignal })
@@ -237,9 +248,11 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 			}
 		},
 		removeUnusedImages: async (runImages) => {
+			if (waitingRemoval !== undefined) return waitingRemoval
 			const isInUse = (image: string) => image === current?.sandbox.image || heldImages.has(image) || runImages().has(image)
-			await queued(async () => {
-				const removing = images.removeUnused(isInUse, closing.signal)
+			waitingRemoval = queued(async () => {
+				waitingRemoval = undefined
+				const removing = images.removeUnused(isInUse, closeAbortController.signal)
 				removal = removing
 				try {
 					await removing
@@ -247,19 +260,20 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 					if (removal === removing) removal = undefined
 				}
 			}).catch(() => undefined)
+			return waitingRemoval
 		},
 		afterImageRemoval: async (use, abortSignal) => {
 			if (closed) throw new EngineError('conflict', 'The engine is shutting down.')
-			const bound = AbortSignal.any([abortSignal, closing.signal])
-			await abortable(removal ?? Promise.resolve(), bound)
-			return use(bound)
+			const lookAbortSignal = AbortSignal.any([abortSignal, closeAbortController.signal])
+			await abortable(removal ?? Promise.resolve(), lookAbortSignal)
+			return use(lookAbortSignal)
 		},
 		onDeployEnded: (listener, abortSignal) => {
 			deploysEnded.onChange(listener, abortSignal)
 		},
 		close: async () => {
 			closed = true
-			closing.abort()
+			closeAbortController.abort()
 			await writing
 		},
 	} satisfies Deployment)
@@ -307,7 +321,7 @@ async function manifestIn(tarball: string): Promise<AppManifest> {
 	let text: string | undefined
 	await listTarball({
 		file: tarball,
-		filter: (entry) => entry.replace(/^\.\//, '') === appManifestFile,
+		filter: (entry) => entryPath(entry) === appManifestFile,
 		onReadEntry: (entry) => {
 			const chunks: Buffer[] = []
 			entry.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -320,9 +334,11 @@ async function manifestIn(tarball: string): Promise<AppManifest> {
 	const parsed = AppManifest.safeParse(parseJsonOrUndefined(text))
 	if (!parsed.success) throw new EngineError('invalid', `The app's ${appManifestFile} isn't valid:\n${z.prettifyError(parsed.error)}`)
 	const { sandbox } = parsed.data.description
-	const checked = isDockerfileSandbox(sandbox) ? undefined : SandboxSpecification.safeParse(sandbox)
-	if (checked?.success === false)
-		throw new EngineError('invalid', `The app's sandbox isn't one the engine can make:\n${z.prettifyError(checked.error)}`)
+	if (!isDockerfileSandbox(sandbox)) {
+		const checked = SandboxSpecification.safeParse(sandbox)
+		if (!checked.success)
+			throw new EngineError('invalid', `The app's sandbox isn't one the engine can make:\n${z.prettifyError(checked.error)}`)
+	}
 	return parsed.data
 }
 

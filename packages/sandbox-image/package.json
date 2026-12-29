@@ -1,7 +1,7 @@
 {
 	"name": "@mesh-flow/sandbox-image",
 	"version": "1.0.0-alpha.0",
-	"description": "Sandbox images from a Dockerfile in a mesh-flow app: the Dockerfile subset every backend builds, its build context and its hash, and the OCI archive a built image is packed as",
+	"description": "Sandbox images from a Dockerfile in a mesh-flow app: the Dockerfile subset every backend builds, its build context and its hash, its base image digest, the build proxy and forwarder, and the OCI archive backends import",
 	"keywords": [
 		"dockerfile",
 		"mesh-flow",
@@ -38,20 +38,18 @@
 	"scripts": {
 		"build": "tsdown && node scripts/build-forwarder.mts",
 		"build:forwarder": "node scripts/build-forwarder.mts",
+		"test:forwarder": "cd forwarder && go vet ./... && go test ./...",
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"typecheck": "tsc -p tsconfig.json"
 	},
 	"dependencies": {
-		"@balena/dockerignore": "^1.0.2",
 		"@mesh-flow/duration": "workspace:^",
-		"dockerfile-ast": "^0.7.1",
-		"picomatch": "^4.0.7"
+		"dockerfile-ast": "^0.7.1"
 	},
 	"devDependencies": {
 		"@mesh-flow/test-support": "workspace:^",
 		"@types/node": "^26.6.6",
-		"@types/picomatch": "^4.0.3",
 		"tsdown": "^0.23.4",
 		"typescript": "~6.0.3",
 		"vitest": "^5.1.0",

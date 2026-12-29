@@ -7,6 +7,7 @@ import type { DeployOptions } from '../app/deployment.mts'
 import { SignInState } from '../engine/sign-in-state.mts'
 import { hasErrorCode } from '../errors.mts'
 import { RunRecord } from '../runs/run-record.mts'
+import { ImageBuilding } from './image-building.mts'
 import { ShownConnector } from './shown-connector.mts'
 
 /** The deployed app as the control API shows it: its current version and what that declares. */
@@ -82,10 +83,6 @@ export interface ControlClient {
 	/** The sandbox image a deploy is building, or nothing when none is. */
 	building(abortSignal: AbortSignal): Promise<ImageBuilding | undefined>
 }
-
-/** A sandbox image build under way, as `GET /app/building` answers it: when it started, as an ISO time. */
-export const ImageBuilding = z.object({ since: z.string() })
-export type ImageBuilding = z.infer<typeof ImageBuilding>
 
 /** The route of one run. */
 function runPath(run: string): string {

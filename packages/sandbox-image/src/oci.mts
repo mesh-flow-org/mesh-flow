@@ -1,4 +1,4 @@
-/** Media types of the OCI image spec, as an archive from `docker save` or `podman save` uses them. */
+/** Media types of the OCI image spec, as registries and the engine's archives use them. */
 export const ociMediaTypes = {
 	index: 'application/vnd.oci.image.index.v1+json',
 	manifest: 'application/vnd.oci.image.manifest.v1+json',

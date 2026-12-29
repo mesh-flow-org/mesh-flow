@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { dockerHub, manifestAccept, ociArchitecture, parseImageName } from '@mesh-flow/sandbox-image'
+import { digestPrefix, dockerHub, manifestAccept, ociArchitecture, ociOperatingSystem, parseImageName } from '@mesh-flow/sandbox-image'
 import { z } from 'zod'
 
 /** Where Docker Hub serves images, as a URL. */
@@ -32,7 +32,10 @@ export interface Repository {
  */
 export function parseImage(image: string): { name: string; reference: string } {
 	const { registry, repository, reference } = parseImageName(image)
-	if (registry !== dockerHub) throw new Error(`Only Docker Hub images are supported on gVisor, not ${image}.`)
+	if (registry !== dockerHub)
+		throw new Error(
+			`Only Docker Hub images are supported on gVisor, not ${image}: use one from Docker Hub, or deploy where microsandbox runs.`,
+		)
 	return { name: repository, reference }
 }
 
@@ -51,8 +54,10 @@ export async function platformManifest(repository: Repository, reference: string
 	let body: unknown = await (await get(repository, manifestUrl(reference), abortSignal, manifestAccept)).json()
 	const index = Index.safeParse(body)
 	if (index.success) {
-		const match = index.data.manifests.find((entry) => entry.platform?.os === 'linux' && entry.platform.architecture === architecture)
-		if (!match) throw new Error(`${repository.name}:${reference} has no linux/${architecture} image.`)
+		const match = index.data.manifests.find(
+			(entry) => entry.platform?.os === ociOperatingSystem && entry.platform.architecture === architecture,
+		)
+		if (!match) throw new Error(`${repository.name}:${reference} has no ${ociOperatingSystem}/${architecture} image.`)
 		body = await (await get(repository, manifestUrl(match.digest), abortSignal, manifestAccept)).json()
 	}
 	return Manifest.parse(body)
@@ -91,5 +96,5 @@ function blobUrl(repository: Repository, digest: string): string {
 }
 
 function assertDigest(expected: string, sha256: string): void {
-	if (expected !== `sha256:${sha256}`) throw new Error(`The blob ${expected} came in with the digest sha256:${sha256}.`)
+	if (expected !== `${digestPrefix}${sha256}`) throw new Error(`The blob ${expected} came in with the digest ${digestPrefix}${sha256}.`)
 }

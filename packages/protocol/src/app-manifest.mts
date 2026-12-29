@@ -14,7 +14,7 @@ export const appMountsFolder = 'mounts'
 /**
  * The folder in a built app that holds what a Dockerfile sandbox is built from: the Dockerfile as
  * {@link appImageDockerfile} and the files its `COPY` steps take under {@link appImageContext}. The
- * engine builds the image from it and leaves it out of what the sandbox gets.
+ * engine builds the image from it and leaves it out of the version it keeps, so no run gets it.
  */
 export const appImageFolder = 'image'
 

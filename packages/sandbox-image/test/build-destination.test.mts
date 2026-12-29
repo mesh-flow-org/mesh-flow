@@ -21,6 +21,13 @@ describe('isLocalAddress', () => {
 			'64:ff9b::a9fe:a9fe',
 			'2002:7f00:1::',
 			'198.18.0.1',
+			'::7f00:1',
+			'::127.0.0.1',
+			'::ffff:0:7f00:1',
+			'64:ff9b:1::a9fe:a9fe',
+			'fec0::1',
+			'2001::1',
+			'192.88.99.1',
 			'not an address',
 		]
 
@@ -52,7 +59,7 @@ describe('internetOnly', () => {
 		const checked = await internetOnly(destination, abortSignal)
 
 		// Assert
-		expect(checked).toEqual({ allowed: false, reason: 'registry.example is 127.0.0.1, on this machine or a local network.' })
+		expect(checked).toEqual({ allowed: false, reason: "registry.example is 127.0.0.1, on the engine's machine or a local network." })
 	})
 
 	test('lets a host on the internet through', async ({ abortSignal }) => {

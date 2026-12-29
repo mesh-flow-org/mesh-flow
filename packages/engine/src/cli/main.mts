@@ -132,11 +132,14 @@ export async function main(argv: readonly string[]): Promise<void> {
 	program
 		.command('deploy')
 		.description(
-			'Hands a built app to the engine on this machine as its new current version. A Dockerfile sandbox is built first, when its Dockerfile, files or base image changed; runs wait meanwhile. Its webhooks and schedules follow it; runs keep the version they started on.',
+			'Hands a built app to the engine on this machine as its new current version. A Dockerfile sandbox is built first, when its Dockerfile, files, base image or network changed; runs wait meanwhile. Its webhooks and schedules follow it; runs keep the version they started on.',
 		)
 		.argument('[folder]', 'the built app', defaultOut)
 		.addOption(directoryOption())
-		.option('--rebuild', "builds a Dockerfile app's sandbox image even when one from the same Dockerfile, files and base image is there")
+		.option(
+			'--rebuild',
+			"builds a Dockerfile app's sandbox image even when one from the same Dockerfile, files, base image and network is there",
+		)
 		.action(async (folder: string, options: { directory: string; rebuild?: boolean }) => {
 			const directory = path.resolve(options.directory)
 			const deployAbortSignal = deployTimeout.toAbortSignal()
@@ -195,17 +198,14 @@ export async function main(argv: readonly string[]): Promise<void> {
 				if (!stopping.signal.aborted) log(`Not deployed: ${messageOf(error)}`)
 			}
 		}
-		await buildAndDeploy()
-		// After the first deploy, so it listens where the app's config says.
-		if (serveUi && !stopping.signal.aborted) {
-			const listening = uiListening({}, await configuredUi(stopping.signal))
-			servedUi = await serveUi({ home: home(), keychain: keychain(), ...listening, abortSignal: stopping.signal })
-			log(`The UI is on ${servedUi.url}`)
-		}
-		log('Watching for changes. Ctrl+C stops.')
-		await watchApp({
+		const firstDeploy = Promise.withResolvers<undefined>()
+		// Before the first deploy, which may take minutes to build an image: what changes meanwhile is deployed after it.
+		const buildNow = await watchApp({
 			directory,
-			changed: buildAndDeploy,
+			changed: async () => {
+				await buildAndDeploy()
+				firstDeploy.resolve(undefined)
+			},
 			log,
 			stopped: () => {
 				process.exitCode = 1
@@ -213,6 +213,15 @@ export async function main(argv: readonly string[]): Promise<void> {
 			},
 			abortSignal: stopping.signal,
 		})
+		log('Watching for changes. Ctrl+C stops.')
+		void buildNow()
+		await firstDeploy.promise
+		// After the first deploy, so it listens where the app's config says.
+		if (serveUi && !stopping.signal.aborted) {
+			const listening = uiListening({}, await configuredUi(stopping.signal))
+			servedUi = await serveUi({ home: home(), keychain: keychain(), ...listening, abortSignal: stopping.signal })
+			log(`The UI is on ${servedUi.url}`)
+		}
 	})
 
 	program

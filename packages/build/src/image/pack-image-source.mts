@@ -34,11 +34,15 @@ export async function packImageSource(
 	// A small file, read whole; checked after, so an abort rejects with its own reason.
 	const dockerfileText = await readFile(dockerfileAbsolute, 'utf8')
 	abortSignal.throwIfAborted()
-	const reading = readDockerfile(dockerfileText)
-	if (!reading.success) return { success: false, problems: reading.problems.map((problem) => `${dockerfilePath}, ${problem}`) }
-	const reached = await contextFiles(contextAbsolute, reading.dockerfile, abortSignal)
-	if (!reached.success) return { success: false, problems: reached.problems.map((problem) => `${dockerfilePath}, ${problem}`) }
-	const files = await outsideBuiltApp(reached.files, out)
+	const dockerfileReading = readDockerfile(dockerfileText)
+	if (!dockerfileReading.success)
+		return { success: false, problems: dockerfileReading.problems.map((problem) => `${dockerfilePath}, ${problem}`) }
+	const contextReading = await contextFiles(contextAbsolute, dockerfileReading.dockerfile, abortSignal)
+	if (!contextReading.success) {
+		const file = contextReading.file === 'Dockerfile' ? dockerfilePath : path.posix.join(context, contextReading.file)
+		return { success: false, problems: contextReading.problems.map((problem) => `${file}, ${problem}`) }
+	}
+	const files = await outsideBuiltApp(contextReading.files, out)
 	const contextFolder = path.join(out, appImageContext)
 	await mkdir(contextFolder, { recursive: true })
 	// The text that was checked, not the file again: a save during the build can't slip past the check.

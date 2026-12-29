@@ -7,7 +7,7 @@ import { describe, expect, onTestFinished, vi } from 'vitest'
 import { openDeployment, sandboxFile } from '../src/app/deployment.mts'
 import type { SandboxImages } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
-import type { ImageBuilding } from '../src/control/control-client.mts'
+import type { ImageBuilding } from '../src/control/image-building.mts'
 import { Engine } from '../src/engine/engine.mts'
 import { openRunStore } from '../src/runs/run-store.mts'
 import { closeDeadlines } from './support/close-deadlines.mts'
@@ -15,7 +15,9 @@ import { deferred } from './support/deferred.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { builtApp, deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
+/** An app with one workflow that succeeds at once. */
 const hello = { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) }
+/** The same app with a second workflow, so it deploys as a new version. */
 const other = { ...hello, other: runtimeScript('') }
 
 /** Images whose next build waits until the test lets it go, with what it then gives or throws. */
@@ -53,14 +55,15 @@ function heldImages() {
 async function openEngine(images: SandboxImages, abortSignal: AbortSignal) {
 	const directory = await temporaryDirectory()
 	const backend = hostBackend(path.join(directory, 'sandboxes'))
-	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
+	const root = path.join(directory, 'app')
+	const deployment = await openDeployment(root, abortSignal, { images })
 	onTestFinished(() => deployment.close())
 	const engine = await Engine.open(
 		{ backend, store: openRunStore(path.join(directory, 'runs')), deployment, layout: hostSandboxLayout },
 		abortSignal,
 	)
 	onTestFinished(() => engine.close(closeDeadlines()))
-	return { engine, deployment, root: path.join(directory, 'app') }
+	return { engine, deployment, root }
 }
 
 describe.skipIf(process.platform !== 'linux')('a deploy that builds the sandbox image', () => {

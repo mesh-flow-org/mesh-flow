@@ -3,15 +3,17 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { CheckDestination } from './build-destination.mts'
+import type { CheckDestination, CheckHost } from './build-destination.mts'
 import type { ProxyContext } from './proxy-context.mts'
 import { destinationDecider } from './proxy-decision.mts'
 import { forwardRequest } from './proxy-forward.mts'
 import { tunnel } from './proxy-tunnel.mts'
 
-/** What a {@link startBuildProxy} serves, and how it decides. */
+/** How {@link startBuildProxy} decides what a build may reach, where it logs that, and what stops it. */
 export interface BuildProxyOptions {
-	/** Whether a build step may reach a destination. */
+	/** Whether a build step may reach a host by its name, asked before the name is looked up. */
+	readonly checkHost: CheckHost
+	/** Whether a build step may reach a destination, once its name is looked up. */
 	readonly checkDestination: CheckDestination
 	/** Hears each destination reached, once, and each one refused. */
 	readonly log: (line: string) => void
@@ -31,6 +33,8 @@ export interface BuildProxyEndpoints {
 export interface BuildProxy extends BuildProxyEndpoints {
 	/** Stops listening, drops every connection, and removes its socket's folder. */
 	readonly close: () => Promise<void>
+	/** What it refused so far, as it logged it, in order: what a failed build may have needed. */
+	readonly refusals: () => readonly string[]
 }
 
 /** What the proxy's folder is called, before its random part. */
@@ -46,18 +50,28 @@ const windowsPipes = '\\\\.\\pipe\\'
 const loopback = '127.0.0.1'
 
 /**
- * Starts the proxy every build step reaches the network through, as `HTTP_PROXY` and
- * `HTTPS_PROXY`: `CONNECT` tunnels for HTTPS and any other TCP, and plain HTTP requests in absolute
- * form. It resolves each host itself and asks the check before it connects, so a build reaches only
- * what the check allows, by the addresses it checked. Its socket goes in a folder of its own, right
- * in the system's temporary folder, since a Unix socket's path has to be short.
+ * Starts the proxy every build step reaches the network through: on gVisor as `HTTP_PROXY` and
+ * `HTTPS_PROXY`, on microsandbox for every connection. It takes `CONNECT` tunnels for HTTPS and any
+ * other TCP, and plain HTTP requests in absolute form. It resolves each host itself and asks the
+ * check before it connects, so a build reaches only what the check allows, by the addresses it
+ * checked. Its socket goes in a folder of its own, right in the system's temporary folder, since a
+ * Unix socket's path has to be short.
  */
 export async function startBuildProxy(options: BuildProxyOptions): Promise<BuildProxy> {
 	options.abortSignal.throwIfAborted()
-	const stopping = new AbortController()
+	const closeAbortController = new AbortController()
+	const refusals: string[] = []
+	const refuse = (line: string) => {
+		refusals.push(line)
+		options.log(line)
+	}
 	// The check hears the proxy close too, not only the caller's abort.
-	const decide = destinationDecider({ ...options, abortSignal: AbortSignal.any([options.abortSignal, stopping.signal]) })
-	const context: ProxyContext = { decide, stopping: stopping.signal }
+	const decide = destinationDecider({
+		...options,
+		refuse,
+		abortSignal: AbortSignal.any([options.abortSignal, closeAbortController.signal]),
+	})
+	const context: ProxyContext = { decide, refuse, closeAbortSignal: closeAbortController.signal }
 	const createProxyServer = (): Server =>
 		createServer((request, response) => {
 			forwardRequest(request, response, context)
@@ -73,7 +87,7 @@ export async function startBuildProxy(options: BuildProxyOptions): Promise<Build
 	const close = () => {
 		closing ??= (async () => {
 			options.abortSignal.removeEventListener('abort', onAbort)
-			stopping.abort()
+			closeAbortController.abort()
 			await Promise.all([socketServer, loopbackServer].map((server) => closeServer(server)))
 			await rm(folder, { recursive: true, force: true })
 		})()
@@ -91,7 +105,7 @@ export async function startBuildProxy(options: BuildProxyOptions): Promise<Build
 	// An abort while it started never fired the listener.
 	if (options.abortSignal.aborted) await close()
 	options.abortSignal.throwIfAborted()
-	return { socket, address: `${loopback}:${String(listeningAddress(loopbackServer).port)}`, close }
+	return { socket, address: `${loopback}:${String(listeningAddress(loopbackServer).port)}`, close, refusals: () => [...refusals] }
 }
 
 /**

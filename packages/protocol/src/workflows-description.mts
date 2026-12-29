@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { BuildNetworkRule } from './build-network.mts'
 import { ToolName } from './gateway-call.mts'
 import { ModelConfiguration, ModelProviderDescription } from './model-provider.mts'
 import { PackageRegistry } from './package-registry.mts'
@@ -77,6 +78,8 @@ export const DockerfileSandboxDescription = z.strictObject({
 		/** The folder its `COPY` steps copy from: the build context. */
 		context: z.string().min(1),
 	}),
+	/** The hosts its build's `RUN` steps may reach, and may not. None: no network for them at all. */
+	network: z.array(BuildNetworkRule).readonly(),
 	...sandboxResourceFields,
 })
 export type DockerfileSandboxDescription = z.infer<typeof DockerfileSandboxDescription>

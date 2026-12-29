@@ -44,7 +44,8 @@ jobs:
           node-version: 26
           cache: pnpm
           registry-url: https://registry.npmjs.org/
-      # The build forwarder in @mesh-flow/sandbox-image is a static Go binary.
+      # The build forwarder in @mesh-flow/sandbox-image is a static Go binary. It has no
+      # dependencies, so no go.sum, and nothing to cache.
       - uses: actions/setup-go@v5
         with:
           go-version-file: packages/sandbox-image/forwarder/go.mod

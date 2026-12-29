@@ -3,28 +3,13 @@ import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
-import { z } from 'zod'
 import { unpackOciArchive } from '../../src/gvisor/oci-archive.mts'
-import { archiveOf, archiveStart, blobFile, repackedArchive } from '../support/oci-archives.mts'
+import { archiveOf, archiveStart, blobFile, firstManifest, Index, readLayoutJson, repackedArchive } from '../support/oci-archives.mts'
 
-const Descriptor = z.looseObject({ digest: z.string() })
-const Index = z.looseObject({ manifests: z.array(Descriptor) })
-const Manifest = z.looseObject({ layers: z.array(Descriptor) })
-
-/** A JSON file of the unpacked layout, read with `schema`. */
-async function readLayoutJson<Value>(schema: z.ZodType<Value>, file: string): Promise<Value> {
-	return schema.parse(JSON.parse(await readFile(file, 'utf8')))
-}
-
-/** The file of the first layer of the only image in the layout folder `layout`. */
+/** The file of the first layer of the first image in the layout folder `layout`. */
 async function layerFile(layout: string): Promise<string> {
-	const index = await readLayoutJson(Index, path.join(layout, 'index.json'))
-	const [manifestDescriptor] = index.manifests
-	if (manifestDescriptor === undefined) throw new Error('The layout has no manifest.')
-	const manifest = await readLayoutJson(Manifest, blobFile(layout, manifestDescriptor.digest))
-	const [layer] = manifest.layers
-	if (layer === undefined) throw new Error('The manifest has no layer.')
-	return blobFile(layout, layer.digest)
+	const manifest = await firstManifest(layout)
+	return blobFile(layout, manifest.layers[0].digest)
 }
 
 /** An empty folder to unpack a root filesystem into. */
@@ -94,7 +79,6 @@ describe.skipIf(process.platform !== 'linux')('unpackOciArchive', () => {
 			async (layout) => {
 				const index = await readLayoutJson(Index, path.join(layout, 'index.json'))
 				const [manifest] = index.manifests
-				if (manifest === undefined) throw new Error('The layout has no manifest.')
 				const file = blobFile(layout, manifest.digest)
 				await writeFile(file, `${await readFile(file, 'utf8')} `)
 			},

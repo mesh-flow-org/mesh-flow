@@ -6,22 +6,32 @@
 //	mesh-flow-forwarder <listen address> <socket>
 //	mesh-flow-forwarder -wait <address> <timeout>
 //
-// With -wait it exits once something listens on the address, or with exitTimedOut when the
-// timeout (a Go duration, such as 10s) passes first.
+// With -wait it exits 0 once something listens on the address, or 1 when the timeout (a Go
+// duration, such as 10s) passes first.
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"os"
+	"os/signal"
 	"sync"
+	"syscall"
 	"time"
 )
 
 // waitInterval is how long apart -wait tries to connect.
 const waitInterval = 50 * time.Millisecond
+
+// The back-off serve waits before it accepts again after a failure, such as running out of file
+// descriptors: it starts at acceptRetryFirst and doubles up to acceptRetryLongest, as net/http does.
+const (
+	acceptRetryFirst   = 5 * time.Millisecond
+	acceptRetryLongest = time.Second
+)
 
 // The exit codes: something listens, the wait timed out, or the call isn't one the forwarder takes.
 const (
@@ -32,6 +42,8 @@ const (
 
 func main() {
 	log.SetFlags(0)
+	// What it logs may go to a pipe nobody reads any more: a write there fails, rather than ending it.
+	signal.Ignore(syscall.SIGPIPE)
 	arguments := os.Args[1:]
 	switch {
 	case len(arguments) == 3 && arguments[0] == "-wait":
@@ -44,17 +56,26 @@ func main() {
 	}
 }
 
-// serve listens on address and forwards every connection to the socket, until it can't accept.
-func serve(address string, socket string) {
+// serve listens on address and forwards every connection to the socket. A connection it fails
+// to accept, such as when it runs out of file descriptors, is tried again a little later.
+func serve(address, socket string) {
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		log.Fatal(err)
 	}
+	retry := time.Duration(0)
 	for {
 		connection, err := listener.Accept()
-		if err != nil {
-			log.Fatal(err)
+		if errors.Is(err, net.ErrClosed) {
+			return
 		}
+		if err != nil {
+			retry = min(max(retry*2, acceptRetryFirst), acceptRetryLongest)
+			log.Printf("accepting failed, trying again in %s: %v", retry, err)
+			time.Sleep(retry)
+			continue
+		}
+		retry = 0
 		go forward(connection, socket)
 	}
 }
@@ -91,7 +112,7 @@ func closeWrite(connection net.Conn) {
 }
 
 // wait tries to connect to address until it can, or until timeout has passed.
-func wait(address string, timeout string) int {
+func wait(address, timeout string) int {
 	limit, err := time.ParseDuration(timeout)
 	if err != nil {
 		log.Print(err)

@@ -1,16 +1,17 @@
 import { execFile } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { writeOciArchive } from '@mesh-flow/sandbox-image'
+import { ociBlobPath, writeOciArchive } from '@mesh-flow/sandbox-image'
 import { temporaryDirectory } from '@mesh-flow/test-support'
+import { z } from 'zod'
 
 const run = promisify(execFile)
 
 /** What a process starts with in every archive {@link archiveOf} writes. */
 export const archiveStart = { environment: ['PATH=/usr/bin', 'TOOL=installed'], workingDirectory: '/workspace' }
 
-/** An OCI archive of a root filesystem with `files` in it, as the engine's builders write one. */
+/** An OCI archive of a root filesystem with `files` in it, as a backend's build writes one. */
 export async function archiveOf(files: Readonly<Record<string, string>>, abortSignal: AbortSignal): Promise<string> {
 	const directory = await temporaryDirectory()
 	const rootfs = path.join(directory, 'rootfs')
@@ -37,5 +38,30 @@ export async function repackedArchive(archive: string, edit: (layout: string) =>
 
 /** Where the blob `digest` is in the layout folder `layout`. */
 export function blobFile(layout: string, digest: string): string {
-	return path.join(layout, 'blobs', 'sha256', digest.slice('sha256:'.length))
+	return path.join(layout, ociBlobPath(digest))
+}
+
+const Descriptor = z.looseObject({ digest: z.string() })
+/** An OCI layout's `index.json`, as far as a test reads it, with the rest kept as it is. */
+export const Index = z.looseObject({ manifests: z.tuple([Descriptor], Descriptor) })
+/** An image manifest, as far as a test reads it, with the rest kept as it is. */
+const Manifest = z.looseObject({ config: Descriptor, layers: z.tuple([Descriptor], Descriptor) })
+
+/** A JSON file of an unpacked layout, read with `schema`. */
+export async function readLayoutJson<Value>(schema: z.ZodType<Value>, file: string): Promise<Value> {
+	return schema.parse(JSON.parse(await readFile(file, 'utf8')))
+}
+
+/** The manifest of the first image in the layout folder `layout`. */
+export async function firstManifest(layout: string): Promise<z.infer<typeof Manifest>> {
+	const index = await readLayoutJson(Index, path.join(layout, 'index.json'))
+	return await readLayoutJson(Manifest, blobFile(layout, index.manifests[0].digest))
+}
+
+/** The image config in an OCI archive: its one manifest's config blob. */
+export async function configOf(archive: string, abortSignal: AbortSignal): Promise<unknown> {
+	const layout = await temporaryDirectory()
+	await run('tar', ['-xf', archive, '-C', layout], { signal: abortSignal })
+	const manifest = await firstManifest(layout)
+	return await readLayoutJson(z.unknown(), blobFile(layout, manifest.config.digest))
 }

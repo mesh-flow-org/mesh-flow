@@ -4,7 +4,7 @@
 		// Workspace packages resolve to their sources, so nothing has to be built first.
 		"customConditions": ["source"],
 		"erasableSyntaxOnly": true,
-		// For `toSorted` and the like in @mesh-flow/sandbox-image, which the tests read from its sources.
+		// For `toSorted` and the like in @mesh-flow/sandbox-image, which this package reads from its sources.
 		"lib": ["ES2024"]
 	},
 	"include": ["src", "test", "tsdown.config.mts", "vitest.config.mts"]

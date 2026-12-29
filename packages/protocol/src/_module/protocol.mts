@@ -15,6 +15,7 @@ export {
 	AppPlatform,
 } from '../app-manifest.mts'
 export { appSourceMapMarker } from '../app-source-map.mts'
+export { BuildNetworkRule, buildNetworkDecision, type BuildNetworkDecision, type BuildNetworkRefusal } from '../build-network.mts'
 export { ConnectorName } from '../connector-name.mts'
 export {
 	CallAnswer,
@@ -32,6 +33,7 @@ export {
 	ToolName,
 } from '../gateway-call.mts'
 export { HeadingIndex, IndexedHeading } from '../heading-index.mts'
+export { hostPatternProblem, matchableHost } from '../host-pattern.mts'
 export {
 	answerFile,
 	defaultMailboxDirectory,

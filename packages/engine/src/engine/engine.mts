@@ -179,7 +179,10 @@ export class Engine {
 	readonly #keyed = new Map<string, Promise<RunRecord>>()
 	/** The runs whose live usage is being saved. */
 	readonly #liveUsageSaves = new Map<RunId, LiveUsageSave>()
-	/** Sandbox images a run is about to use before its record says so, with how many runs each. */
+	/**
+	 * Sandbox images kept while a run starts, restarts, is archived or is taken out of the archive, when
+	 * its record alone doesn't keep them, with how many calls claim each.
+	 */
 	readonly #claimedImages = countedKeys()
 	#closing: Promise<void> | undefined
 
@@ -558,9 +561,10 @@ export class Engine {
 		abortSignal.throwIfAborted()
 		const record = this.#requireStatus(id, [...finishedStatuses])
 		if (record.archivedAt !== undefined) return record
-		const archived = await this.#update(record.id, { archivedAt: this.#now().toISOString() })
-		this.#removeUnusedImages()
-		return archived
+		const archivedAt = this.#now().toISOString()
+		// Claimed until the archive is saved: until then the run still uses its image, and its
+		// release removes the image once nothing else does.
+		return this.#withClaimedImage(record.app.sandbox.image, () => this.#saveArchivedAt(record, archivedAt))
 	}
 
 	/** Takes a run out of the archive, so lists show it again. */
@@ -575,8 +579,22 @@ export class Engine {
 			// Again after the wait: a second call meanwhile may have taken it out already.
 			const record = this.get(id)
 			if (record.archivedAt === undefined) return record
-			return this.#update(record.id, { archivedAt: undefined })
+			return this.#saveArchivedAt(record, undefined)
 		})
+	}
+
+	/**
+	 * Saves when `record` was archived, or that it isn't any more. When that isn't saved it's as it was:
+	 * a removal goes by it, and mustn't take the image of a run that isn't archived.
+	 */
+	async #saveArchivedAt(record: RunRecord, archivedAt: string | undefined): Promise<RunRecord> {
+		try {
+			return await this.#update(record.id, { archivedAt })
+		} catch (error) {
+			const current = this.get(record.id)
+			if (current.archivedAt === archivedAt) this.#records.set(record.id, { ...current, archivedAt: record.archivedAt })
+			throw error
+		}
 	}
 
 	/**
@@ -586,11 +604,11 @@ export class Engine {
 	 */
 	async #assertImageThere(id: string, image: string, action: ArchivedRunAction, abortSignal: AbortSignal): Promise<void> {
 		if (!isBuiltImage(image)) return
-		const there = await this.#deployment.afterImageRemoval(
+		const imageThere = await this.#deployment.afterImageRemoval(
 			(lookAbortSignal) => abortable(this.#backend.hasImage(image, lookAbortSignal), lookAbortSignal),
 			abortSignal,
 		)
-		if (there) return
+		if (imageThere) return
 		throw new EngineError(
 			'conflict',
 			`Run ${id} can't be ${action}: its sandbox image was removed after it was archived. Start a new run instead.`,
@@ -598,8 +616,8 @@ export class Engine {
 	}
 
 	/**
-	 * Calls `use`, and keeps `image` from being removed until what it returns settles: for a run its
-	 * record doesn't name yet, or names while archived. An image nothing uses any more once it's let
+	 * Calls `use`, and keeps `image` from being removed until what it returns settles: while a run
+	 * starts, is archived or is brought back, its record alone doesn't keep it. An image nothing uses any more once it's let
 	 * go is removed then.
 	 */
 	async #withClaimedImage<Result>(image: string, use: () => Promise<Result>): Promise<Result> {
@@ -1036,7 +1054,8 @@ export class Engine {
 
 	/**
 	 * Removes a sandbox no run needs any more. A failure is only logged, and a sandbox on another
-	 * backend is left alone: the next start's reconcile on its backend removes it.
+	 * backend is left alone: the next start's reconcile on its backend removes it. Once an archived
+	 * run's sandbox is gone, images nothing uses are removed again.
 	 */
 	async #discard(id: RunId, sandbox: SandboxReference): Promise<void> {
 		if (sandbox.backend !== this.#backend.name) {
@@ -1046,6 +1065,8 @@ export class Engine {
 		await this.#backend.remove(sandbox.id, this.#cleanupAbortSignal()).catch((error: unknown) => {
 			this.#log(`Removing sandbox ${sandbox.id} of run ${id} failed: ${messageOf(error)}`)
 		})
+		// A removal while this sandbox was still there may have had to leave its image.
+		if (this.#records.get(id)?.archivedAt !== undefined) this.#removeUnusedImages()
 	}
 
 	/** Bounds cleanup that has to finish whatever the caller does, up to a shutdown. */

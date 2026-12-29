@@ -1,25 +1,26 @@
 import path from 'node:path'
 import {
+	copyPatternMatches,
 	copySourcePath,
-	forwarderMount,
+	expandDockerfileValue,
 	isCopyPattern,
 	leavesBuildContext,
-	messageOf,
-	proxySocketMount,
 	writeOciArchive,
 	type Dockerfile,
 	type DockerfileStep,
 	type ImageStart,
 } from '@mesh-flow/sandbox-image'
+import { messageOf } from '../message-of.mts'
+import { afterRunScript } from './after-run-script.mts'
+import { buildContextMount, buildOutputMount, forwarderMount, proxySocketMount } from './build-mounts.mts'
 import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
-import { expandVariables } from './expand-variables.mts'
+import { copyIntoFolder, copyOntoPath, copyScript } from './copy-script.mts'
+import { platformArguments } from './platform-arguments.mts'
+import { workdirScript } from './workdir-script.mts'
 
-/** Where a build sandbox has the build context, read-only, for a `COPY` to take files from. */
-export const buildContextMount = '/.mesh-flow-build-context'
-
-/** Where a build sandbox has a writable folder of the host's, which the packed root filesystem goes into. */
-export const buildOutputMount = '/.mesh-flow-build-output'
+/** The line a step from the base image's config is on: it's on none of the Dockerfile's. */
+const baseImageLine = 0
 
 /** The packed root filesystem, in {@link buildOutputMount}. */
 const layerFile = 'layer.tar'
@@ -42,23 +43,26 @@ export interface BuildSandbox {
 	readonly base: ImageStart
 	/** Runs a command in the sandbox. Throws when it exits non-zero, with the end of what it wrote. */
 	readonly run: (command: BuildCommand, abortSignal: AbortSignal) => Promise<{ readonly output: string }>
-	/**
-	 * Undoes what the backend changed in the root filesystem for the build, such as `/etc/resolv.conf`,
-	 * and takes away its own files, before it's packed.
-	 */
-	readonly beforePack: (abortSignal: AbortSignal) => Promise<void>
 	/** The host folder at {@link buildOutputMount}. */
 	readonly outputFolder: string
+	/** The backend's own folders in the sandbox's root, as absolute paths: it writes there as it runs, and the image goes without them. */
+	readonly backendFolders: readonly string[]
+}
+
+/** What each step runs in, besides the state the steps before it left. */
+interface StepContext {
+	readonly sandbox: BuildSandbox
+	/** The build context on the host, the folder the sandbox has at {@link buildContextMount}, where a `COPY` pattern is matched. */
+	readonly context: string
+	readonly log: (line: string) => void
+	readonly abortSignal: AbortSignal
 }
 
 /** What {@link buildFromDockerfile} works on. */
-export interface BuildFromDockerfileOptions {
+export interface BuildFromDockerfileOptions extends StepContext {
 	readonly dockerfile: Dockerfile
-	readonly sandbox: BuildSandbox
 	/** The OCI archive to write. */
 	readonly archive: string
-	readonly log: (line: string) => void
-	readonly abortSignal: AbortSignal
 }
 
 /** What the steps so far left for the next one, and for the image once they're all done. */
@@ -70,17 +74,10 @@ interface BuildState {
 	readonly user: (BuildUser & { readonly text: string }) | undefined
 }
 
-/** What a step runs in, besides the state the steps before it left. */
-interface StepContext {
-	readonly sandbox: BuildSandbox
-	readonly log: (line: string) => void
-	readonly abortSignal: AbortSignal
-}
-
 /**
- * Builds a Dockerfile in the subset `readDockerfile` takes, without Docker: each `RUN`, and
- * each `COPY` from the build context, runs as a command in the root filesystem, and `ENV`, `ARG`,
- * `WORKDIR` and `USER` change what the commands after them run with, as they do in a Docker build.
+ * Builds a Dockerfile in the subset `readDockerfile` takes: each `RUN`, and each `COPY` from the
+ * build context, runs as a command in the root filesystem, and `ENV`, `ARG`, `WORKDIR` and `USER`
+ * change what the commands after them run with, as they do in a Docker build.
  * The result is packed as an OCI archive with the environment, working directory and user it ends with.
  */
 export async function buildFromDockerfile(options: BuildFromDockerfileOptions): Promise<void> {
@@ -93,12 +90,12 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 		user: undefined,
 	}
 	// As Docker does: the steps run as the base image's user, and the image keeps it, until a USER.
-	if (baseUser !== undefined) state = await applyStep(state, { kind: 'user', user: baseUser, line: 0 }, { sandbox, log, abortSignal })
+	if (baseUser !== undefined) state = await applyStep(state, { kind: 'user', user: baseUser, line: baseImageLine }, options)
 	for (const [index, step] of dockerfile.steps.entries()) {
 		abortSignal.throwIfAborted()
 		log(`Step ${String(index + 1)} of ${String(dockerfile.steps.length)}: line ${String(step.line)}, ${step.kind.toUpperCase()}`)
 		try {
-			state = await applyStep(state, step, { sandbox, log, abortSignal })
+			state = await applyStep(state, step, options)
 		} catch (error) {
 			// What a step's tool throws on an abort says less than why the build was aborted.
 			if (abortSignal.aborted) throw abortSignal.reason
@@ -109,9 +106,14 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 	}
 
 	log('Packing the image.')
-	await sandbox.beforePack(abortSignal)
 	await sandbox.run(
-		{ command: ['tar', ...packArguments], environment: {}, workingDirectory: '/', ...rootUser, network: false },
+		{
+			command: ['tar', ...sandbox.backendFolders.map(leftOut), ...packArguments],
+			environment: {},
+			workingDirectory: '/',
+			...rootUser,
+			network: false,
+		},
 		abortSignal,
 	)
 	await writeOciArchive({
@@ -132,32 +134,39 @@ function variablesOf(state: BuildState): Record<string, string> {
 /** Runs `step`, and gives the state it leaves for the steps after it. */
 async function applyStep(state: BuildState, step: DockerfileStep, context: StepContext): Promise<BuildState> {
 	const { sandbox, log, abortSignal } = context
-	const run = (command: readonly string[], user: BuildUser, network: boolean) =>
-		sandbox.run({ command, environment: variablesOf(state), workingDirectory: state.workingDirectory, ...user, network }, abortSignal)
-	const expand = (text: string) => expandVariables(text, variablesOf(state))
+	const run = (command: readonly string[], options: Pick<BuildCommand, 'workingDirectory' | 'network' | keyof BuildUser>) =>
+		sandbox.run({ command, environment: variablesOf(state), ...options }, abortSignal)
+	// In the root folder: a RUN may have removed the working directory, and no command starts in one that's gone.
+	const runOwn = (command: readonly string[]) => run(command, { workingDirectory: '/', ...rootUser, network: false })
+	const expand = (text: string) => expandDockerfileValue(text, variablesOf(state))
 	switch (step.kind) {
 		case 'run': {
 			const command = typeof step.command === 'string' ? [...shell, step.command] : step.command
-			const { output } = await run(command, state.user ?? rootUser, true)
+			const { output } = await run(command, {
+				workingDirectory: state.workingDirectory,
+				...(state.user ?? rootUser),
+				network: true,
+			})
 			for (const line of output.trimEnd().split('\n')) if (line !== '') log(line)
+			await runOwn([...shell, afterRunScript, scriptName, state.workingDirectory])
 			return state
 		}
 		case 'copy': {
 			const destination = path.posix.resolve(state.workingDirectory, step.destination)
-			const intoFolder = step.sources.length > 1 || step.destination.endsWith('/') || step.sources.some(isCopyPattern)
-			const sources = step.sources.map(contextPath)
-			await run([...shell, copyScript, scriptName, intoFolder ? 'folder' : 'path', destination, ...sources], rootUser, false)
+			const sources = await copySources(step.sources, context)
+			const intoFolder = sources.length > 1 || step.destination.endsWith('/')
+			await runOwn([...shell, copyScript, scriptName, intoFolder ? copyIntoFolder : copyOntoPath, destination, ...sources])
 			return state
 		}
 		case 'workdir': {
 			const nextWorkingDirectory = path.posix.resolve(state.workingDirectory, expand(step.path))
-			// From where it is now: the new one may not be there yet.
-			await run(['mkdir', '-p', nextWorkingDirectory], rootUser, false)
+			const { userId, groupId } = state.user ?? rootUser
+			await runOwn([...shell, workdirScript, scriptName, nextWorkingDirectory, String(userId), String(groupId)])
 			return { ...state, workingDirectory: nextWorkingDirectory }
 		}
 		case 'user': {
 			const text = expand(step.user)
-			const user = await resolveUser(text, (command) => run(command, rootUser, false), abortSignal)
+			const user = await resolveUser(text, runOwn, abortSignal)
 			return { ...state, user: { text, ...user } }
 		}
 		case 'env': {
@@ -166,10 +175,11 @@ async function applyStep(state: BuildState, step: DockerfileStep, context: StepC
 			return { ...state, environment }
 		}
 		case 'arg': {
-			// No build arguments are passed in, so an ARG is its default, and only the steps after it see it.
-			const buildArguments = new Map(state.buildArguments)
-			buildArguments.set(step.name, step.defaultValue === undefined ? '' : expand(step.defaultValue))
-			return { ...state, buildArguments }
+			// No build arguments are passed in, so an ARG is its default, and only the steps after it see
+			// it; one without a default stays as it was, but for those a build gives a value itself.
+			const value = step.defaultValue === undefined ? platformArguments().get(step.name) : expand(step.defaultValue)
+			if (value === undefined) return state
+			return { ...state, buildArguments: new Map([...state.buildArguments, [step.name, value]]) }
 		}
 		default: {
 			const unknownStep: never = step
@@ -179,50 +189,25 @@ async function applyStep(state: BuildState, step: DockerfileStep, context: StepC
 }
 
 /**
- * Where a `COPY` source is in the build context, relative to it. A source that leaves it is
- * refused, as a Docker build refuses it.
+ * What a `COPY` takes, as paths in the build context: a path as it is, and what a pattern matches,
+ * matched on the host as Docker matches it, names that start with a `.` too. A source that leaves the
+ * context, or a pattern that matches nothing, is refused, as a Docker build refuses it.
  */
-function contextPath(source: string): string {
-	const relative = copySourcePath(source)
-	if (leavesBuildContext(relative)) throw new Error(`COPY ${source} leaves the build context.`)
-	return relative === '' ? '.' : relative
+async function copySources(sources: readonly string[], context: StepContext): Promise<string[]> {
+	const paths: string[] = []
+	for (const source of sources) {
+		const relative = copySourcePath(source)
+		if (leavesBuildContext(relative)) throw new Error(`COPY ${source} leaves the build context.`)
+		if (!isCopyPattern(relative)) {
+			paths.push(relative === '' ? '.' : relative)
+			continue
+		}
+		const matches = await copyPatternMatches(context.context, source, context.abortSignal)
+		if (matches.length === 0) throw new Error(`COPY ${source} matches no file that .dockerignore doesn't leave out.`)
+		paths.push(...matches)
+	}
+	return paths
 }
-
-/**
- * Copies files from the build context as `COPY` does: a folder's contents into the destination, a
- * file onto the destination, or into it when there are several sources, a pattern, or a destination
- * that ends in `/`. Takes `folder` or `path`, the destination, then the sources, which the shell
- * matches as patterns in the build context, also when a name has a space in it. Owned by root, as
- * a `COPY` without `--chown` makes them.
- */
-const copyScript = `set -e
-umask 022
-# Patterns are matched, but no name is split at its spaces.
-IFS=''
-mode=$1
-destination=$2
-shift 2
-for pattern in "$@"; do
-	matched=no
-	for source in ${buildContextMount}/$pattern; do
-		[ -e "$source" ] || continue
-		matched=yes
-		if [ -d "$source" ]; then
-			mkdir -p "$destination"
-			cp -R "$source"/. "$destination"/
-		elif [ "$mode" = folder ]; then
-			mkdir -p "$destination"
-			cp "$source" "$destination"/
-		else
-			mkdir -p "$(dirname "$destination")"
-			cp "$source" "$destination"
-		fi
-	done
-	if [ "$matched" = no ]; then
-		echo "COPY $pattern matches no file that .dockerignore doesn't leave out." >&2
-		exit 1
-	fi
-done`
 
 /**
  * How GNU tar packs the sandbox's root filesystem into {@link layerFile}, with owners by number, and
@@ -232,10 +217,7 @@ const packArguments = [
 	'-cf',
 	`${buildOutputMount}/${layerFile}`,
 	'--numeric-owner',
-	`--exclude=.${buildContextMount}`,
-	`--exclude=.${buildOutputMount}`,
-	`--exclude=.${forwarderMount}`,
-	`--exclude=.${proxySocketMount}`,
+	...[buildContextMount, buildOutputMount, forwarderMount, proxySocketMount].map(leftOut),
 	'--exclude=./proc/*',
 	'--exclude=./sys/*',
 	'--exclude=./dev/*',
@@ -243,6 +225,11 @@ const packArguments = [
 	'/',
 	'.',
 ]
+
+/** The argument with which GNU tar leaves out `folder`, an absolute path, when it packs the root folder. */
+function leftOut(folder: string): string {
+	return `--exclude=.${folder}`
+}
 
 /** A `KEY=value` entry as its key and value. */
 function splitEntry(entry: string): [string, string] {

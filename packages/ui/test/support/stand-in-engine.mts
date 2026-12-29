@@ -139,7 +139,7 @@ export interface StandInEngine {
 	/** Replaces the sign-ins under way, as a sign-in that hands out a code or ends would, and tells the UI. */
 	readonly setSignIns: (signIns: readonly StandInSignIn[]) => void
 	/** Starts or ends a sandbox image build, as a deploy would, and tells the UI. */
-	readonly setBuilding: (building: boolean) => void
+	readonly setBuilding: (underWay: boolean) => void
 	/** Stores a credential as the command line would, which tells the UI nothing. */
 	readonly setCredential: (name: string, value: string) => Promise<void>
 }
@@ -358,13 +358,14 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 	})
 	api.get('/connectors', (context) => context.json(connectors))
 	const onRunChange = listenUntilAborted(listeners)
+	const onBuildingChange = listenUntilAborted(buildingListeners)
 	api.get(
 		'/events',
 		engineEventStream({
 			onRunChange,
 			onSignInChange,
 			onSessionChange: listenUntilAborted(sessionListeners),
-			onBuildingChange: listenUntilAborted(buildingListeners),
+			onBuildingChange,
 		}),
 	)
 	const followRun = runEventStream({
@@ -375,6 +376,7 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 		events: (id) => Promise.resolve(found(id).events),
 		onRunChange,
 		onSignInChange,
+		onBuildingChange,
 	})
 	const listener = getRequestListener(api.fetch)
 	const server: Server = createServer((incoming, outgoing) => {

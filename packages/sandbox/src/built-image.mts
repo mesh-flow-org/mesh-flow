@@ -20,6 +20,14 @@ export function isBuiltImage(reference: string): boolean {
 	return reference.startsWith(prefix) && builtImageTag.test(reference.slice(prefix.length))
 }
 
+/**
+ * Throws unless `reference` names an image the engine built. An archive imported under another name,
+ * such as `node:26-slim`, would be used in place of the image that name pulls.
+ */
+export function assertBuiltImage(reference: string): void {
+	if (!isBuiltImage(reference)) throw new Error(`Only an image the engine built is imported, not ${reference}.`)
+}
+
 /** Whether a tool's name for an image is `reference`, which it may write with a registry in front, as `docker.io/…`. */
 export function namesReference(name: string, reference: string): boolean {
 	return name === reference || name.endsWith(`/${reference}`)

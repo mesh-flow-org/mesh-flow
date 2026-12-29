@@ -5,7 +5,7 @@ import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
-import { baseImageDigest, pinnedImage, writeOciArchive } from '@mesh-flow/sandbox-image'
+import { baseImageDigest, ociArchitecture, pinnedImage, writeOciArchive } from '@mesh-flow/sandbox-image'
 import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { afterAll, describe, expect, onTestFinished, test } from 'vitest'
 import ts from 'typescript'
@@ -42,14 +42,29 @@ export function conformanceEnabled(backend: BackendName): boolean {
 /** How long a step with a whole image, such as unpacking or importing it, may take. */
 const imageStep = duration.of('5m')
 
+/** How long a pause or a resume may take. */
+const pauseStep = duration.of('2m')
+
+/** How long a build of one of the tests' Dockerfiles may take. */
+const buildTimeout = duration.of('8m')
+
+/** How long a test may take that builds an image and starts a sandbox from it. */
+const buildTestTimeout = duration.of('15m')
+
+/** How long a test may take that builds or imports one image. */
+const imageTestTimeout = duration.of('10m')
+
+/** How long a test may take that stops a build halfway. */
+const stopTestTimeout = duration.of('5m')
+
 /** How long an aborted or closed build may take to settle: it only has its sandbox to remove. */
 const buildStops = duration.of('30s')
 
 /** How long a build step runs before the tests that stop a build halfway stop it. */
 const stepRunsFor = duration.of('2s')
 
-/** The hash the image built from a Dockerfile is named by: any will do, as nothing else builds it. */
-const builtImageHash = 'e'.repeat(64)
+/** The tag the image built from a Dockerfile is named by: any will do, as nothing else builds it. */
+const builtImageTag = 'e'.repeat(64)
 
 /** How long a test's build proxy may live: longer than any build test runs. */
 const buildProxyLifetime = duration.of('20m')
@@ -105,26 +120,43 @@ async function layerEntries(archive: string, abortSignal: AbortSignal): Promise<
 /** How much a layer's listing may hold: a whole Node.js image lists tens of thousands of paths. */
 const layerListingBytes = 64 * 1024 * 1024
 
-/** Starts a build of one step that runs for ten minutes, on `image`, and resolves once that step has run a while. */
-async function longBuild(backend: SandboxBackend, image: string, abortSignal: AbortSignal): Promise<{ readonly building: Promise<void> }> {
+/** What a test build's sandbox has. */
+const buildResources = { cpus: 1, memoryMb: 1024 }
+
+/** What a build logs as the first of its steps starts, when it has one step. */
+const oneStepStarts = 'Step 1 of 1'
+
+/**
+ * Starts a build of `FROM image` and one `RUN command`, into `archiveName` in a folder of its own,
+ * and tells when its step starts.
+ */
+async function startBuild(
+	backend: SandboxBackend,
+	options: { readonly image: string; readonly command: string; readonly archiveName: string; readonly abortSignal: AbortSignal },
+): Promise<{ readonly building: Promise<void>; readonly stepStarted: Promise<undefined> }> {
 	const scratch = await temporaryDirectory()
 	const dockerfile = path.join(scratch, 'Dockerfile')
-	await writeFile(dockerfile, `FROM ${image}\nRUN sleep 600\n`)
+	await writeFile(dockerfile, `FROM ${options.image}\nRUN ${options.command}\n`)
 	const { promise: stepStarted, resolve: markStepStarted } = Promise.withResolvers<undefined>()
 	const building = backend.buildImage({
 		dockerfile,
-		proxy: await testBuildProxy(abortSignal),
+		proxy: await testBuildProxy(options.abortSignal),
 		context: scratch,
-		archive: path.join(scratch, 'image.tar'),
-		cpus: 1,
-		memoryMb: 1024,
+		archive: path.join(scratch, options.archiveName),
+		...buildResources,
 		log: (line) => {
-			if (line.startsWith('Step 1 of 1')) markStepStarted(undefined)
+			if (line.startsWith(oneStepStarts)) markStepStarted(undefined)
 		},
-		abortSignal,
+		abortSignal: options.abortSignal,
 	})
 	// Seen once it settles, so the test's own assertions decide what it should have done.
 	building.catch(() => undefined)
+	return { building, stepStarted }
+}
+
+/** Starts a build of one step that runs for ten minutes, on `image`, and resolves once that step has run a while. */
+async function longBuild(backend: SandboxBackend, image: string, abortSignal: AbortSignal): Promise<{ readonly building: Promise<void> }> {
+	const { building, stepStarted } = await startBuild(backend, { image, command: 'sleep 600', archiveName: 'image.tar', abortSignal })
 	await Promise.race([stepStarted, building])
 	await sleep(stepRunsFor.to('ms'))
 	return { building }
@@ -145,7 +177,7 @@ async function stubState(sandbox: Sandbox, pid: number): Promise<string> {
  * @param image - An image with Node 26, such as `node:26-slim`.
  */
 export function describeConformance(name: BackendName, open: () => SandboxBackend, image: string): void {
-	const specification: SandboxSpecification = { image, cpus: 1, memoryMb: 1024 }
+	const specification: SandboxSpecification = { image, ...buildResources }
 
 	describe.skipIf(!conformanceEnabled(name))(`${name} conformance`, () => {
 		const backend = open()
@@ -172,8 +204,8 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			const waiting = await step('wait for the stub to wait', () => pollJson(Waiting, sandbox, `${stateDirectory}/waiting.json`))
 
 			// Act
-			const paused = await step('pause', () => sandbox.pause(timeout(duration.of('2m'))))
-			const resumed = await step('resume', () => backend.resume(paused, timeout(duration.of('2m'))))
+			const paused = await step('pause', () => sandbox.pause(timeout(pauseStep)))
+			const resumed = await step('resume', () => backend.resume(paused, timeout(pauseStep)))
 			await step('write the answer', () =>
 				resumed.writeFile(`${stateDirectory}/answer.json`, JSON.stringify({ approved: true }), timeout()),
 			)
@@ -241,7 +273,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 		test('list shows a paused sandbox until it is removed', async () => {
 			// Arrange
 			const sandbox = await backend.create(specification, timeout())
-			await sandbox.pause(timeout(duration.of('2m')))
+			await sandbox.pause(timeout(pauseStep))
 
 			// Act
 			const before = await backend.list(timeout())
@@ -265,7 +297,8 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 			expect((await backend.list(timeout())).map((held) => held.id)).not.toContain(sandbox.id)
 		})
 
-		// E2B builds templates itself, and the archive is made with GNU tar.
+		// E2B builds templates itself. Builds aren't tested on Windows and macOS yet: there the
+		// microsandbox CI job has no build tests (see the engine README).
 		const buildsImagesItself = name !== 'e2b' && process.platform === 'linux'
 
 		test.skipIf(!buildsImagesItself)(
@@ -281,6 +314,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 
 				// Act
 				await step('import the image', () => backend.importImage(archive, reference, timeout(imageStep)))
+				onTestFinished(() => backend.removeImage(reference, timeout()))
 				const imported = await backend.hasImage(reference, timeout())
 				const listed = await backend.builtImages(timeout())
 				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))
@@ -297,7 +331,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect(await backend.builtImages(timeout())).not.toContain(reference)
 				await expect(backend.create({ ...specification, image: reference }, timeout())).rejects.toThrow()
 			},
-			duration.of('10m').to('ms'),
+			imageTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -310,6 +344,11 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				await writeFile(path.join(context, 'greeting.txt'), 'from the context\n')
 				await writeFile(path.join(context, 'with space.txt'), 'spaced\n')
 				await writeFile(path.join(context, 'scripts', 'tool.sh'), '#!/bin/sh\necho tool ran\n', { mode: 0o755 })
+				await mkdir(path.join(context, 'config'))
+				await writeFile(path.join(context, 'config', '.npmrc'), 'fund=false\n')
+				await writeFile(path.join(context, 'config', 'app.json'), '{}\n')
+				await mkdir(path.join(context, 'overlay', 'bin'), { recursive: true })
+				await writeFile(path.join(context, 'overlay', 'bin', 'overlay.txt'), 'through the link\n')
 				const dockerfile = path.join(scratch, 'Dockerfile')
 				await writeFile(
 					dockerfile,
@@ -319,18 +358,37 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 						'ENV TOOL=installed',
 						'WORKDIR /workspace',
 						'COPY greeting.txt ./',
+						// A file that's there already takes the copy's mode.
+						'RUN mkdir /opt/scripts && echo old > /opt/scripts/tool.sh && chmod 600 /opt/scripts/tool.sh',
 						'COPY scripts/ /opt/scripts/',
 						'COPY ["with space.txt", "/spaced/"]',
+						'COPY config/* /etc/app/',
+						// The image's /bin is a link to usr/bin, which a COPY keeps, and writes through.
+						'COPY overlay/ /',
 						'RUN echo "$GREETING, $TOOL" > built && cat greeting.txt >> built',
 						`RUN node -e "fetch('https://registry.npmjs.org/-/ping').then((response) => console.log(response.status))" > reached`,
 						'USER nobody',
-						'RUN id -u > /tmp/uid',
+						'WORKDIR /tmp/made-for-nobody',
+						'RUN id -u > /tmp/uid && touch written-by-nobody',
 						'USER root',
+						// What a step leaves running ends with it.
+						'RUN (while :; do echo on >> /tmp/left-running; sleep 0.1; done) > /dev/null 2>&1 &',
+						'RUN rm -f /tmp/left-running && sleep 1 && test ! -e /tmp/left-running',
+						'ARG TARGETARCH',
+						'RUN echo "$TARGETARCH" > /tmp/architecture',
+						// One match goes onto the path, and through a link there onto the file it leads to.
+						'RUN touch /opt/real && ln -s real /opt/link',
+						'COPY greeting.* /opt/link',
+						// A step may remove the folder it runs in.
+						'WORKDIR /tmp/removed',
+						'RUN rm -rf /tmp/removed',
+						'RUN pwd',
+						'WORKDIR /workspace',
 						'',
 					].join('\n'),
 				)
 				const archive = path.join(scratch, 'image.tar')
-				const reference = builtImageReference(builtImageHash)
+				const reference = builtImageReference(builtImageTag)
 				const log: string[] = []
 				const proxyLog: string[] = []
 				const proxy = await testBuildProxy(timeout(buildProxyLifetime), (line) => proxyLog.push(line))
@@ -342,36 +400,67 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 						proxy,
 						context,
 						archive,
-						cpus: 1,
-						memoryMb: 1024,
+						...buildResources,
 						log: (line) => log.push(line),
-						abortSignal: timeout(duration.of('8m')),
+						abortSignal: timeout(buildTimeout),
 					}),
 				)
-				await step('import the image', () => backend.importImage(archive, reference, timeout(duration.of('5m'))))
+				await step('import the image', () => backend.importImage(archive, reference, timeout(imageStep)))
 				onTestFinished(() => backend.removeImage(reference, timeout()))
 				const sandbox = await step('create the sandbox', () => backend.create({ ...specification, image: reference }, timeout()))
 				cleanUp(sandbox.id)
-				const built = await sandbox.exec(['cat', '/workspace/built', '/tmp/uid', '/spaced/with space.txt'], { abortSignal: timeout() })
+				const built = await sandbox.exec(['cat', '/workspace/built', '/tmp/uid', '/spaced/with space.txt', '/etc/app/.npmrc'], {
+					abortSignal: timeout(),
+				})
 				const reached = await sandbox.exec(['cat', '/workspace/reached'], { abortSignal: timeout() })
 				const tool = await sandbox.exec(['/opt/scripts/tool.sh'], { abortSignal: timeout() })
+				const overlay = await sandbox.exec(['sh', '-c', 'readlink /bin && cat /usr/bin/overlay.txt'], { abortSignal: timeout() })
+				const linked = await sandbox.exec(['sh', '-c', 'readlink /opt/link && cat /opt/real /tmp/architecture'], { abortSignal: timeout() })
 				const environment = await sandbox.exec(['sh', '-c', 'echo "$TOOL $GREETING"'], { abortSignal: timeout() })
 				await sandbox.destroy(timeout())
 
 				// Assert
-				expect(built.stdout).toBe('hello, installed\nfrom the context\n65534\nspaced\n')
+				expect(built.stdout).toBe('hello, installed\nfrom the context\n65534\nspaced\nfund=false\n')
 				// Nothing of the build's own, or of the backend's, is in the layer.
 				expect((await layerEntries(archive, timeout())).filter((entry) => entry.includes('.mesh-flow'))).toEqual([])
 				expect(tool.stdout).toBe('tool ran\n')
+				expect(overlay.stdout).toBe('usr/bin\nthrough the link\n')
+				expect(linked.stdout).toBe(`real\nfrom the context\n${ociArchitecture()}\n`)
 				// ENV stays in the image, and an ARG only in the build.
 				expect(environment.stdout).toBe('installed \n')
-				expect(log).toContain('Step 7 of 11: line 8, RUN')
+				expect(log).toContain('Step 10 of 25: line 11, RUN')
 				// A RUN reaches the internet only through the build proxy.
 				expect(reached.stdout).toBe('200\n')
-				// microsandbox resolves the name in the VM, so its proxy sees the address the name had there.
-				expect(proxyLog.filter((line) => line.startsWith('Reached ') && line.endsWith(':443.'))).toHaveLength(1)
+				// microsandbox tunnels to the address the VM resolved; the proxy goes by the name in the TLS handshake.
+				expect(proxyLog).toEqual(['Reached registry.npmjs.org:443.'])
 			},
-			duration.of('15m').to('ms'),
+			buildTestTimeout.to('ms'),
+		)
+
+		test.skipIf(!buildsImagesItself)(
+			'builds two images asked for at once, one after the other',
+			async () => {
+				// Arrange
+				// Long enough that the first build still runs when the second is asked for.
+				const command = 'sleep 3'
+				const first = await startBuild(backend, { image, command, archiveName: 'first.tar', abortSignal: timeout(buildTimeout) })
+				await Promise.race([first.stepStarted, first.building])
+				let firstSettled = false
+				const markFirstSettled = () => {
+					firstSettled = true
+				}
+				first.building.then(markFirstSettled, markFirstSettled)
+
+				// Act
+				// A build starts by clearing what builds before it left, so it must not clear one that runs.
+				const second = await startBuild(backend, { image, command, archiveName: 'second.tar', abortSignal: timeout(buildTimeout) })
+				const secondStepStarted = second.stepStarted.then(() => firstSettled)
+
+				// Assert
+				await expect(Promise.all([first.building, second.building])).resolves.toEqual([undefined, undefined])
+				expect(await secondStepStarted).toBe(true)
+			},
+			imageTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -393,10 +482,9 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 					proxy,
 					context: scratch,
 					archive: path.join(scratch, 'image.tar'),
-					cpus: 1,
-					memoryMb: 1024,
+					...buildResources,
 					log: () => undefined,
-					abortSignal: timeout(duration.of('8m')),
+					abortSignal: timeout(buildTimeout),
 				})
 
 				// Assert
@@ -404,7 +492,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// The proxy refuses it; microsandbox already keeps the VM off the metadata address itself.
 				expect(proxyLog.filter((line) => line.startsWith('Reached '))).toEqual([])
 			},
-			duration.of('10m').to('ms'),
+			imageTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -428,17 +516,16 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 					context: scratch,
 					archive: path.join(scratch, 'image.tar'),
 					baseDigest: lookedUp.digest,
-					cpus: 1,
-					memoryMb: 1024,
+					...buildResources,
 					log: (line) => log.push(line),
-					abortSignal: timeout(duration.of('8m')),
+					abortSignal: timeout(buildTimeout),
 				})
 
 				// Assert
 				expect(log).toContain(`Pulling ${pinned}.`)
 				expect(await backend.hasImage(pinned, timeout())).toBe(false)
 			},
-			duration.of('10m').to('ms'),
+			imageTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -468,10 +555,9 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 					context: scratch,
 					archive: path.join(scratch, 'image.tar'),
 					baseDigest: lookedUp.digest,
-					cpus: 1,
-					memoryMb: 1024,
+					...buildResources,
 					log: () => undefined,
-					abortSignal: timeout(duration.of('8m')),
+					abortSignal: timeout(buildTimeout),
 				})
 
 				// Assert
@@ -480,7 +566,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect(answer.stdout).toBe('still here\n')
 				expect(await backend.hasImage(pinned, timeout())).toBe(true)
 			},
-			duration.of('10m').to('ms'),
+			imageTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -496,7 +582,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// Assert
 				await expect(settlesWithin(building, buildStops)).rejects.toThrow('Shutting down.')
 			},
-			duration.of('5m').to('ms'),
+			stopTestTimeout.to('ms'),
 		)
 
 		test.skipIf(!buildsImagesItself)(
@@ -505,7 +591,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// Arrange
 				const own = open()
 				onTestFinished(() => own.close(timeout()))
-				const { building } = await longBuild(own, image, timeout(duration.of('5m')))
+				const { building } = await longBuild(own, image, timeout(imageStep))
 
 				let buildSettled = false
 				building
@@ -523,7 +609,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect(buildSettled).toBe(true)
 				await expect(building).rejects.toThrow('The sandbox backend was closed.')
 			},
-			duration.of('5m').to('ms'),
+			stopTestTimeout.to('ms'),
 		)
 	})
 }

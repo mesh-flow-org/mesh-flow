@@ -75,21 +75,27 @@ List `nugetOrg` in the sandbox's `registries`, so `dotnet restore` in the sandbo
 
 ```ts
 // main.mts
-import { defineMeshFlow, dockerfile, userTrigger } from '@mesh-flow/core'
-import { nugetOrg } from '@mesh-flow/toolchain-dotnet'
+import { allowDebian, defineMeshFlow, dockerfile, userTrigger } from '@mesh-flow/core'
+import { allowDotnetInstall, nugetOrg } from '@mesh-flow/toolchain-dotnet'
 import { develop } from './workflows/develop.mts'
 
-// The Dockerfile installs the .NET SDK on a Node.js 26 image.
+// The Dockerfile installs the .NET SDK on a Node.js 26 image, with dotnet-install.sh.
 export default defineMeshFlow({
 	sandbox: dockerfile({
 		path: './Dockerfile',
 		registries: [nugetOrg],
+		network: [
+			allowDebian,
+			allowDotnetInstall,
+		],
 	}),
 	workflows: [
 		userTrigger(develop),
 	],
 })
 ```
+
+`registries` is for a run's restores. A Dockerfile build reaches only its `network`: `allowDotnetInstall` lets it install the SDK with `dotnet-install.sh`, and `allowNuget` lets it restore from nuget.org, such as for `dotnet tool install --global`.
 
 Restore reads below `/v3/`, `/v3-flatcontainer/`, `/v3-vulnerabilities/` and `/v3-index/`; nothing else on `api.nuget.org` is reachable.
 

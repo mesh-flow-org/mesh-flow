@@ -8,6 +8,7 @@ export interface EngineEventSource {
 	readonly onRunChange: (listener: (run: RunId) => void, abortSignal: AbortSignal) => void
 	readonly onSignInChange: (listener: (connector: string) => void, abortSignal: AbortSignal) => void
 	readonly onSessionChange: (listener: (connector: string) => void, abortSignal: AbortSignal) => void
+	/** Calls `listener` when a deploy starts or ends building a sandbox image, until `abortSignal` aborts. */
 	readonly onBuildingChange: (listener: () => void, abortSignal: AbortSignal) => void
 }
 

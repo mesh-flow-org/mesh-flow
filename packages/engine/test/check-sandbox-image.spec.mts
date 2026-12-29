@@ -1,8 +1,11 @@
-import type { SandboxBackend } from '@mesh-flow/sandbox'
+import type { SandboxBackend, SandboxSpecification } from '@mesh-flow/sandbox'
 import { temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { checkSandboxImage } from '../src/app/check-sandbox-image.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
+
+/** What every check here creates its sandbox with. */
+const specification: SandboxSpecification = { image: 'host', cpus: 1, memoryMb: 512 }
 
 describe('checkSandboxImage', () => {
 	test('rejects when cut short, rather than blaming the image', async ({ abortSignal }) => {
@@ -11,8 +14,8 @@ describe('checkSandboxImage', () => {
 		const controller = new AbortController()
 		const cutShort: SandboxBackend = {
 			...backend,
-			create: async (specification, createAbortSignal) => {
-				const sandbox = await backend.create(specification, createAbortSignal)
+			create: async (requested, createAbortSignal) => {
+				const sandbox = await backend.create(requested, createAbortSignal)
 				return {
 					...sandbox,
 					exec: () => {
@@ -24,12 +27,7 @@ describe('checkSandboxImage', () => {
 		}
 
 		// Act
-		const checking = checkSandboxImage(
-			cutShort,
-			{ image: 'host', cpus: 1, memoryMb: 512 },
-			hostSandboxLayout,
-			AbortSignal.any([abortSignal, controller.signal]),
-		)
+		const checking = checkSandboxImage(cutShort, specification, hostSandboxLayout, AbortSignal.any([abortSignal, controller.signal]))
 
 		// Assert
 		await expect(checking).rejects.toThrow('Shutting down.')
@@ -40,8 +38,8 @@ describe('checkSandboxImage', () => {
 		const backend = hostBackend(await temporaryDirectory())
 		const readOnlyApp: SandboxBackend = {
 			...backend,
-			create: async (specification, createAbortSignal) => {
-				const sandbox = await backend.create(specification, createAbortSignal)
+			create: async (requested, createAbortSignal) => {
+				const sandbox = await backend.create(requested, createAbortSignal)
 				return {
 					...sandbox,
 					exec: (command) =>
@@ -53,7 +51,7 @@ describe('checkSandboxImage', () => {
 		}
 
 		// Act
-		const problem = await checkSandboxImage(readOnlyApp, { image: 'host', cpus: 1, memoryMb: 512 }, hostSandboxLayout, abortSignal)
+		const problem = await checkSandboxImage(readOnlyApp, specification, hostSandboxLayout, abortSignal)
 
 		// Assert
 		expect(problem).toBe(
@@ -66,7 +64,7 @@ describe('checkSandboxImage', () => {
 		const backend = hostBackend(await temporaryDirectory())
 
 		// Act
-		const problem = await checkSandboxImage(backend, { image: 'host', cpus: 1, memoryMb: 512 }, hostSandboxLayout, abortSignal)
+		const problem = await checkSandboxImage(backend, specification, hostSandboxLayout, abortSignal)
 
 		// Assert
 		expect(problem).toBeUndefined()
