@@ -266,7 +266,7 @@ describe('sandboxImages', () => {
 			log: () => undefined,
 			findBuild: () =>
 				Promise.resolve(async ({ archive, proxy }) => {
-					sockets.push({ socket: proxy.socket, answered: await answers(proxy.socket) })
+					sockets.push({ socket: proxy.socket, answered: await listensOn(proxy.socket) })
 					await writeFile(archive, '')
 				}),
 			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
@@ -278,7 +278,7 @@ describe('sandboxImages', () => {
 
 		// Assert
 		expect(sockets.map(({ answered }) => answered)).toEqual([true])
-		expect(await answers(sockets[0]?.socket ?? '')).toBe(false)
+		expect(await listensOn(sockets[0]?.socket ?? '')).toBe(false)
 	})
 
 	test("builds with the backend's own builder when there is no Docker or Podman", async ({ abortSignal }) => {
@@ -447,7 +447,7 @@ describe('sandboxImages', () => {
 })
 
 /** Whether something listens on the socket or named pipe `socket`. */
-function answers(socket: string): Promise<boolean> {
+function listensOn(socket: string): Promise<boolean> {
 	const { promise, resolve } = Promise.withResolvers<boolean>()
 	const connection = connect(socket)
 	connection.once('connect', () => {

@@ -51,6 +51,9 @@ const stepRunsFor = duration.of('2s')
 /** The hash the image built from a Dockerfile is named by: any will do, as nothing else builds it. */
 const builtImageHash = 'e'.repeat(64)
 
+/** How long a test's build proxy may live: longer than any build test runs. */
+const buildProxyLifetime = duration.of('20m')
+
 function timeout(time = duration.of('1m')): AbortSignal {
 	return time.toAbortSignal()
 }
@@ -110,7 +113,7 @@ async function longBuild(backend: SandboxBackend, image: string, abortSignal: Ab
 	const { promise: stepStarted, resolve: markStepStarted } = Promise.withResolvers<undefined>()
 	const building = backend.buildImage({
 		dockerfile,
-		proxy: await testBuildProxy(),
+		proxy: await testBuildProxy(timeout(buildProxyLifetime)),
 		context: scratch,
 		archive: path.join(scratch, 'image.tar'),
 		cpus: 1,
@@ -330,7 +333,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				const reference = builtImageReference(builtImageHash)
 				const log: string[] = []
 				const proxyLog: string[] = []
-				const proxy = await testBuildProxy((line) => proxyLog.push(line))
+				const proxy = await testBuildProxy(timeout(buildProxyLifetime), (line) => proxyLog.push(line))
 
 				// Act
 				await step('build the image', () =>
@@ -382,7 +385,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 					`FROM ${image}\nRUN node -e "fetch('http://169.254.169.254/latest/meta-data/').then((response) => process.exit(response.ok ? 0 : 1))"\n`,
 				)
 				const proxyLog: string[] = []
-				const proxy = await testBuildProxy((line) => proxyLog.push(line))
+				const proxy = await testBuildProxy(timeout(buildProxyLifetime), (line) => proxyLog.push(line))
 
 				// Act
 				const building = backend.buildImage({
@@ -421,7 +424,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// Act
 				await backend.buildImage({
 					dockerfile,
-					proxy: await testBuildProxy(),
+					proxy: await testBuildProxy(timeout(buildProxyLifetime)),
 					context: scratch,
 					archive: path.join(scratch, 'image.tar'),
 					baseDigest: lookedUp.digest,
@@ -461,7 +464,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				// Act
 				await backend.buildImage({
 					dockerfile,
-					proxy: await testBuildProxy(),
+					proxy: await testBuildProxy(timeout(buildProxyLifetime)),
 					context: scratch,
 					archive: path.join(scratch, 'image.tar'),
 					baseDigest: lookedUp.digest,

@@ -1,0 +1,78 @@
+import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http'
+import { messageOf } from './message-of.mts'
+import type { ProxyContext } from './proxy-decision.mts'
+import { badGateway, badRequest, forbidden } from './proxy-status.mts'
+
+/** The port of a plain HTTP request that names none. */
+const httpPort = 80
+
+/** Headers that are for the proxy or this one connection, and never go on to the destination. */
+const hopByHopHeaders = new Set([
+	'connection',
+	'keep-alive',
+	'proxy-authenticate',
+	'proxy-authorization',
+	'proxy-connection',
+	'te',
+	'trailer',
+	'transfer-encoding',
+	'upgrade',
+])
+
+/**
+ * Forwards a plain HTTP request in absolute form, such as `GET http://deb.debian.org/debian/`, to
+ * the checked address of its host. The `Host` it sends is the one the URL names, which is the one
+ * checked, whatever the client's own `Host` said.
+ */
+export function forwardRequest(request: IncomingMessage, response: ServerResponse, context: ProxyContext): void {
+	const target = request.url ?? ''
+	const url = URL.canParse(target) ? new URL(target) : undefined
+	if (url?.protocol !== 'http:') {
+		response
+			.writeHead(badRequest, { 'content-type': 'text/plain' })
+			.end('Only CONNECT and plain HTTP requests in absolute form go through this proxy.\n')
+		return
+	}
+	const host = url.hostname.replace(/^\[(.*)\]$/, '$1')
+	const port = url.port === '' ? httpPort : Number(url.port)
+	void (async () => {
+		const decision = await context.decide(host, port)
+		if (response.destroyed || context.stopping.aborted) return
+		if ('refused' in decision) {
+			response
+				.writeHead(decision.status === 'forbidden' ? forbidden : badGateway, { 'content-type': 'text/plain' })
+				.end(`${decision.refused}\n`)
+			return
+		}
+		const gone = new AbortController()
+		response.once('close', () => {
+			gone.abort()
+		})
+		const [address] = decision.addresses
+		const upstream = httpRequest(
+			{
+				host: address,
+				port,
+				method: request.method,
+				path: `${url.pathname}${url.search}`,
+				headers: { ...endToEndHeaders(request.headers), host: url.host },
+				signal: AbortSignal.any([context.stopping, gone.signal]),
+			},
+			(upstreamResponse) => {
+				response.writeHead(upstreamResponse.statusCode ?? badGateway, endToEndHeaders(upstreamResponse.headers))
+				upstreamResponse.pipe(response)
+			},
+		)
+		upstream.on('error', (error) => {
+			if (!response.headersSent) response.writeHead(badGateway, { 'content-type': 'text/plain' })
+			response.end(`${messageOf(error)}\n`)
+		})
+		request.pipe(upstream)
+	})()
+}
+
+/** `headers` without the hop-by-hop ones, and without those its `connection` header names. */
+function endToEndHeaders(headers: IncomingHttpHeaders): IncomingHttpHeaders {
+	const named = new Set((headers.connection ?? '').split(',').map((name) => name.trim().toLowerCase()))
+	return Object.fromEntries(Object.entries(headers).filter(([name]) => !hopByHopHeaders.has(name) && !named.has(name)))
+}

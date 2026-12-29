@@ -1,71 +1,86 @@
-// mesh-flow-forwarder runs inside a build sandbox that has no network. It listens on a loopback
-// TCP address, which HTTP_PROXY and HTTPS_PROXY point at, and forwards each connection to a Unix
-// socket of the engine's build proxy, mounted into the sandbox. It has no logic of its own: what
-// a build may reach is the proxy's to decide.
+// Command mesh-flow-forwarder runs inside a build sandbox that has no network. It listens on a
+// loopback TCP address, which HTTP_PROXY and HTTPS_PROXY point at, and forwards each connection
+// to a Unix socket of the engine's build proxy, mounted into the sandbox. It has no logic of its
+// own: what a build may reach is the proxy's to decide.
 //
 //	mesh-flow-forwarder <listen address> <socket>
 //	mesh-flow-forwarder -wait <address> <timeout>
 //
-// With -wait it exits 0 once something listens on the address, or 1 when the timeout (a Go
-// duration, such as 10s) passes first.
+// With -wait it exits once something listens on the address, or with exitTimedOut when the
+// timeout (a Go duration, such as 10s) passes first.
 package main
 
 import (
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
+	"sync"
 	"time"
 )
 
-// How long apart -wait tries to connect.
+// waitInterval is how long apart -wait tries to connect.
 const waitInterval = 50 * time.Millisecond
 
+// The exit codes: something listens, the wait timed out, or the call isn't one the forwarder takes.
+const (
+	exitListening = 0
+	exitTimedOut  = 1
+	exitUsage     = 2
+)
+
 func main() {
-	if len(os.Args) == 4 && os.Args[1] == "-wait" {
-		os.Exit(wait(os.Args[2], os.Args[3]))
-	}
-	if len(os.Args) != 3 {
+	log.SetFlags(0)
+	arguments := os.Args[1:]
+	switch {
+	case len(arguments) == 3 && arguments[0] == "-wait":
+		os.Exit(wait(arguments[1], arguments[2]))
+	case len(arguments) == 2:
+		serve(arguments[0], arguments[1])
+	default:
 		fmt.Fprintln(os.Stderr, "usage: mesh-flow-forwarder <listen address> <socket> | -wait <address> <timeout>")
-		os.Exit(2)
+		os.Exit(exitUsage)
 	}
-	listener, err := net.Listen("tcp", os.Args[1])
+}
+
+// serve listens on address and forwards every connection to the socket, until it can't accept.
+func serve(address string, socket string) {
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		log.Fatal(err)
 	}
 	for {
 		connection, err := listener.Accept()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			log.Fatal(err)
 		}
-		go forward(connection, os.Args[2])
+		go forward(connection, socket)
 	}
 }
 
-// forward copies both ways between a connection and a new one to the socket, until either ends.
+// forward copies both ways between a connection and a new one to the socket, until both ends are done.
 func forward(connection net.Conn, socket string) {
 	defer connection.Close()
 	upstream, err := net.Dial("unix", socket)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		log.Print(err)
 		return
 	}
 	defer upstream.Close()
-	done := make(chan struct{}, 2)
+	var copying sync.WaitGroup
+	copying.Add(2)
 	go func() {
+		defer copying.Done()
 		_, _ = io.Copy(upstream, connection)
 		closeWrite(upstream)
-		done <- struct{}{}
 	}()
 	go func() {
+		defer copying.Done()
 		_, _ = io.Copy(connection, upstream)
 		closeWrite(connection)
-		done <- struct{}{}
 	}()
-	<-done
-	<-done
+	copying.Wait()
 }
 
 // closeWrite tells the other end that nothing more comes, where the connection can say so.
@@ -79,18 +94,18 @@ func closeWrite(connection net.Conn) {
 func wait(address string, timeout string) int {
 	limit, err := time.ParseDuration(timeout)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 2
+		log.Print(err)
+		return exitUsage
 	}
 	deadline := time.Now().Add(limit)
 	for time.Now().Before(deadline) {
 		connection, err := net.DialTimeout("tcp", address, waitInterval)
 		if err == nil {
 			_ = connection.Close()
-			return 0
+			return exitListening
 		}
 		time.Sleep(waitInterval)
 	}
-	fmt.Fprintf(os.Stderr, "nothing listens on %s after %s\n", address, timeout)
-	return 1
+	log.Printf("nothing listens on %s after %s", address, timeout)
+	return exitTimedOut
 }
