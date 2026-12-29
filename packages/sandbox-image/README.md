@@ -3,7 +3,7 @@
 Sandbox images from a Dockerfile in a mesh-flow app. An app whose sandbox is `dockerfile({ path })` (from `@mesh-flow/core`) has its image built by the engine, so no image has to be pushed to a registry first. This package holds what the build and the engine share about it:
 
 - `readDockerfile(text)` reads a Dockerfile into its base image and steps, or into its problems: every line outside the subset that every sandbox backend builds the same;
-- `contextFiles(directory, dockerfile, abortSignal)` finds the files of the build context that the `COPY` steps take, without what `.dockerignore` leaves out. Patterns match as Docker's do, names that start with a `.` too, and a symbolic link a `COPY` would take is refused, also a folder on its way. Only the context's own `.dockerignore` is read, not one named after the Dockerfile;
+- `contextFiles(directory, dockerfile, abortSignal)` finds the files of the build context that the `COPY` steps take, without what `.dockerignore` leaves out. Patterns match as Docker's do, names that start with a `.` too, and a symbolic link a `COPY` would take is refused, also a folder on its way. Only the context's own `.dockerignore` is read, not one named after the Dockerfile, and it's read as Docker does on Linux, whatever the machine;
 - `copyPatternMatches(directory, source, abortSignal)` gives what one `COPY` pattern matches in the context, as paths, so a build can copy each, also a name that starts with a `.`;
 - `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice;
 - `writeOciArchive(options)` packs a built root filesystem as an OCI archive with one layer, what every sandbox backend imports.
@@ -40,10 +40,10 @@ const dockerfileText = await readFile('sandbox/Dockerfile', 'utf8')
 const reading = readDockerfile(dockerfileText)
 if (!reading.success) throw new Error(reading.problems.join('\n'))
 
-const reached = await contextFiles('sandbox', reading.dockerfile, abortSignal)
-if (!reached.success) throw new Error(reached.problems.join('\n'))
+const contextReading = await contextFiles('sandbox', reading.dockerfile, abortSignal)
+if (!contextReading.success) throw new Error(contextReading.problems.join('\n'))
 
-const hash = await imageSourceHash(dockerfileText, reached.files, abortSignal)
+const hash = await imageSourceHash(dockerfileText, contextReading.files, abortSignal)
 ```
 
 ## The base image

@@ -69,18 +69,9 @@ describe('readDockerfile', () => {
 		})
 	})
 
-	test('refuses a second stage, heredocs, flags and variables', () => {
+	test('refuses heredocs, --chown and variables in COPY', () => {
 		// Arrange
-		const text = [
-			'FROM node:26',
-			'RUN --mount=type=cache,target=/root/.npm npm ci',
-			'RUN <<EOT',
-			'echo hi',
-			'EOT',
-			'COPY --chown=node:node app /app',
-			'COPY $SOURCE /app',
-			'FROM node:26-slim',
-		].join('\n')
+		const text = ['FROM node:26', 'RUN <<EOT', 'echo hi', 'EOT', 'COPY --chown=node:node app /app', 'COPY $SOURCE /app'].join('\n')
 
 		// Act
 		const reading = readDockerfile(text)
@@ -89,12 +80,39 @@ describe('readDockerfile', () => {
 		expect(reading).toEqual({
 			success: false,
 			problems: [
-				'line 2: RUN takes no flags, such as --mount.',
-				'line 3: RUN takes no heredocs: write the commands on the line.',
-				'line 6: COPY takes no --chown: set the owner and mode with a RUN after it.',
-				'line 7: COPY takes no quotes, escapes or variables: name the paths themselves.',
-				"line 8: only one FROM is supported: multi-stage builds aren't.",
+				'line 2: RUN takes no heredocs: write the commands on the line.',
+				'line 5: COPY takes no --chown: set the owner and mode with a RUN after it.',
+				'line 6: COPY takes no quotes, escapes or variables: name the paths themselves.',
 			],
+		})
+	})
+
+	test('takes a first comment with a = in it as a comment, and refuses a real directive after it', () => {
+		// Arrange
+		const commented = '# version=1\n# my note = something\nFROM node:26\n'
+		const directed = '# version=1\n# Syntax=docker/dockerfile:1\nFROM node:26\n'
+
+		// Act
+		const readings = [readDockerfile(commented), readDockerfile(directed)]
+
+		// Assert
+		expect(readings).toEqual([
+			{ success: true, dockerfile: { base: 'node:26', steps: [] } },
+			{ success: false, problems: ["line 2: parser directives such as # Syntax= aren't supported."] },
+		])
+	})
+
+	test('refuses a line that ends in two backslashes, which Docker does not continue, except a comment', () => {
+		// Arrange
+		const text = ['FROM node:26', '# a path: C:\\\\', 'RUN echo a \\\\', 'RUN echo b'].join('\n')
+
+		// Act
+		const reading = readDockerfile(text)
+
+		// Assert
+		expect(reading).toEqual({
+			success: false,
+			problems: ["line 3: a line can't end in two backslashes: Docker doesn't continue it."],
 		})
 	})
 

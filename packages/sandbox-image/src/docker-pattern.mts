@@ -1,0 +1,90 @@
+/** Characters that make a path a pattern: the wildcards, a class, and the escape character. */
+const patternCharacters = /[*?[\\]/
+
+/** Characters a regular expression reads as something else than themselves. */
+const regularExpressionCharacters = /[\\^$.*+?()[\]{}|]/g
+
+/** What stands for any number of folders, or for everything, as a whole part of a pattern. */
+const anyFolders = '**'
+
+/**
+ * Whether a path, with `/` between folders, is what the pattern `pattern` matches, as Docker reads
+ * a `.dockerignore` rule on Linux: `*`, `?` and classes such as `[a-z]` within one name, also at a
+ * `.` it starts with, `**` across folders, and `\` before a character that stands for itself. All
+ * else stands for itself, parentheses and braces too, and upper and lower case differ. The same on
+ * every machine. `undefined` when the pattern has a class that isn't one.
+ */
+export function dockerPatternMatcher(pattern: string): ((relative: string) => boolean) | undefined {
+	let source = ''
+	let index = 0
+	while (index < pattern.length) {
+		const rest = pattern.slice(index)
+		const part = patternPart(rest)
+		if (part === undefined) return undefined
+		source += part.source
+		index += part.length
+	}
+	try {
+		const expression = new RegExp(`^${source}$`, 'su')
+		return (relative) => expression.test(relative)
+	} catch {
+		// A class with its range the wrong way around, such as [z-a].
+		return undefined
+	}
+}
+
+/**
+ * The folder a pattern starts in: its first parts, up to the first with a wildcard, a class or an
+ * escape. `''` when that is the first one, and the whole pattern when it's a plain path.
+ */
+export function patternStart(pattern: string): string {
+	const parts = pattern.split('/')
+	const firstPattern = parts.findIndex((part) => patternCharacters.test(part))
+	return (firstPattern === -1 ? parts : parts.slice(0, firstPattern)).join('/')
+}
+
+/** A stretch of a pattern: how long it is, and the regular expression that matches the same. */
+interface PatternPart {
+	readonly length: number
+	readonly source: string
+}
+
+/** What `rest` of a pattern starts with, or `undefined` when that is a class that isn't one. */
+function patternPart(rest: string): PatternPart | undefined {
+	const character = String.fromCodePoint(rest.codePointAt(0) ?? 0)
+	if (rest.startsWith(anyFolders)) {
+		const length = rest.startsWith(`${anyFolders}/`) ? anyFolders.length + 1 : anyFolders.length
+		return { length, source: length === rest.length ? '.*' : '(?:.*/)?' }
+	}
+	if (character === '*') return { length: 1, source: '[^/]*' }
+	if (character === '?') return { length: 1, source: '[^/]' }
+	if (character === '[') return classPart(rest)
+	if (character === '\\' && rest.length > 1) {
+		const escaped = String.fromCodePoint(rest.codePointAt(1) ?? 0)
+		return { length: 1 + escaped.length, source: literal(escaped) }
+	}
+	return { length: character.length, source: literal(character) }
+}
+
+/** A class of characters, such as `[abc]`, `[a-z]` or `[^a]`, and what's escaped in it. */
+const characterClass = /^\[(\^|(?!\^))((?:\\.|[^\]\\])+)\]/su
+
+/** One character of a class, as written, or a `-` between two. */
+const classCharacter = /\\(.)|(.)/gsu
+
+/** The class `rest` starts with, or `undefined` when it isn't closed or is empty. */
+function classPart(rest: string): PatternPart | undefined {
+	const [whole, negated = '', content = ''] = characterClass.exec(rest) ?? []
+	if (whole === undefined) return undefined
+	const characters = content.replace(classCharacter, (_match, escaped: string | undefined, plain: string | undefined) => {
+		// An escaped - is itself, where a plain one makes a range.
+		if (escaped !== undefined) return escaped === '-' ? String.raw`\-` : literal(escaped)
+		return plain === '-' ? '-' : literal(plain ?? '')
+	})
+	return { length: whole.length, source: `(?!/)[${negated}${characters}]` }
+}
+
+/** The regular expression that matches just `text`. */
+function literal(text: string): string {
+	return text.replace(regularExpressionCharacters, String.raw`\$&`)
+}
