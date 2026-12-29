@@ -29,7 +29,7 @@ describe('buildNetworkCheck', () => {
 		// Assert
 		expect(checked).toEqual({
 			allowed: false,
-			reason: 'legacy.example.org is denied by the `network` of `dockerfile()`, and a deny wins over an allow.',
+			reason: 'legacy.example.org is denied by the `build.network` of `dockerfile()`, and a deny wins over an allow.',
 		})
 	})
 
@@ -43,7 +43,7 @@ describe('buildNetworkCheck', () => {
 		// Assert
 		expect(checked).toEqual({
 			allowed: false,
-			reason: "example.com isn't allowed by the `network` of `dockerfile()`: allow('example.com') lets a build reach it.",
+			reason: "example.com isn't allowed by the `build.network` of `dockerfile()`: allow('example.com') lets a build reach it.",
 		})
 	})
 
@@ -57,7 +57,7 @@ describe('buildNetworkCheck', () => {
 		// Assert
 		expect(checked).toEqual({
 			allowed: false,
-			reason: "93.184.215.14 isn't a host name, and the `network` of `dockerfile()` allows hosts by name: reach it by its name.",
+			reason: "93.184.215.14 isn't a host name, and the `build.network` of `dockerfile()` allows hosts by name: reach it by its name.",
 		})
 	})
 
@@ -69,6 +69,9 @@ describe('buildNetworkCheck', () => {
 		const checked = check('deb.debian.org', httpsPort)
 
 		// Assert
-		expect(checked).toEqual({ allowed: false, reason: "the app's `dockerfile()` has `network: []`, so a build reaches nothing." })
+		expect(checked).toEqual({
+			allowed: false,
+			reason: "the app's `dockerfile()` has `build: { network: [] }`, so a build reaches nothing.",
+		})
 	})
 })

@@ -287,7 +287,7 @@ describe('sandboxImages', () => {
 
 		// Assert
 		expect(statuses).toEqual([403])
-		expect(lines).toContain("Refused localhost:9: the app's `dockerfile()` has `network: []`, so a build reaches nothing.")
+		expect(lines).toContain("Refused localhost:9: the app's `dockerfile()` has `build: { network: [] }`, so a build reaches nothing.")
 	})
 
 	test('fails a build with each refusal of its network once, as a step that fails for want of a host only says it failed', async ({
@@ -310,7 +310,7 @@ describe('sandboxImages', () => {
 		// Assert
 		await expect(preparing).rejects.toThrow(
 			new Error(
-				"Line 2 of the Dockerfile failed: it exited with 22.\nWhat the build's network refused:\nRefused localhost:9: the app's `dockerfile()` has `network: []`, so a build reaches nothing.",
+				"Line 2 of the Dockerfile failed: it exited with 22.\nWhat the build's network refused:\nRefused localhost:9: the app's `dockerfile()` has `build: { network: [] }`, so a build reaches nothing.",
 			),
 		)
 	})

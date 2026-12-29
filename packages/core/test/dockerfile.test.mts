@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { allowDebian } from '../src/app/allow-debian.mts'
 import { allow, deny } from '../src/app/build-network.mts'
+import { defaultBuildNetwork } from '../src/app/default-build-network.mts'
 import { dockerfile } from '../src/app/dockerfile.mts'
 
 describe('dockerfile', () => {
@@ -27,7 +28,7 @@ describe('dockerfile', () => {
 
 	test('takes a context, resources and an empty network of its own', () => {
 		// Arrange
-		const options = { path: './sandbox/../sandbox/Dockerfile', context: './', cpus: 4, memoryMb: 4096, network: [] }
+		const options = { path: './sandbox/../sandbox/Dockerfile', cpus: 4, memoryMb: 4096, build: { context: './', network: [] } }
 
 		// Act
 		const sandbox = dockerfile(options)
@@ -42,9 +43,35 @@ describe('dockerfile', () => {
 		})
 	})
 
+	test('keeps the default of the build option it is not given', () => {
+		// Arrange
+		const builds = [{}, { context: './' }, { network: [] }]
+
+		// Act
+		const sandboxes = builds.map((build) => dockerfile({ path: './sandbox/Dockerfile', build }))
+
+		// Assert
+		expect(sandboxes.map(({ dockerfile: { context }, network }) => ({ context, network }))).toEqual([
+			{ context: 'sandbox', network: defaultBuildNetwork },
+			{ context: '.', network: defaultBuildNetwork },
+			{ context: 'sandbox', network: [] },
+		])
+	})
+
+	test('names the build option it refuses', () => {
+		// Arrange
+		const build = { context: 'sandbox' }
+
+		// Act
+		const making = () => dockerfile({ path: './Dockerfile', build })
+
+		// Assert
+		expect(making).toThrow("dockerfile's build.context starts with ./, as a path relative to the app's folder: sandbox")
+	})
+
 	test("refuses paths outside the app's folder", () => {
 		// Arrange
-		const outside = [{ path: './../Dockerfile' }, { path: './Dockerfile', context: './sandbox/../..' }]
+		const outside = [{ path: './../Dockerfile' }, { path: './Dockerfile', build: { context: './sandbox/../..' } }]
 
 		// Act
 		const refusals = outside.map((options) => () => dockerfile(options))
@@ -62,7 +89,6 @@ describe('dockerfile', () => {
 			{ path: '~/Dockerfile' },
 			{ path: '../Dockerfile' },
 			{ path: 'C:\\app\\Dockerfile' },
-			{ path: './Dockerfile', context: 'sandbox' },
 		]
 
 		// Act
@@ -88,7 +114,7 @@ describe('dockerfile', () => {
 		const network = [{ kind: 'allow', hosts: ['Deb.debian.org'] }] as const
 
 		// Act
-		const defining = () => dockerfile({ path: './Dockerfile', network })
+		const defining = () => dockerfile({ path: './Dockerfile', build: { network } })
 
 		// Assert
 		expect(defining).toThrow('allow: "Deb.debian.org" is in upper case: write it as deb.debian.org.')
@@ -99,7 +125,7 @@ describe('dockerfile', () => {
 		const network = [allowDebian, allow('*.example.org', 'mirror.example.com'), deny('legacy.example.org')]
 
 		// Act
-		const sandbox = dockerfile({ path: './Dockerfile', network })
+		const sandbox = dockerfile({ path: './Dockerfile', build: { network } })
 
 		// Assert
 		expect(sandbox.network).toEqual([

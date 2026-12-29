@@ -4,24 +4,13 @@ import { allow, deny } from './build-network.mts'
 import { defaultBuildNetwork } from './default-build-network.mts'
 import { defaultCpus, defaultMemoryMb } from './sandbox-defaults.mts'
 
-/** The sandbox of {@link dockerfile}: a Dockerfile in the app's repository and what the sandbox may use. */
-export interface DockerfileOptions {
+/** How the image of {@link dockerfile} is built. */
+export interface DockerfileBuildOptions {
 	/**
-	 * The Dockerfile, relative to the app's folder (where its `package.json` is) and in it, such as
-	 * `./Dockerfile` or `./sandbox/Dockerfile`. Its image needs Node.js 26 or newer.
+	 * The folder the Dockerfile's `COPY` steps copy from, relative to the app's folder, such as
+	 * `./`. Default: the Dockerfile's folder.
 	 */
-	readonly path: string
-	/** The folder its `COPY` steps copy from, relative to the app's folder, such as `./`. Default: the Dockerfile's folder. */
 	readonly context?: string
-	/** The CPUs the sandbox gets. Default: 2. */
-	readonly cpus?: number
-	/** The sandbox's memory, in MB. Default: 2048. */
-	readonly memoryMb?: number
-	/**
-	 * The package registries a run restores from, as for `image`: public ones, such as
-	 * `nugetOrg` from `@mesh-flow/toolchain-dotnet`, and a connector's own. Default: none.
-	 */
-	readonly registries?: readonly PackageRegistry[]
 	/**
 	 * The hosts the build's `RUN` steps may reach, as `allow` and `deny` rules, such as
 	 * `[allowDebian, allowNpm, allow('*.example.org'), deny('legacy.example.org')]`. A deny wins
@@ -32,17 +21,37 @@ export interface DockerfileOptions {
 	readonly network?: readonly BuildNetworkRule[]
 }
 
+/** The sandbox of {@link dockerfile}: a Dockerfile in the app's repository and what the sandbox may use. */
+export interface DockerfileOptions {
+	/**
+	 * The Dockerfile, relative to the app's folder (where its `package.json` is) and in it, such as
+	 * `./Dockerfile` or `./sandbox/Dockerfile`. Its image needs Node.js 26 or newer.
+	 */
+	readonly path: string
+	/** The CPUs the sandbox gets, also while its image is built. Default: 2. */
+	readonly cpus?: number
+	/** The sandbox's memory, in MB, also while its image is built. Default: 2048. */
+	readonly memoryMb?: number
+	/**
+	 * The package registries a run restores from, as for `image`: public ones, such as
+	 * `nugetOrg` from `@mesh-flow/toolchain-dotnet`, and a connector's own. Default: none.
+	 */
+	readonly registries?: readonly PackageRegistry[]
+	/** What only counts while the image is built, not for the runs in it. */
+	readonly build?: DockerfileBuildOptions
+}
+
 /**
  * Runs the app in a sandbox built from a Dockerfile in its repository, so no image has to be pushed
  * to a registry first. `mesh-flow build` checks the Dockerfile and packs it with the files its
  * `COPY` steps take; the engine builds the image when the app is deployed, and again only when
- * the Dockerfile, those files, the base image or the `network` change.
+ * the Dockerfile, those files, the base image or `build.network` change.
  *
  * The Dockerfile is for installing software, and keeps to what every sandbox backend builds the
  * same: one `FROM`, then `RUN`, `COPY`, `WORKDIR`, `USER`, `ENV` and `ARG`, without flags or
- * heredocs. It's passed no build arguments and no secrets. Its `RUN` steps reach only the hosts its
- * `network` allows, through the engine's build proxy. The sandbox itself has no network, as with
- * `image`: package managers restore through the gateway from the registries listed here.
+ * heredocs. It's passed no build arguments and no secrets. Its `RUN` steps reach only the hosts
+ * `build.network` allows, through the engine's build proxy. The sandbox itself has no network, as
+ * with `image`: package managers restore through the gateway from the registries listed here.
  *
  * ```ts
  * import { allowNuget, nugetOrg } from '@mesh-flow/toolchain-dotnet'
@@ -52,10 +61,12 @@ export interface DockerfileOptions {
  * 		path: './Dockerfile',
  * 		memoryMb: 4096,
  * 		registries: [nugetOrg],
- * 		network: [
- * 			allowDebian,
- * 			allowNuget,
- * 		],
+ * 		build: {
+ * 			network: [
+ * 				allowDebian,
+ * 				allowNuget,
+ * 			],
+ * 		},
  * 	}),
  * 	workflows: [
  * 		userTrigger(develop),
@@ -65,14 +76,15 @@ export interface DockerfileOptions {
  */
 export function dockerfile(options: DockerfileOptions): DockerfileSandboxDescription {
 	const dockerfilePath = appRelative(options.path, 'path')
-	const context = options.context === undefined ? path.posix.dirname(dockerfilePath) : appRelative(options.context, 'context')
+	const { context, network = defaultBuildNetwork } = options.build ?? {}
+	const contextPath = context === undefined ? path.posix.dirname(dockerfilePath) : appRelative(context, 'build.context')
 	return Object.freeze({
-		dockerfile: Object.freeze({ path: dockerfilePath, context }),
+		dockerfile: Object.freeze({ path: dockerfilePath, context: contextPath }),
 		cpus: options.cpus ?? defaultCpus,
 		memoryMb: options.memoryMb ?? defaultMemoryMb,
 		registries: Object.freeze(uniqueRegistries(options.registries ?? [])),
 		// Checked again, so a rule written by hand, not with allow() or deny(), throws here as theirs do.
-		network: Object.freeze((options.network ?? defaultBuildNetwork).map((rule) => (rule.kind === 'allow' ? allow : deny)(...rule.hosts))),
+		network: Object.freeze(network.map((rule) => (rule.kind === 'allow' ? allow : deny)(...rule.hosts))),
 	})
 }
 

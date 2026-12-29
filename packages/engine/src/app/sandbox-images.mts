@@ -111,7 +111,7 @@ const removeTimeout = duration.of('1m')
 /**
  * Builds the sandbox images of Dockerfile apps on deploy, one at a time, and imports them into the
  * backend. An image is known by the hash of its Dockerfile and files, from the build, the digest
- * its base image's tag points at now and its `network`, so it's built again when any of them
+ * its base image's tag points at now and its `build.network`, so it's built again when any of them
  * changes and never otherwise, unless asked to rebuild. When the digest can't be looked up, the
  * last image built from the same Dockerfile, files and network is used. A built image has to run
  * Node.js 26 or newer, or the deploy fails.

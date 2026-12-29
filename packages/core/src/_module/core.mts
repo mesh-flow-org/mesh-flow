@@ -15,7 +15,7 @@ export { allow, deny } from '../app/build-network.mts'
 export { defaultBuildNetwork } from '../app/default-build-network.mts'
 export { defineMeshFlow, type MeshFlowApp, type MeshFlowOptions } from '../app/define-mesh-flow.mts'
 export { describeApp } from '../app/describe-app.mts'
-export { dockerfile, type DockerfileOptions } from '../app/dockerfile.mts'
+export { dockerfile, type DockerfileBuildOptions, type DockerfileOptions } from '../app/dockerfile.mts'
 export { image, type ImageOptions } from '../app/image.mts'
 export {
 	anthropicClaude,
