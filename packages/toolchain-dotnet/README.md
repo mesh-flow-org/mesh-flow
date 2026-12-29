@@ -85,8 +85,8 @@ export default defineMeshFlow({
 		path: './Dockerfile',
 		registries: [nugetOrg],
 		network: [
-			allowDebian(),
-			allowDotnetInstall(),
+			allowDebian,
+			allowDotnetInstall,
 		],
 	}),
 	workflows: [
@@ -95,7 +95,7 @@ export default defineMeshFlow({
 })
 ```
 
-`registries` is for a run's restores. A Dockerfile build reaches only its `network`: `allowDotnetInstall()` lets it install the SDK with `dotnet-install.sh`, and `allowNuget()` lets it restore from nuget.org, such as for `dotnet tool install --global`.
+`registries` is for a run's restores. A Dockerfile build reaches only its `network`: `allowDotnetInstall` lets it install the SDK with `dotnet-install.sh`, and `allowNuget` lets it restore from nuget.org, such as for `dotnet tool install --global`.
 
 Restore reads below `/v3/`, `/v3-flatcontainer/`, `/v3-vulnerabilities/` and `/v3-index/`; nothing else on `api.nuget.org` is reachable.
 

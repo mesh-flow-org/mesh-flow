@@ -24,10 +24,10 @@ export interface DockerfileOptions {
 	readonly registries?: readonly PackageRegistry[]
 	/**
 	 * The hosts the build's `RUN` steps may reach, as `allow` and `deny` rules, such as
-	 * `[allowDebian(), allowNpm(), allow('*.example.org'), deny('legacy.example.org')]`. A deny wins
+	 * `[allowDebian, allowNpm, allow('*.example.org'), deny('legacy.example.org')]`. A deny wins
 	 * over an allow. This machine and its local networks are never reached. `[]`: no network for
 	 * them at all. Default: the package sources of Debian, Ubuntu and Alpine
-	 * (`allowDebian()`, `allowUbuntu()`, `allowAlpine()`).
+	 * (`allowDebian`, `allowUbuntu`, `allowAlpine`).
 	 */
 	readonly network?: readonly BuildNetworkRule[]
 }
@@ -53,8 +53,8 @@ export interface DockerfileOptions {
  * 		memoryMb: 4096,
  * 		registries: [nugetOrg],
  * 		network: [
- * 			allowDebian(),
- * 			allowNuget(),
+ * 			allowDebian,
+ * 			allowNuget,
  * 		],
  * 	}),
  * 	workflows: [
@@ -72,7 +72,7 @@ export function dockerfile(options: DockerfileOptions): DockerfileSandboxDescrip
 		memoryMb: options.memoryMb ?? defaultMemoryMb,
 		registries: Object.freeze(uniqueRegistries(options.registries ?? [])),
 		// Checked again, so a rule written by hand, not with allow() or deny(), throws here as theirs do.
-		network: Object.freeze((options.network ?? defaultBuildNetwork()).map((rule) => (rule.kind === 'allow' ? allow : deny)(...rule.hosts))),
+		network: Object.freeze((options.network ?? defaultBuildNetwork).map((rule) => (rule.kind === 'allow' ? allow : deny)(...rule.hosts))),
 	})
 }
 

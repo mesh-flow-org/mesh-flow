@@ -175,8 +175,8 @@ export default defineMeshFlow({
 			}),
 		],
 		network: [
-			allowDebian(),
-			allowDotnetInstall(),
+			allowDebian,
+			allowDotnetInstall,
 		],
 	}),
 	workflows: [

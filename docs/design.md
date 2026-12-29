@@ -331,8 +331,8 @@ export default defineMeshFlow({
   resolves it, then checks the addresses and refuses this machine and its local networks, such as
   the cloud's metadata address, so hosts and addresses can be scanned and blocked as tool calls
   are. It reaches only the hosts `dockerfile({ network })` allows: `allow` and `deny` rules of host
-  names and `*.` patterns, a deny winning, with named lists such as `allowDebian()` and a
-  toolchain's `allowNpm()`. Without `network`, the package sources of Debian, Ubuntu and Alpine;
+  names and `*.` patterns, a deny winning, with named lists such as `allowDebian` and a
+  toolchain's `allowNpm`. Without `network`, the package sources of Debian, Ubuntu and Alpine;
   with `network: []`, nothing. A backend that tunnels to an address, as microsandbox does, is
   checked by the name in the TLS ClientHello or HTTP `Host`, which the proxy resolves and connects
   to itself. Only those first bytes are read, so an allowed name reaches its servers, and on a

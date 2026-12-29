@@ -8,6 +8,4 @@ import { allowUbuntu } from './allow-ubuntu.mts'
  * images' systems, Debian, Ubuntu and Alpine, so their package manager installs software, and
  * nothing else.
  */
-export function defaultBuildNetwork(): readonly BuildNetworkRule[] {
-	return [allowDebian(), allowUbuntu(), allowAlpine()]
-}
+export const defaultBuildNetwork: readonly BuildNetworkRule[] = Object.freeze([allowDebian, allowUbuntu, allowAlpine])

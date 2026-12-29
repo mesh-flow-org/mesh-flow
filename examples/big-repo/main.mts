@@ -26,7 +26,7 @@ export default defineMeshFlow({
 		registries: [nugetOrg, awsCodeArtifacts],
 		// Its build installs ICU with apt-get and the .NET SDK with dotnet-install.sh, and may install
 		// a global npm tool, such as one a repository's scripts need.
-		network: [allowDebian(), allowDotnetInstall(), allowNpm()],
+		network: [allowDebian, allowDotnetInstall, allowNpm],
 	}),
 	// The agents run on the team's LiteLLM proxy first, which lists its own models, then on GitHub
 	// Copilot, once the gateway can exchange a GitHub sign-in for its token (#65). Each user sets

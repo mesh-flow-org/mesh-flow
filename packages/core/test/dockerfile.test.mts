@@ -96,7 +96,7 @@ describe('dockerfile', () => {
 
 	test('takes the network rules it is given, in their order', () => {
 		// Arrange
-		const network = [allowDebian(), allow('*.example.org', 'mirror.example.com'), deny('legacy.example.org')]
+		const network = [allowDebian, allow('*.example.org', 'mirror.example.com'), deny('legacy.example.org')]
 
 		// Act
 		const sandbox = dockerfile({ path: './Dockerfile', network })
