@@ -5,7 +5,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { duration } from '@mesh-flow/duration'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
-import { describe, expect } from 'vitest'
+import { describe, expect, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { writeOciArchive } from '../src/oci-archive.mts'
 import { ociBlobPath } from '../src/oci-blob.mts'
@@ -71,6 +71,26 @@ describe('writeOciArchive', () => {
 
 		// Assert
 		expect(await outcome).toBe(`The image's layer ${pipe} isn't a file.`)
+	})
+
+	test.runIf(process.platform === 'win32')("packs with Git's tar, which takes a drive letter for a host", async ({ abortSignal }) => {
+		// Arrange
+		const { directory, archive } = await packing()
+		const layer = path.join(directory, 'layer.tar')
+		await writeFile(layer, 'a layer')
+		const gitTools = path.join(process.env['ProgramFiles'] ?? '', 'Git', 'usr', 'bin')
+		vi.stubEnv('PATH', `${gitTools}${path.delimiter}${process.env['PATH'] ?? ''}`)
+		onTestFinished(() => {
+			vi.unstubAllEnvs()
+		})
+		const { stdout: version } = await run('tar', ['--version'], { signal: abortSignal })
+
+		// Act
+		const outcome = await outcomeOf(writeOciArchive({ layer, ...start, archive, abortSignal }))
+
+		// Assert
+		expect(version).toContain('GNU tar')
+		expect(outcome).toBe('packed')
 	})
 
 	test('writes an OCI layout whose index, manifest and config name their blobs by digest', async ({ abortSignal }) => {
