@@ -8,7 +8,7 @@ import { openDeployment, type DeploymentVersion } from '../src/app/deployment.mt
 import { sandboxImages, type BuildImage } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { Engine } from '../src/engine/engine.mts'
-import type { RunStatus } from '../src/runs/run-record.mts'
+import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore, type RunStore } from '../src/runs/run-store.mts'
 import { closeDeadlines } from './support/close-deadlines.mts'
 import { countingBuild, dockerfileApp, firstSourceHash, pinnedDigest, secondSourceHash } from './support/dockerfile-app.mts'
@@ -33,17 +33,19 @@ const emptyArchive = ''
 interface OpenEngineOptions {
 	/** The build each deploy runs. Default: one that writes an empty archive. */
 	readonly build?: BuildImage
+	/** The engine's home. Default: a new one. */
+	readonly directory?: string
 	/** Changes the run store the engine saves to, such as to make saves fail. */
 	readonly wrapStore?: (runs: RunStore) => RunStore
 }
 
-/** An engine on the host backend whose deploys build Dockerfile images, closed when the test ends. */
-async function openEngine(
+/** A deployment in `directory` that builds its images with `build` for `backend`, closed when the test ends. */
+async function openImageDeployment(
 	backend: SandboxBackend,
+	directory: string,
 	abortSignal: AbortSignal,
-	{ build = countingBuild().build, wrapStore = (runs) => runs }: OpenEngineOptions = {},
+	build: BuildImage = countingBuild().build,
 ) {
-	const directory = await temporaryDirectory()
 	const images = sandboxImages({
 		layout: hostSandboxLayout,
 		backend,
@@ -54,22 +56,33 @@ async function openEngine(
 	})
 	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 	onTestFinished(() => deployment.close())
+	return deployment
+}
+
+/** An engine on the host backend whose deploys build Dockerfile images, closed when the test ends. */
+async function openEngine(
+	backend: SandboxBackend,
+	abortSignal: AbortSignal,
+	{ build, directory, wrapStore = (runs) => runs }: OpenEngineOptions = {},
+) {
+	const home = directory ?? (await temporaryDirectory())
+	const deployment = await openImageDeployment(backend, home, abortSignal, build)
 	const engine = await Engine.open(
-		{ backend, store: wrapStore(openRunStore(path.join(directory, 'runs'))), deployment, layout: hostSandboxLayout },
+		{ backend, store: wrapStore(openRunStore(path.join(home, 'runs'))), deployment, layout: hostSandboxLayout },
 		abortSignal,
 	)
 	onTestFinished(() => engine.close(closeDeadlines()))
 	const deploy = async (hash: string) =>
 		withPackedApp(await dockerfileApp(broken, hash), (tarball) => deployment.deploy(tarball, abortSignal), abortSignal)
-	return { engine, deploy }
+	return { engine, deployment, deploy }
 }
 
-/** `runs`, except that saving an archived record fails, as on a full disk. */
-function failingArchive(runs: RunStore): RunStore {
+/** `runs`, except that saving a record `fails` is true for fails, as on a full disk. */
+function failingSaves(runs: RunStore, fails: (record: RunRecord) => boolean): RunStore {
 	return {
 		...runs,
 		save: async (record) => {
-			if (record.archivedAt !== undefined) throw new Error('The disk is full.')
+			if (fails(record)) throw new Error('The disk is full.')
 			await runs.save(record)
 		},
 	}
@@ -137,20 +150,43 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 	test("keeps a run's image when archiving it isn't saved, and leaves the run as it was", async ({ abortSignal }) => {
 		// Arrange
 		const backend = hostBackend(path.join(await temporaryDirectory(), 'sandboxes'))
-		const { engine, deploy } = await openEngine(backend, abortSignal, { wrapStore: failingArchive })
+		const { engine, deploy } = await openEngine(backend, abortSignal, {
+			wrapStore: (runs) => failingSaves(runs, (record) => record.archivedAt !== undefined),
+		})
 		const first = await deploy(firstSourceHash)
 		const run = await engine.startRun({ ...userRun('broken'), abortSignal })
 		await untilStatus(engine, run.id, 'failed')
 		await deploy(secondSourceHash)
 
 		// Act
-		const archiving = engine.archive(run.id, abortSignal)
-		await expect(archiving).rejects.toThrow('The disk is full.')
+		const [archiving] = await Promise.allSettled([engine.archive(run.id, abortSignal)])
 		const third = await deploy(thirdSourceHash)
 
 		// Assert
+		expect(archiving).toMatchObject({ status: 'rejected', reason: { message: 'The disk is full.' } })
 		expect(engine.get(run.id).archivedAt).toBeUndefined()
 		await untilBuiltImages(backend, [first.sandbox.image, third.sandbox.image], abortSignal)
+	})
+
+	test("leaves a run archived when taking it out of the archive isn't saved", async ({ abortSignal }) => {
+		// Arrange
+		const backend = hostBackend(path.join(await temporaryDirectory(), 'sandboxes'))
+		let archived = false
+		const { engine, deploy } = await openEngine(backend, abortSignal, {
+			wrapStore: (runs) => failingSaves(runs, (record) => archived && record.archivedAt === undefined),
+		})
+		await deploy(firstSourceHash)
+		const run = await engine.startRun({ ...userRun('broken'), abortSignal })
+		await untilStatus(engine, run.id, 'failed')
+		const { archivedAt } = await engine.archive(run.id, abortSignal)
+		archived = true
+
+		// Act
+		const unarchiving = engine.unarchive(run.id, abortSignal)
+
+		// Assert
+		await expect(unarchiving).rejects.toThrow('The disk is full.')
+		expect(engine.get(run.id).archivedAt).toBe(archivedAt)
 	})
 
 	test("removes an archived run's image once its sandbox is gone, when a removal before that had to leave it", async ({ abortSignal }) => {
@@ -196,6 +232,29 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 
 		// Assert
 		expect(await backend.hasImage(leftOver, abortSignal)).toBe(false)
+	})
+
+	test('keeps the images of the current version and of a run on an older one when it opens again', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		const backend = hostBackend(path.join(directory, 'sandboxes'))
+		const before = await openEngine(backend, abortSignal, { directory })
+		const first = await before.deploy(firstSourceHash)
+		const run = await before.engine.startRun({ ...userRun('broken'), abortSignal })
+		await untilStatus(before.engine, run.id, 'failed')
+		const second = await before.deploy(secondSourceHash)
+		await before.deployment.close()
+		await before.engine.close(closeDeadlines())
+		// The host backend keeps its images, but starts nothing once it's closed.
+		const images = await backend.builtImages(abortSignal)
+		const reopened = hostBackend(path.join(directory, 'sandboxes'))
+		for (const image of [...images, builtImageReference(leftOverTag)]) await reopened.importImage(emptyArchive, image, abortSignal)
+
+		// Act
+		await openEngine(reopened, abortSignal, { directory })
+
+		// Assert
+		await untilBuiltImages(reopened, [first.sandbox.image, second.sandbox.image], abortSignal)
 	})
 
 	test('refuses to take a run out of the archive while a removal under way takes its image', async ({ abortSignal }) => {
@@ -257,17 +316,7 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const backend = hostBackend(path.join(directory, 'sandboxes'))
-		const { build } = countingBuild()
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend,
-			folder: path.join(directory, 'image-builds'),
-			log: () => undefined,
-			build,
-			lookUpBaseDigest,
-		})
-		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
-		onTestFinished(() => deployment.close())
+		const deployment = await openImageDeployment(backend, directory, abortSignal)
 		const { promise: letGo, resolve: release } = Promise.withResolvers<undefined>()
 		const holds: Promise<unknown>[] = []
 		onTestFinished(async () => {
@@ -313,8 +362,7 @@ describe('removing sandbox images, on any platform', () => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const backend: SandboxBackend = { ...hostBackend(path.join(directory, 'sandboxes')), builtImages: () => neverSettles() }
-		const images = sandboxImages({ layout: hostSandboxLayout, backend, folder: path.join(directory, 'image-builds'), log: () => undefined })
-		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
+		const deployment = await openImageDeployment(backend, directory, abortSignal)
 		const removing = deployment.removeUnusedImages(() => new Set())
 
 		// Act
@@ -343,8 +391,7 @@ describe('removing sandbox images, on any platform', () => {
 		const directory = await temporaryDirectory()
 		const backend: SandboxBackend = { ...hostBackend(path.join(directory, 'sandboxes')), removeImage: () => neverSettles() }
 		await backend.importImage(emptyArchive, builtImageReference(leftOverTag), abortSignal)
-		const images = sandboxImages({ layout: hostSandboxLayout, backend, folder: path.join(directory, 'image-builds'), log: () => undefined })
-		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
+		const deployment = await openImageDeployment(backend, directory, abortSignal)
 		const removing = deployment.removeUnusedImages(() => new Set())
 
 		// Act
@@ -360,14 +407,7 @@ describe('removing sandbox images, on any platform', () => {
 		const { backend, releaseRemovals } = heldRemovals(path.join(directory, 'sandboxes'))
 		await backend.importImage(emptyArchive, builtImageReference(leftOverTag), abortSignal)
 		const builtImages = vi.fn<SandboxBackend['builtImages']>((listAbortSignal) => backend.builtImages(listAbortSignal))
-		const images = sandboxImages({
-			layout: hostSandboxLayout,
-			backend: { ...backend, builtImages },
-			folder: path.join(directory, 'image-builds'),
-			log: () => undefined,
-		})
-		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
-		onTestFinished(() => deployment.close())
+		const deployment = await openImageDeployment({ ...backend, builtImages }, directory, abortSignal)
 		const underWay = deployment.removeUnusedImages(() => new Set())
 		await vi.waitFor(() => {
 			expect(builtImages).toHaveBeenCalledTimes(1)
