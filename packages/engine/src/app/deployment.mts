@@ -210,8 +210,8 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 				} else {
 					// The same build, with its image built again: runs started before keep the image they have.
 					await writeSandbox(folder, sandbox, abortSignal)
-					// Named at once, with nothing awaited in between, so a deploy aborted after this write
-					// leaves the engine on the image its home now names, and image removal keeps it.
+					// Taken as current before anything else is awaited, so a deploy aborted after this write leaves
+					// the engine on the image the version's folder now names, and image removal keeps it.
 					if (version === current?.version) current = { ...current, sandbox }
 				}
 				abortSignal.throwIfAborted()

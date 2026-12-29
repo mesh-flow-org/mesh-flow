@@ -329,7 +329,6 @@ describe('openDeployment', () => {
 
 		// Assert
 		await expect(deploying).rejects.toThrow('Ctrl+C')
-		sandboxWrites.written = () => undefined
 		const reopened = await openedDeployment(root, { images })
 		expect(deployment.current()?.sandbox.image).toBe('localhost/rebuilt:2')
 		expect(reopened.current()?.sandbox.image).toBe('localhost/rebuilt:2')

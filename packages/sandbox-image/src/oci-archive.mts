@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 
 import type { ImageStart } from './image-start.mts'
+import { hasErrorCode } from './has-error-code.mts'
 import { fileDigest, ociBlobPath } from './oci-blob.mts'
 import { digestPrefix, ociArchitecture, ociMediaTypes, ociOperatingSystem } from './oci.mts'
 
@@ -17,6 +18,9 @@ const ociSchemaVersion = 2
 
 /** The version of the OCI image layout this writes, in its `oci-layout` file. */
 const ociLayoutVersion = '1.0.0'
+
+/** The layer's file in the layout before it is moved into the blobs under its digest. */
+const layerFileName = 'layer.tar'
 
 /** How a layer is opened: never through a link, and without waiting on a pipe's writer. */
 const layerOpenFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
@@ -35,8 +39,8 @@ export type OciArchiveOptions = ImageStart & {
 		| {
 				/**
 				 * The root filesystem packed already, as a tar with the paths from `.`, which becomes the
-				 * layer as it is. It has to be a file itself, not a link to one: a build step may have put
-				 * a link there, to a file of this machine.
+				 * layer as it is. It has to be a file itself, not a link or a pipe: a build step may have
+				 * put one there, leading to a file of this machine or never ending.
 				 */
 				readonly layer: string
 		  }
@@ -60,7 +64,7 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 				: await moveIntoBlobs(await packLayer(options.rootfs, layout, abortSignal), layout, abortSignal)
 		const platform = { architecture: ociArchitecture(), os: ociOperatingSystem }
 		const config = await writeJsonBlob(
-			blobs,
+			layout,
 			{
 				...platform,
 				config: {
@@ -73,7 +77,7 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 			abortSignal,
 		)
 		const manifest = await writeJsonBlob(
-			blobs,
+			layout,
 			{
 				schemaVersion: ociSchemaVersion,
 				mediaType: ociMediaTypes.manifest,
@@ -107,7 +111,7 @@ interface Descriptor {
 
 /** Packs the folder `rootfs` as a layer in the layout, keeping owners, modes and special files. */
 async function packLayer(rootfs: string, layout: string, abortSignal: AbortSignal): Promise<string> {
-	const layerFile = path.join(layout, 'layer.tar')
+	const layerFile = path.join(layout, layerFileName)
 	await execFileAsync('tar', ['-cf', layerFile, '--numeric-owner', '-C', rootfs, '.'], { signal: abortSignal })
 	return layerFile
 }
@@ -125,12 +129,13 @@ async function moveIntoBlobs(file: string, layout: string, abortSignal: AbortSig
  */
 async function copyIntoBlobs(file: string, layout: string, abortSignal: AbortSignal): Promise<Descriptor> {
 	const handle = await open(file, layerOpenFlags).catch((error: unknown) => {
-		throw new Error(`The image's layer ${file} couldn't be opened as a file: a link isn't taken.`, { cause: error })
+		const why = hasErrorCode(error, 'ELOOP') ? " as a file: a link isn't taken" : ''
+		throw new Error(`The image's layer ${file} couldn't be opened${why}.`, { cause: error })
 	})
 	try {
 		const status = await handle.stat()
 		if (!status.isFile()) throw new Error(`The image's layer ${file} isn't a file.`)
-		const copy = path.join(layout, 'layer.tar')
+		const copy = path.join(layout, layerFileName)
 		await pipeline(handle.createReadStream({ autoClose: false }), createWriteStream(copy), { signal: abortSignal })
 		return await moveIntoBlobs(copy, layout, abortSignal)
 	} finally {
@@ -145,9 +150,9 @@ async function describeBlob(file: string, abortSignal: AbortSignal): Promise<Des
 }
 
 /** Writes `value` as JSON into the layout's blobs, named by its digest. */
-async function writeJsonBlob(blobs: string, value: unknown, abortSignal: AbortSignal): Promise<Descriptor> {
+async function writeJsonBlob(layout: string, value: unknown, abortSignal: AbortSignal): Promise<Descriptor> {
 	const content = Buffer.from(JSON.stringify(value))
-	const hex = createHash('sha256').update(content).digest('hex')
-	await writeFile(path.join(blobs, hex), content, { signal: abortSignal })
-	return { digest: `${digestPrefix}${hex}`, size: content.length }
+	const digest = `${digestPrefix}${createHash('sha256').update(content).digest('hex')}`
+	await writeFile(path.join(layout, ociBlobPath(digest)), content, { signal: abortSignal })
+	return { digest, size: content.length }
 }

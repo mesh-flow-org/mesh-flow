@@ -8,6 +8,8 @@ Sandbox images from a Dockerfile in a mesh-flow app. An app whose sandbox is `do
 - `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice;
 - `writeOciArchive(options)` packs a built root filesystem as an OCI archive with one layer, what every sandbox backend imports.
 
+Which base image digest the image is built on is under [The base image](#the-base-image), and how a build reaches the network under [The build proxy](#the-build-proxy).
+
 ## Install
 
 ```bash
@@ -16,8 +18,6 @@ pnpm add @mesh-flow/sandbox-image@alpha
 
 The packages are on the `alpha` dist-tag until the first stable release. Update all `@mesh-flow/*`
 packages together while on alpha: alphas may break each other.
-
-Which base image digest the image is built on is under [The base image](#the-base-image), and how a build reaches the network under [The build proxy](#the-build-proxy).
 
 ## The Dockerfile subset
 
