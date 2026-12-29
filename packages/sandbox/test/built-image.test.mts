@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { builtImageReference, isBuiltImage } from '../src/built-image.mts'
+import { builtImageIn, builtImageReference, isBuiltImage } from '../src/built-image.mts'
 
 const tag = 'a'.repeat(64)
 
@@ -34,5 +34,25 @@ describe('isBuiltImage', () => {
 
 		// Assert
 		expect(built).toEqual([true, false, false, false])
+	})
+})
+
+describe('builtImageIn', () => {
+	test('finds a built image in what a tool names it, also with a registry in front, and nothing in a look-alike', () => {
+		// Arrange
+		const reference = builtImageReference(tag)
+		const names = [
+			reference,
+			`docker.io/${reference}`,
+			`evil-${reference}`,
+			`evil/localhost/mesh-flow-sandbox-x:${tag}`,
+			'localhost/mesh-flow-sandbox:abc',
+		]
+
+		// Act
+		const found = names.map(builtImageIn)
+
+		// Assert
+		expect(found).toEqual([reference, reference, undefined, undefined, undefined])
 	})
 })

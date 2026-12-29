@@ -344,8 +344,9 @@ export default defineMeshFlow({
   and forwards to the proxy's socket.
 - **A built image is rebuilt and removed by rules.** It is known by the hash of its source, its
   network and the digest its base tag points at now, so it is built again when any changes, or on
-  `deploy --rebuild`. It is removed once neither the current version nor a run that isn't
-  archived uses it, and an archived run whose image is gone can't be brought back.
+  `deploy --rebuild`. It is removed once neither the current version, a version a starting run
+  still holds, nor a run that isn't archived uses it, and an archived run whose image is gone can't
+  be brought back.
 - **An engine runs one app.** One workflow repo, with one `defineMeshFlow` entry, per engine:
   no app names in routes, secrets or run records. A deploy of another app replaces the current
   version; runs keep the version they started on.

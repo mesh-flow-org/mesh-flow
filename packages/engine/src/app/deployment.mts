@@ -70,7 +70,8 @@ export interface Deployment {
 	/**
 	 * Removes the built sandbox images that neither the current version, a version a `withCurrent`
 	 * holds, nor one of `runImages` uses, asking `runImages` again before each image. It waits for a
-	 * deploy under way, so the image a deploy is about to make current is never taken. Never rejects.
+	 * deploy under way, so the image a deploy is about to make current is never taken. A call while
+	 * one is queued and not begun joins it. Never rejects.
 	 */
 	readonly removeUnusedImages: (runImages: () => ReadonlySet<string>) => Promise<void>
 	/**
@@ -142,9 +143,11 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 	let writing: Promise<unknown> = Promise.resolve()
 	let closed = false
 	/** Stops an image removal under way, which waits for nothing else to finish, and a look for an image after one. */
-	const closing = new AbortController()
+	const closeAbortController = new AbortController()
 	/** The image removal under way, if one is. */
 	let removal: Promise<void> | undefined
+	/** An image removal queued that hasn't begun, which a later ask joins: it asks what's in use as it goes. */
+	let waitingRemoval: Promise<void> | undefined
 	const queued = <Result,>(write: () => Promise<Result>): Promise<Result> => {
 		if (closed) return Promise.reject(new EngineError('conflict', 'The engine is shutting down.'))
 		const next = writing.then(write)
@@ -237,9 +240,11 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 			}
 		},
 		removeUnusedImages: async (runImages) => {
+			if (waitingRemoval !== undefined) return waitingRemoval
 			const isInUse = (image: string) => image === current?.sandbox.image || heldImages.has(image) || runImages().has(image)
-			await queued(async () => {
-				const removing = images.removeUnused(isInUse, closing.signal)
+			waitingRemoval = queued(async () => {
+				waitingRemoval = undefined
+				const removing = images.removeUnused(isInUse, closeAbortController.signal)
 				removal = removing
 				try {
 					await removing
@@ -247,19 +252,20 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 					if (removal === removing) removal = undefined
 				}
 			}).catch(() => undefined)
+			return waitingRemoval
 		},
 		afterImageRemoval: async (use, abortSignal) => {
 			if (closed) throw new EngineError('conflict', 'The engine is shutting down.')
-			const bound = AbortSignal.any([abortSignal, closing.signal])
-			await abortable(removal ?? Promise.resolve(), bound)
-			return use(bound)
+			const lookAbortSignal = AbortSignal.any([abortSignal, closeAbortController.signal])
+			await abortable(removal ?? Promise.resolve(), lookAbortSignal)
+			return use(lookAbortSignal)
 		},
 		onDeployEnded: (listener, abortSignal) => {
 			deploysEnded.onChange(listener, abortSignal)
 		},
 		close: async () => {
 			closed = true
-			closing.abort()
+			closeAbortController.abort()
 			await writing
 		},
 	} satisfies Deployment)
