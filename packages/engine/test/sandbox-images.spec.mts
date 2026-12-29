@@ -9,10 +9,11 @@ import { isBuiltImage, type SandboxBackend, type SandboxSpecification } from '@m
 import { digestPrefix, type BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
+import { builtImagesFile } from '../src/app/built-images.mts'
 import { tarballFile, type DeployOptions } from '../src/app/deployment.mts'
 import {
 	type BuildImage,
-	builtImagesFile,
+	buildsFolder,
 	sandboxImages,
 	shownRefusals,
 	type SandboxImages,
@@ -535,7 +536,7 @@ describe('sandboxImages', () => {
 		})
 		const app = await dockerfileApp(hello)
 		await preparePacked(images, app, abortSignal)
-		const leftOver = path.join(folder, 'builds', 'cut-short', 'left-over')
+		const leftOver = path.join(folder, buildsFolder, 'cut-short', 'left-over')
 		await mkdir(path.dirname(leftOver), { recursive: true })
 		await writeFile(leftOver, 'written after the deploy gave up')
 

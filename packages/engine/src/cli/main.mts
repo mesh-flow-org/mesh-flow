@@ -198,15 +198,8 @@ export async function main(argv: readonly string[]): Promise<void> {
 				if (!stopping.signal.aborted) log(`Not deployed: ${messageOf(error)}`)
 			}
 		}
-		await buildAndDeploy()
-		// After the first deploy, so it listens where the app's config says.
-		if (serveUi && !stopping.signal.aborted) {
-			const listening = uiListening({}, await configuredUi(stopping.signal))
-			servedUi = await serveUi({ home: home(), keychain: keychain(), ...listening, abortSignal: stopping.signal })
-			log(`The UI is on ${servedUi.url}`)
-		}
-		log('Watching for changes. Ctrl+C stops.')
-		await watchApp({
+		// Before the first deploy, which may take minutes to build an image: what changes meanwhile is deployed after it.
+		const buildNow = await watchApp({
 			directory,
 			changed: buildAndDeploy,
 			log,
@@ -216,6 +209,14 @@ export async function main(argv: readonly string[]): Promise<void> {
 			},
 			abortSignal: stopping.signal,
 		})
+		log('Watching for changes. Ctrl+C stops.')
+		await buildNow()
+		// After the first deploy, so it listens where the app's config says.
+		if (serveUi && !stopping.signal.aborted) {
+			const listening = uiListening({}, await configuredUi(stopping.signal))
+			servedUi = await serveUi({ home: home(), keychain: keychain(), ...listening, abortSignal: stopping.signal })
+			log(`The UI is on ${servedUi.url}`)
+		}
 	})
 
 	program

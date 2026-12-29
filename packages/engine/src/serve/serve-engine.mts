@@ -170,9 +170,15 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 		try {
 			await Promise.all([closeServer(server), webhooks ? closeServer(webhooks.server) : undefined])
 			scheduler.close()
-			// A deploy that was under way when the servers closed finishes before the home is let go.
-			await settleWithin(deployment.close(), deadlines.backend)
-			await engine.close(deadlines)
+			// Both at once: a deploy may be importing an image, which only the backend's close stops, and
+			// waiting for it first would take the time that running runs have to pause.
+			const deploymentClosed = settleWithin(deployment.close(), deadlines.backend)
+			try {
+				await engine.close(deadlines)
+			} finally {
+				// A deploy that was under way when the servers closed ends before the home is let go.
+				await deploymentClosed
+			}
 		} finally {
 			// Reported, not thrown: an error closing the engine is the one to see.
 			await unlock().catch((error: unknown) => {

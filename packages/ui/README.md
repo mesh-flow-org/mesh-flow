@@ -68,11 +68,11 @@ This is the local way in. The token only goes to the terminal, never on a comman
 |---|---|
 | `GET /api/engine/status` | `{ running }`: whether an engine answers on the home's socket |
 | `/api/engine/runs`, `/runs/:run`, `/runs/:run/input`, `/runs/:run/events`, `/runs/:run/answers/:request`, `/runs/:run/stop`, `/resume`, `/restart`, `/archive`, `/unarchive` | the engine's control API, the same calls as the CLI; 503 when no engine runs |
-| `GET /api/engine/events` | the engine's event stream, as server-sent events: which run or sign-in changed, and a heartbeat every 15 seconds |
-| `GET /api/engine/runs/:run/events` as `text/event-stream` | one run's stream: its record and its events, first all of them and then each change, and its sign-ins |
+| `GET /api/engine/events` | the engine's event stream, as server-sent events: which run, sign-in or connector session changed, when a deploy starts or ends building a sandbox image, and a heartbeat every 15 seconds |
+| `GET /api/engine/runs/:run/events` as `text/event-stream` | one run's stream: its record and its events, first all of them and then each change, and the changes to sign-ins and image builds it may wait on |
 | `GET /api/engine/connectors` | the connectors the engine loaded, which sign in, and whether each is signed in where the connector can tell |
 | `GET /api/engine/sign-ins`, `POST /api/engine/sign-ins/:connector` | sign-ins under way, and waiting for one |
-| `GET /api/engine/app`, `GET /api/engine/app/missing` | the deployed app (`null` before the first deploy), and what it still needs before it can run |
+| `GET /api/engine/app`, `GET /api/engine/app/missing`, `GET /api/engine/app/building` | the deployed app (`null` before the first deploy), what it still needs before it can run, and the sandbox image a deploy is building (`null` when none is) |
 | `GET /api/settings/providers`, `GET /api/settings/providers/:name/models`, `PUT` and `DELETE /api/settings/providers/:name/key` | the providers the deployed app's config declares, whether each has a key, the models a provider with a key lists (asked of the provider), and setting and removing a key, as `mesh-flow provider`; all but `DELETE` are 503 when no engine runs |
 | `/api/settings/credentials`, `/credentials/:name` | credential names, setting and removing them; values never come back |
 | `GET /api/settings/connectors` | the connector packages the engine loads |

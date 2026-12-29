@@ -53,10 +53,10 @@ export const engineErrorStatus: Record<EngineErrorCode, ContentfulStatusCode> = 
  * | `GET /runs` | every run record |
  * | `POST /runs` | starts a run through a trigger: `{ trigger: { kind, id }, input }` |
  * | `GET /runs/:run` | one run record |
- * | `GET /runs/:run/events` | the run's event tree so far; asked for as `text/event-stream`, server-sent events: `run` with the record and `run-event` with each event, numbered for `Last-Event-ID`, first all of them and then each change, and `sign-in` as below |
+ * | `GET /runs/:run/events` | the run's event tree so far; asked for as `text/event-stream`, server-sent events: `run` with the record and `run-event` with each event, numbered for `Last-Event-ID`, first all of them and then each change, and `sign-in` and `building` as below |
  * | `POST /runs/:run/answers/:request` | answers an input request: `{ value }` |
  * | `POST /runs/:run/stop`, `/resume`, `/restart` | as the engine's methods of those names |
- * | `GET /events` | server-sent events: `run` with `{ id }` after each change to a run, `sign-in` with `{ connector }` after each change to a sign-in, `session` with `{ connector }` after its session may have changed, and a `heartbeat` every `streamHeartbeat` |
+ * | `GET /events` | server-sent events: `run` with `{ id }` after each change to a run, `sign-in` with `{ connector }` after each change to a sign-in, `session` with `{ connector }` after its session may have changed, `building` with `{}` when a deploy starts or ends building a sandbox image, and a `heartbeat` every `streamHeartbeat` |
  * | `GET /connectors` | the connectors the engine loaded, whether each signs in, and its session where the connector can tell |
  * | `GET /sign-ins` | the sign-ins under way, with where to sign in |
  * | `POST /sign-ins/:connector` | waits until the user signed in to the connector, joining the sign-in runs wait for |

@@ -358,13 +358,17 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(signedOut).toContain('Sign-in needed')
 	})
 
-	test('says so while a deploy builds the sandbox image, and stops once it is built', async ({ browser }) => {
+	test.for([
+		{ shown: 'the overview', at: '/' },
+		{ shown: "a run's page", at: `/runs/${standInRunId(1)}/` },
+	])('says so on $shown while a deploy builds the sandbox image, and stops once it is built', async ({ at }, { browser }) => {
 		// Arrange
-		const { page, url, engine } = await openUi(browser)
+		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running' }] })
 		const banner = page.getByRole('status').filter({ hasText: 'Building the sandbox image' })
 
 		// Act
 		await page.goto(url)
+		await page.goto(new URL(at, url).href)
 		await page.getByRole('navigation').waitFor()
 		const shownBefore = await banner.isVisible()
 		engine.setBuilding(true)

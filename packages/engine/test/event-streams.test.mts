@@ -88,6 +88,7 @@ function runEvent(id: string): RuntimeEvent {
 function followedRun() {
 	const changes = listeners<RunId>()
 	const signIns = listeners<string>()
+	const builds = listeners<undefined>()
 	let record: RunRecord | undefined = runRecord('running')
 	const events: RuntimeEvent[] = [runEvent('a')]
 	const source = {
@@ -95,6 +96,7 @@ function followedRun() {
 		events: () => Promise.resolve([...events]),
 		onRunChange: changes.onChange,
 		onSignInChange: signIns.onChange,
+		onBuildingChange: builds.onChange,
 	}
 	const follow = runEventStream(source, duration.of('1h'))
 	const app = new Hono()
@@ -104,6 +106,7 @@ function followedRun() {
 		app,
 		changes,
 		signIns,
+		builds,
 		addEvent: (event: RuntimeEvent) => {
 			events.push(event)
 			changes.call(runId)
@@ -260,6 +263,21 @@ describe('runEventStream', () => {
 
 		// Assert
 		expect(sent).toEqual(['event: sign-in\ndata: {"connector":"cloud"}'])
+	})
+
+	test('says when an image build starts or ends, as the run waits for it', async () => {
+		// Arrange
+		const run = followedRun()
+		const reader = readerOf(await run.app.request(`/runs/${runId}/events`))
+		await readEvents(reader, 2)
+
+		// Act
+		run.builds.call(undefined)
+		const sent = await readEvents(reader, 1)
+		await reader.cancel()
+
+		// Assert
+		expect(sent).toEqual(['event: building\ndata: {}'])
 	})
 
 	test('answers a run there is none of before it streams', async () => {

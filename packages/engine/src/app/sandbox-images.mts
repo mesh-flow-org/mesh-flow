@@ -2,14 +2,12 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { replaceFile } from '@mesh-flow/gateway'
 import {
 	appImageContext,
 	appImageDockerfile,
 	appImageFolder,
 	isDockerfileSandbox,
 	type AppManifest,
-	type BuildNetworkRule,
 	type DockerfileSandboxDescription,
 } from '@mesh-flow/protocol'
 import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
@@ -22,13 +20,13 @@ import {
 	type Dockerfile,
 } from '@mesh-flow/sandbox-image'
 import * as tar from 'tar'
-import { z } from 'zod'
 import type { ImageBuilding } from '../control/image-building.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { defaultSandboxLayout, type SandboxLayout } from '../engine/sandbox-layout.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
 import { buildNetworkCheck } from './build-network-check.mts'
+import { builtImagesFile, networkKey, readBuiltImages, rememberBuiltImage, type BuiltImage } from './built-images.mts'
 import { checkSandboxImage } from './check-sandbox-image.mts'
 import type { DeployOptions } from './deployment.mts'
 import { setContextModes } from './set-context-modes.mts'
@@ -83,24 +81,8 @@ export interface SandboxImagesOptions {
 	readonly layout?: SandboxLayout
 }
 
-/** An image built from one source: what it's called, the base image digest it was built on, and the network rules. */
-const BuiltImage = z.object({
-	reference: z.string(),
-	baseDigest: z.string().optional(),
-	/** The network rules it was built with, as JSON: a build under other rules may have fetched otherwise. */
-	network: z.string(),
-})
-type BuiltImage = z.infer<typeof BuiltImage>
-
-/** The images built so far, by the hash of their source. */
-const BuiltImages = z.record(z.string(), BuiltImage)
-type BuiltImages = z.infer<typeof BuiltImages>
-
-/** Where the images built so far are written, in the folder of {@link SandboxImagesOptions}. */
-export const builtImagesFile = 'built-images.json'
-
 /** The folder builds in progress work in, in the folder of {@link SandboxImagesOptions}. */
-const buildsFolder = 'builds'
+export const buildsFolder = 'builds'
 
 /** The file a build writes its image to, in its work folder. */
 const archiveFile = 'image.tar'
@@ -228,8 +210,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 				return await buildImported({
 					sandbox,
 					workFolder,
-					remember: (record) =>
-						replaceFile(recordFile, JSON.stringify({ ...builtImages, [imageSource.hash]: record }, null, '\t'), { abortSignal }),
+					remember: (image) => rememberBuiltImage(recordFile, builtImages, { sourceHash: imageSource.hash, image }, abortSignal),
 					...(baseDigest === undefined ? {} : { baseDigest }),
 					network,
 					resources,
@@ -318,20 +299,6 @@ async function importChecked({ backend, archive, specification, remember, layout
 	}
 }
 
-/**
- * The images built so far, by the hash of their source. None when nothing was built yet, or when
- * the record can't be read: it only saves builds, so the images are built again and it's written anew.
- */
-async function readBuiltImages(file: string, log: (message: string) => void, abortSignal: AbortSignal): Promise<BuiltImages> {
-	try {
-		return BuiltImages.parse(JSON.parse(await readFile(file, { encoding: 'utf8', signal: abortSignal })))
-	} catch (error) {
-		abortSignal.throwIfAborted()
-		if (!hasErrorCode(error, 'ENOENT')) log(`The record of built sandbox images can't be read, so they're built again: ${messageOf(error)}`)
-		return {}
-	}
-}
-
 /** Unpacks what the image is built from out of the app's tarball into `workFolder`, and reads its Dockerfile. */
 async function unpackImageSource(tarball: string, workFolder: string, abortSignal: AbortSignal): Promise<Dockerfile> {
 	abortSignal.throwIfAborted()
@@ -362,15 +329,4 @@ function withRefusals(error: unknown, refusals: readonly string[], abortSignal: 
 	const more = distinct.length - shown.length
 	const lines = more === 0 ? shown : [...shown, `and ${String(more)} more`]
 	return new Error(`${messageOf(error)}\nWhat the build's network refused:\n${lines.join('\n')}`, { cause: error })
-}
-
-/**
- * What a build's network rules decide, as the text a built image is recorded with: the hosts they
- * allow and deny, sorted and once each, so the same rules in another order or split another way
- * reuse the image, and any change to what they let through builds it again.
- */
-function networkKey(rules: readonly BuildNetworkRule[]): string {
-	const hostsOf = (kind: BuildNetworkRule['kind']) =>
-		[...new Set(rules.filter((rule) => rule.kind === kind).flatMap((rule) => rule.hosts))].toSorted()
-	return JSON.stringify({ allow: hostsOf('allow'), deny: hostsOf('deny') })
 }
