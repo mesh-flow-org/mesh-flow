@@ -18,7 +18,8 @@ The app is the package whose `main` in `package.json` points at the entry file, 
 2. leaves out dependencies that ship native code (a node-gyp addon, prebuilt binaries, or platform packages as esbuild has), found also where pnpm keeps them;
 3. runs the bundle once in describe mode, on the building machine, from inside the repository so those dependencies load as installed there, and writes what it declares to `mesh-flow.json`. The app exits once it has described itself;
 4. packs what the app mounts (`mount` from `@mesh-flow/core`, and imported Markdown files) into `mounts/<hash>/<path in the repository>`, and writes in where each is. The headings of mounted Markdown go in `mounts/<hash>.headings.json`, for `.search`. Paths outside the repository, paths git ignores and paths that aren't there fail the build; see [Mounts and Markdown](../core/README.md#mounts-and-markdown);
-5. installs the native dependencies next to the bundle with npm, for the sandbox's platform (Linux with glibc), so a Windows or macOS runner builds for the Linux sandbox.
+5. for a sandbox built from a Dockerfile (`dockerfile` from `@mesh-flow/core`), checks that the Dockerfile keeps to what every sandbox backend builds the same, and packs it into `image/Dockerfile`, with only the files its `COPY` steps take, without what `.dockerignore` leaves out, in `image/context/`. Their hash goes in `mesh-flow.json`, so the engine builds the image again only when they change (see [`@mesh-flow/sandbox-image`](../sandbox-image/README.md));
+6. installs the native dependencies next to the bundle with npm, for the sandbox's platform (Linux with glibc), so a Windows or macOS runner builds for the Linux sandbox.
 
 The sandbox then only runs `node main.mjs`: no setup step, no install, and the engine never has to run the app to learn what it declares.
 

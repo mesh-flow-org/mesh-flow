@@ -4,8 +4,18 @@
  *
  * @module
  */
-export { AppManifest, appManifestFile, appMountsFolder, AppPlatform } from '../app-manifest.mts'
+export {
+	appImageContext,
+	appImageDockerfile,
+	appImageFolder,
+	AppImageSource,
+	AppManifest,
+	appManifestFile,
+	appMountsFolder,
+	AppPlatform,
+} from '../app-manifest.mts'
 export { appSourceMapMarker } from '../app-source-map.mts'
+export { BuildNetworkRule, buildNetworkDecision, type BuildNetworkDecision, type BuildNetworkRefusal } from '../build-network.mts'
 export { ConnectorName } from '../connector-name.mts'
 export {
 	CallAnswer,
@@ -23,6 +33,7 @@ export {
 	ToolName,
 } from '../gateway-call.mts'
 export { HeadingIndex, IndexedHeading } from '../heading-index.mts'
+export { hostPatternProblem, matchableHost } from '../host-pattern.mts'
 export {
 	answerFile,
 	defaultMailboxDirectory,
@@ -52,6 +63,9 @@ export { InputRequest, LoginAnswer, LoginRequest, RuntimeRequest, WakeRequest } 
 export { RunStart, TriggerReference } from '../run-start.mts'
 export { servedPrefixLength } from '../served-path.mts'
 export {
+	DockerfileSandboxDescription,
+	ImageSandboxDescription,
+	isDockerfileSandbox,
 	JsonSchema,
 	SandboxDescription,
 	SignatureScheme,

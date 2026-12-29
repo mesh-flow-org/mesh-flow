@@ -75,6 +75,70 @@ await sandbox.writeFile('/srv/runtime.mjs', runtimeSource, abortSignal)
 await sandbox.startInBackground(['node', '/srv/runtime.mjs'], { abortSignal, logFile: '/var/log/runtime.log' })
 ```
 
+### Images built from a Dockerfile
+
+An app's sandbox can be built from a Dockerfile ([`@mesh-flow/sandbox-image`](../sandbox-image/README.md)). The engine builds it into an OCI archive with `buildImage` on the backend itself, the same on every machine: each step runs in a sandbox of its base image, which reaches the network only through the build proxy it is given, so a `RUN` can install software, and the result is packed from inside it. `importImage` then imports the archive under the name `builtImageReference` gives a tag of that build's own, and a sandbox is created from that name, with no registry. An image already there is kept as it is, since its name is its build's own. `hasImage` says whether one is there, `builtImages` lists the images built here, which is how unused ones are found, and `removeImage` takes one away once nothing uses it. Given a `backend` and an `abortSignal`, as in the sample above:
+
+```ts
+import { randomBytes } from 'node:crypto'
+import { builtImageReference } from '@mesh-flow/sandbox'
+import { anyHost, internetOnly, startBuildProxy } from '@mesh-flow/sandbox-image'
+
+const tagBytes = 16
+const archive = 'image.tar'
+const proxy = await startBuildProxy({
+	checkHost: anyHost,
+	checkDestination: internetOnly,
+	log: console.log,
+	abortSignal,
+})
+try {
+	await backend.buildImage({
+		dockerfile: 'sandbox/Dockerfile',
+		context: 'sandbox',
+		proxy,
+		archive,
+		cpus: 2,
+		memoryMb: 2048,
+		log: console.log,
+		abortSignal,
+	})
+} finally {
+	await proxy.close()
+}
+
+// Any hex tag of 16 to 64 digits names it; the engine takes a random one for each build.
+const image = builtImageReference(randomBytes(tagBytes).toString('hex'))
+await backend.importImage(archive, image, abortSignal)
+
+const sandbox = await backend.create(
+	{
+		image,
+		cpus: 2,
+		memoryMb: 2048,
+	},
+	abortSignal,
+)
+
+// Remove every image built and imported here that is no longer in use.
+const inUse = new Set([image])
+for (const listed of await backend.builtImages(abortSignal)) {
+	if (!inUse.has(listed)) await backend.removeImage(listed, abortSignal)
+}
+```
+
+What such a build needs and does differently from a Docker build:
+
+- The base image needs `/bin/sh`, GNU `tar`, and `cp`, `mkdir`, `rm`, `dirname`, `basename`, `readlink`, `chown`, `id`, `grep`, `cut` and `sleep`, which a build runs inside it: a distroless image can't be built this way. Extended attributes, such as file capabilities, aren't packed.
+- A `RUN` reaches the network only through the build proxy, which the engine starts for each build. On gVisor, `HTTP_PROXY` and `HTTPS_PROXY` point it at a forwarder on the sandbox's loopback, so a tool that ignores those can't reach out. On microsandbox the VM's connections go to the proxy whatever the tool. There the proxy goes by the name the step sends in its TLS ClientHello or its HTTP `Host`, not by the address the VM connected to, and drops a connection that names no host that way, such as `git://` or ssh. A step that looks a name up itself before it connects works on microsandbox and fails on gVisor, whose build sandbox has no DNS. On both, keep `RUN` steps to downloads over HTTP and HTTPS. The proxy doesn't go through the host's own proxy settings, so on a host that only reaches the internet through a proxy, a step that downloads something fails.
+- A process a `RUN` leaves in the background is ended with the step, as in a Docker build.
+- An `ENV`, also the base image's, wins over an `ARG` of the same name, wherever they stand, as Docker's reference has it. BuildKit lets an `ARG` after the `ENV` win.
+- A step's output is logged once the step is done, not as it goes.
+- gVisor starts a sandbox as root whatever the image's `USER` says; the user only applies to the build's own `RUN` steps there.
+- The base image is pulled pinned to the digest the engine looked up, when it could. That pull is removed once the build is done, unless the image was there before, as when an app names that very reference.
+- A `COPY` keeps the modes and times of what it copies, owned by root; a `WORKDIR` it makes belongs to the `USER` before it, as in a Docker build. A `COPY` pattern is matched on the host, as Docker matches it, names that start with a `.` too.
+- A backend builds one image at a time: a second build waits for the first. Closing the backend stops a build and removes its sandbox, and the next build removes one that a crash left.
+
 ### Pause and resume
 
 The samples below go on from the one above, with its `backend`, `sandbox` and `abortSignal`. A run that waits for a human pauses its sandbox and keeps the paused state in the run record. It is plain JSON, and `PausedSandbox` parses it back:
@@ -175,15 +239,15 @@ const backend = e2bBackend({ apiKey, domain: 'e2b.internal.example', templates: 
 ## Where they differ
 
 - **Timers across a pause.** E2B stops the guest's monotonic clock, so a `setTimeout` inside the sandbox doesn't count paused time. gVisor's does. Wall-clock waits belong in the engine. `Date.now()` is right after a resume everywhere.
-- **E2B** builds sandboxes from templates, not images: `templates` maps each image to one, and the template fixes CPUs and memory. A sandbox runs at most `timeout` (a `Duration`, 24 hours by default) before E2B pauses it by itself, which limits what an engine that died leaves running.
-- **microsandbox** refuses a full snapshot while it manages a running job, which is why `startInBackground` uses `setsid -f` instead.
+- **E2B** builds sandboxes from templates, not images: `templates` maps each image to one, and the template fixes CPUs and memory. A sandbox runs at most `timeout` (a `Duration`, 24 hours by default) before E2B pauses it by itself, which limits what an engine that died leaves running. It builds a Dockerfile as a template itself, which isn't wired in yet: `buildImage` and `importImage` refuse.
+- **microsandbox** refuses a full snapshot while it manages a running job, which is why `startInBackground` uses `setsid -f` instead. It builds with `buildImage` in a VM whose connections all go to the build proxy, of a base image from any registry it pulls from, and loads a built archive with its SDK.
 - **gVisor** needs Linux and root (`runsc: ['sudo', 'runsc']` otherwise). A pause writes all memory to disk before it returns: under a second on a fast disk, seconds on a slow one. Processes started with `runsc exec` don't survive a checkpoint, only the container's init and its children, so the init is a small shell that starts each `startInBackground` process as its own child. Its options:
   - `directory`: images, bundles, checkpoints and runsc's state. Keep it across restarts.
   - `platform`: runsc's platform, `systrap` by default; `kvm` is faster where `/dev/kvm` exists.
 
-  It pulls images from Docker Hub itself, no Docker needed: each layer is checked against its digest, and the image's `Env` and `WorkingDir` apply. Other registries aren't supported yet. The unpacked files belong to the user the engine runs as, so with `sudo runsc` setuid bits are lost; root in the sandbox gets Docker's default capabilities and can still write everywhere.
+  It pulls images from Docker Hub itself, no Docker needed: each layer is checked against its digest, and the image's `Env` and `WorkingDir` apply; its `USER` only applies to a build's `RUN` steps. Other registries aren't supported yet. The unpacked files belong to the user the engine runs as, so with `sudo runsc` setuid bits are lost; root in the sandbox gets Docker's default capabilities and can still write everywhere.
 
-  Its sandboxes run with `--network=none` and can't connect to the host's Unix sockets either.
+  It unpacks a built archive as it unpacks a pull. Its sandboxes run with `--network=none` and can't connect to the host's Unix sockets either. The build sandbox of `buildImage` has no network either, but can connect to the host's Unix sockets (`--host-uds=open`), which is how its forwarder reaches the build proxy's socket. The forwarder needs a build of `@mesh-flow/sandbox-image` (`pnpm --filter @mesh-flow/sandbox-image build:forwarder` in a checkout); a published package has it. Its base image comes from Docker Hub, as every gVisor image does.
 
 ## Tests
 
@@ -211,6 +275,6 @@ CI runs the same suite on every pull request ([`sandbox.yml`](../../.github/work
 - **microsandbox on native Windows** passes the conformance suite in CI, but is untried on a developer machine ([open question 12](../../docs/design.md#open-questions)).
 - **macOS** is untested: `chooseBackend` picks microsandbox on Apple Silicon with a warning saying so, and throws on an Intel Mac, where microsandbox has no build and gVisor doesn't run.
 - **Running agent shell commands as a separate, unprivileged user** ([gateway rule 5](../../docs/plans/gateway-tool-calls.md#rules)) needs a `user` on `exec`. The backends can all do it, but what a user is differs per backend (a name on E2B and microsandbox, a uid for runsc), so it waits for the engine that decides it.
-- **DNS is a way out on E2B and microsandbox.** For hostname rules to work, both let the sandbox reach a DNS server whenever a host is allowed, and a DNS query can carry data out. gVisor resolves names on the host, so it doesn't have this gap.
+- **DNS is a way out of a microsandbox build.** Its build VM looks names up itself before its connections go to the build proxy, so a `RUN` step can carry data out in a DNS query, even for a name the build's network refuses. A gVisor build sandbox has no DNS, so it doesn't have this gap.
 - **An aborted create on E2B** can still make a sandbox, when E2B received the request before the abort. It carries the mesh-flow metadata, so `list` finds it and reconciliation removes it.
 - **`create` isn't idempotent**: every call makes a new sandbox. Runs own their sandbox, and reconciliation removes what a crash left behind.

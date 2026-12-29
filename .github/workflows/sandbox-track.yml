@@ -33,11 +33,21 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      # The build forwarder in @mesh-flow/sandbox-image is a static Go binary. It has no
+      # dependencies, so no go.sum, and nothing to cache.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/sandbox-image/forwarder/go.mod
+          cache: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm --filter @mesh-flow/sandbox typecheck
       - run: pnpm --filter @mesh-flow/sandbox build
+      - run: pnpm --filter @mesh-flow/sandbox-image build:forwarder
+      # The forwarder only runs on Linux, in a build sandbox.
+      - run: pnpm --filter @mesh-flow/sandbox-image test:forwarder
+        if: runner.os == 'Linux'
       - run: pnpm --filter @mesh-flow/sandbox test
 
   conformance:
@@ -62,7 +72,14 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      # The build forwarder in @mesh-flow/sandbox-image is a static Go binary. It has no
+      # dependencies, so no go.sum, and nothing to cache.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/sandbox-image/forwarder/go.mod
+          cache: false
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @mesh-flow/sandbox-image build:forwarder
 
       - name: Install runsc
         if: matrix.backend == 'gvisor'

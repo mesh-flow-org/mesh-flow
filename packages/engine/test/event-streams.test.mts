@@ -88,6 +88,7 @@ function runEvent(id: string): RuntimeEvent {
 function followedRun() {
 	const changes = listeners<RunId>()
 	const signIns = listeners<string>()
+	const builds = listeners<undefined>()
 	let record: RunRecord | undefined = runRecord('running')
 	const events: RuntimeEvent[] = [runEvent('a')]
 	const source = {
@@ -95,6 +96,7 @@ function followedRun() {
 		events: () => Promise.resolve([...events]),
 		onRunChange: changes.onChange,
 		onSignInChange: signIns.onChange,
+		onBuildingChange: builds.onChange,
 	}
 	const follow = runEventStream(source, duration.of('1h'))
 	const app = new Hono()
@@ -104,6 +106,7 @@ function followedRun() {
 		app,
 		changes,
 		signIns,
+		builds,
 		addEvent: (event: RuntimeEvent) => {
 			events.push(event)
 			changes.call(runId)
@@ -120,15 +123,21 @@ function followedRun() {
 }
 
 describe('engineEventStream', () => {
-	test("says it is ready, then which run, sign-in or connector's session changed, with a heartbeat between", async () => {
+	test("says it is ready, then which run, sign-in or connector's session changed, or an image build, with a heartbeat between", async () => {
 		// Arrange
 		const runs = listeners<RunId>()
 		const signIns = listeners<string>()
 		const sessions = listeners<string>()
+		const builds = listeners<undefined>()
 		const app = new Hono().get(
 			'/events',
 			engineEventStream(
-				{ onRunChange: runs.onChange, onSignInChange: signIns.onChange, onSessionChange: sessions.onChange },
+				{
+					onRunChange: runs.onChange,
+					onSignInChange: signIns.onChange,
+					onSessionChange: sessions.onChange,
+					onBuildingChange: builds.onChange,
+				},
 				duration.of('50ms'),
 			),
 		)
@@ -140,6 +149,7 @@ describe('engineEventStream', () => {
 		runs.call(runId)
 		signIns.call('cloud')
 		sessions.call('cloud')
+		builds.call(undefined)
 		const later = await readAllUntil(reader, (text) => text.includes('event: heartbeat'))
 		await reader.cancel()
 
@@ -147,7 +157,7 @@ describe('engineEventStream', () => {
 		expect(response.headers.get('content-type')).toBe('text/event-stream')
 		expect(ready).toBe('event: ready\ndata: {}')
 		expect(later).toContain(
-			`event: run\ndata: {"id":"${runId}"}\n\nevent: sign-in\ndata: {"connector":"cloud"}\n\nevent: session\ndata: {"connector":"cloud"}`,
+			`event: run\ndata: {"id":"${runId}"}\n\nevent: sign-in\ndata: {"connector":"cloud"}\n\nevent: session\ndata: {"connector":"cloud"}\n\nevent: building\ndata: {}`,
 		)
 	})
 
@@ -159,7 +169,12 @@ describe('engineEventStream', () => {
 		const app = new Hono().get(
 			'/events',
 			engineEventStream(
-				{ onRunChange: runs.onChange, onSignInChange: signIns.onChange, onSessionChange: sessions.onChange },
+				{
+					onRunChange: runs.onChange,
+					onSignInChange: signIns.onChange,
+					onSessionChange: sessions.onChange,
+					onBuildingChange: () => undefined,
+				},
 				duration.of('1h'),
 			),
 		)
@@ -250,6 +265,21 @@ describe('runEventStream', () => {
 		expect(sent).toEqual(['event: sign-in\ndata: {"connector":"cloud"}'])
 	})
 
+	test('says when an image build starts or ends, as the run waits for it', async () => {
+		// Arrange
+		const run = followedRun()
+		const reader = readerOf(await run.app.request(`/runs/${runId}/events`))
+		await readEvents(reader, 2)
+
+		// Act
+		run.builds.call(undefined)
+		const sent = await readEvents(reader, 1)
+		await reader.cancel()
+
+		// Assert
+		expect(sent).toEqual(['event: building\ndata: {}'])
+	})
+
 	test('answers a run there is none of before it streams', async () => {
 		// Arrange
 		const run = followedRun()
@@ -287,7 +317,12 @@ describe('eventStream', () => {
 		const app = new Hono().get(
 			'/events',
 			engineEventStream(
-				{ onRunChange: runs.onChange, onSignInChange: signIns.onChange, onSessionChange: signIns.onChange },
+				{
+					onRunChange: runs.onChange,
+					onSignInChange: signIns.onChange,
+					onSessionChange: signIns.onChange,
+					onBuildingChange: () => undefined,
+				},
 				duration.of('1h'),
 			),
 		)

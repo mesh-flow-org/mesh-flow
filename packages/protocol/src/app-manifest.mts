@@ -11,6 +11,26 @@ export const appManifestFile = 'mesh-flow.json'
  */
 export const appMountsFolder = 'mounts'
 
+/**
+ * The folder in a built app that holds what a Dockerfile sandbox is built from: the Dockerfile as
+ * {@link appImageDockerfile} and the files its `COPY` steps take under {@link appImageContext}. The
+ * engine builds the image from it and leaves it out of the version it keeps, so no run gets it.
+ */
+export const appImageFolder = 'image'
+
+/** The Dockerfile of a Dockerfile sandbox, in a built app. */
+export const appImageDockerfile = `${appImageFolder}/Dockerfile`
+
+/** The build context of a Dockerfile sandbox, in a built app: only the files its `COPY` steps take. */
+export const appImageContext = `${appImageFolder}/context`
+
+/** What a built app's Dockerfile sandbox is built from, in {@link appImageFolder}. */
+export const AppImageSource = z.object({
+	/** The SHA-256, in hex, of the Dockerfile and the files of its build context. */
+	hash: z.string().regex(/^[0-9a-f]{64}$/),
+})
+export type AppImageSource = z.infer<typeof AppImageSource>
+
 /** The platform a built app's native dependencies were installed for, as Node names it. */
 export const AppPlatform = z.object({
 	os: z.literal('linux'),
@@ -28,6 +48,8 @@ export const AppManifest = z.object({
 	entry: z.string().min(1),
 	platform: AppPlatform,
 	description: WorkflowsDescription,
+	/** What its sandbox image is built from, for an app whose sandbox is a Dockerfile. */
+	imageSource: AppImageSource.optional(),
 	/** When it was built, as an ISO time. */
 	builtAt: z.iso.datetime(),
 })
