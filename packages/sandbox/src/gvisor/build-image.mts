@@ -132,6 +132,7 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 		const sandbox: BuildSandbox = {
 			base: rootfs,
 			outputFolder,
+			backendFolders: [],
 			run: async (command, runAbortSignal) => {
 				const flags = [
 					`--user=${String(command.userId)}:${String(command.groupId)}`,
