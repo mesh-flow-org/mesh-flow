@@ -1,5 +1,6 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
+import type { BuildDestination, DestinationDecision } from './build-destination.mts'
 import type { BuildProxyOptions } from './build-proxy.mts'
 import { messageOf } from './message-of.mts'
 import type { ProxyContext } from './proxy-context.mts'
@@ -25,18 +26,33 @@ export function destinationDecider(options: DeciderOptions): ProxyContext['decid
 		const destination = `${host}:${String(port)}`
 		const lookedUp = await addressesOf(host)
 		if ('problem' in lookedUp) return { refused: lookedUp.problem, status: badGateway }
-		const decision = await options
-			.checkDestination({ host, port, addresses: lookedUp.addresses }, options.abortSignal)
-			.catch((error: unknown) => ({ allowed: false, failed: true, reason: `The check failed: ${messageOf(error)}` }) as const)
-		if (!decision.allowed) {
-			options.log(`Refused ${destination}: ${decision.reason}`)
-			return { refused: decision.reason, status: 'failed' in decision ? badGateway : forbidden }
+		const checked = await checkedDecision(options, { host, port, addresses: lookedUp.addresses })
+		// A check stopped by the proxy closing refused nothing, so it isn't logged as a refusal.
+		if ('problem' in checked) {
+			if (!options.abortSignal.aborted) options.log(`Refused ${destination}: ${checked.problem}`)
+			return { refused: checked.problem, status: badGateway }
+		}
+		if (!checked.decision.allowed) {
+			options.log(`Refused ${destination}: ${checked.decision.reason}`)
+			return { refused: checked.decision.reason, status: forbidden }
 		}
 		if (!reached.has(destination)) {
 			reached.add(destination)
 			options.log(`Reached ${destination}.`)
 		}
 		return { addresses: lookedUp.addresses }
+	}
+}
+
+/** What the check decided on `destination`, or why it failed to: it may also throw before it returns a promise. */
+async function checkedDecision(
+	options: DeciderOptions,
+	destination: BuildDestination,
+): Promise<{ readonly decision: DestinationDecision } | { readonly problem: string }> {
+	try {
+		return { decision: await options.checkDestination(destination, options.abortSignal) }
+	} catch (error) {
+		return { problem: `The check failed: ${messageOf(error)}` }
 	}
 }
 

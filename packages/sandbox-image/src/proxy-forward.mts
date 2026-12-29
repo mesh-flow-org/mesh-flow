@@ -65,10 +65,8 @@ export function forwardRequest(request: IncomingMessage, response: ServerRespons
 			},
 		)
 		upstream.on('error', (error) => {
-			if (response.headersSent) {
-				response.destroy(error)
-				return
-			}
+			// Once the answer has started, the pipeline cuts it off.
+			if (response.headersSent) return
 			response.writeHead(badGateway, plainText).end(`${messageOf(error)}\n`)
 		})
 		request.pipe(upstream)

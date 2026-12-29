@@ -1,6 +1,8 @@
 import { once } from 'node:events'
+import { readdir } from 'node:fs/promises'
 import { createServer as createHttpServer, request, type IncomingMessage } from 'node:http'
 import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
 import { setTimeout } from 'node:timers/promises'
 import { duration } from '@mesh-flow/duration'
 import { neverSettles, settlesWithin, test } from '@mesh-flow/test-support'
@@ -18,6 +20,12 @@ const settleTime = duration.of('500ms')
 /** A port nothing is expected to listen on, for a target the check refuses anyway. */
 const discardPort = 9
 
+/** The status of an answer that went through. */
+const ok = 200
+
+/** A body length longer than the part a destination that breaks off sends. */
+const promisedLength = 100
+
 /** An address on the internet, which the check only looks at. */
 const internetTarget = '93.184.215.14:80'
 
@@ -30,6 +38,11 @@ function portOf(server: { address: () => AddressInfo | string | null }): number 
 
 /** Lets every destination through: the tests' servers are on loopback, which the default check refuses. */
 const allowAll: CheckDestination = () => Promise.resolve({ allowed: true })
+
+/** The folders build proxies keep their sockets in, right now. */
+async function proxyFolders(): Promise<string[]> {
+	return (await readdir(tmpdir())).filter((name) => name.startsWith('mesh-flow-build-proxy-'))
+}
 
 /** A build proxy for one test, closed when it ends. */
 async function testProxy(options: Partial<BuildProxyOptions> & Pick<BuildProxyOptions, 'abortSignal'>): Promise<BuildProxy> {
@@ -209,7 +222,7 @@ describe('startBuildProxy', () => {
 	test('cuts a plain HTTP answer off when the destination breaks off mid-answer', async ({ abortSignal }) => {
 		// Arrange
 		const server = createHttpServer((_incoming, response) => {
-			response.writeHead(200, { 'content-length': '100' })
+			response.writeHead(ok, { 'content-length': String(promisedLength) })
 			response.write('partial')
 			setImmediate(() => response.socket?.destroy())
 		})
@@ -221,14 +234,14 @@ describe('startBuildProxy', () => {
 		})
 		const proxy = await testProxy({ abortSignal })
 		const [host, port] = proxy.address.split(':')
+
+		// Act
 		const answering = Promise.withResolvers<IncomingMessage>()
 		request({ host, port: Number(port), path: `http://127.0.0.1:${String(portOf(server))}/` }, answering.resolve).end()
 		const answer = await answering.promise
-
+		// The cut-off answer errors, and is read to its end.
 		answer.on('error', () => undefined)
 		answer.resume()
-
-		// Act
 		const cutOff = new Promise<boolean>((resolve) => {
 			answer.once('close', () => {
 				resolve(answer.complete)
@@ -306,6 +319,25 @@ describe('startBuildProxy', () => {
 
 		// Assert
 		expect(connections.size).toBe(0)
+	})
+
+	test('rejects, and leaves nothing behind, when aborted while it starts', async ({ abortSignal }) => {
+		// Arrange
+		const controller = new AbortController()
+		const reason = new Error('Shutting down.')
+		const before = await proxyFolders()
+
+		// Act
+		const starting = startBuildProxy({
+			checkDestination: allowAll,
+			log: () => undefined,
+			abortSignal: AbortSignal.any([abortSignal, controller.signal]),
+		})
+		controller.abort(reason)
+
+		// Assert
+		await expect(starting).rejects.toBe(reason)
+		expect(await proxyFolders()).toEqual(before)
 	})
 
 	test('stops when its abort signal aborts', async ({ abortSignal }) => {

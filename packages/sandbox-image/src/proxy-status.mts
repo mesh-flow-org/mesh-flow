@@ -6,7 +6,7 @@ export const badRequest = 400
 /** A destination the check refused. */
 export const forbidden = 403
 
-/** A destination that couldn't be looked up or reached. */
+/** A destination that couldn't be looked up or reached, or whose check failed. */
 export const badGateway = 502
 
 /** A `CONNECT` tunnel that is open. */
