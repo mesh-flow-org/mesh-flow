@@ -8,7 +8,7 @@ Examples, POCs and the root stay private. The plan behind this is
 |---|---|---|
 | `main` | release | `alpha` dist-tag, as `1.0.0-alpha.N` |
 | any, run by hand with `preview` | release | `preview` dist-tag, as `0.0.0-preview.<run>.<attempt>` |
-| `main`, run by hand | first publish | `alpha` dist-tag, packages that aren't on npm yet |
+| any, run by hand | first publish | `alpha` dist-tag, packages that aren't on npm yet |
 
 An app installs on the tag: `pnpm add @mesh-flow/core@alpha`. npm sets `latest` too on a package's
 first publish, so `latest` stays at `1.0.0-alpha.0` until the first stable release moves it.
@@ -139,6 +139,22 @@ package is published once with a token, then switched to OIDC. You need to be an
 7. Delete the token on npmjs.com: Access Tokens > the token > Delete.
 
 From then on the release workflow publishes the package over OIDC.
+
+### From the pull request's branch
+
+To merge a new package together with work that releases, publish it from its branch first. Do
+steps 3 to 7 with the branch picked in Run workflow instead of `main`, and skip step 2. From a
+branch the workflow publishes but doesn't tag: a tag on the branch's commit isn't in `main`'s
+history after the squash merge, and semantic-release only reads tags that are.
+
+Then merge with a `feat:` or `fix:` title. The release on `main` finds no tag for the package,
+takes it as never released and publishes `1.0.0-alpha.1`, which doesn't clash with the
+`1.0.0-alpha.0` from the branch. It tags that version, and dependents in the same release get
+`^1.0.0-alpha.1`.
+
+If the merge releases nothing for the package, it stays untagged, and multi-semantic-release
+refuses to release anything that depends on it. Run first publish on `main` with the package's
+name before the next release: it publishes nothing, since the version is on npm, and tags it.
 
 ## A failed release
 
