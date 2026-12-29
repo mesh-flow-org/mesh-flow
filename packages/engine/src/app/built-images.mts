@@ -8,7 +8,7 @@ import { hasErrorCode, messageOf } from '../errors.mts'
 const BuiltImage = z.object({
 	reference: z.string(),
 	baseDigest: z.string().optional(),
-	/** The network rules it was built with, as JSON: a build under other rules may have fetched otherwise. */
+	/** The hosts its network rules allowed and denied, as `networkKey` writes them: under others it may have fetched otherwise. */
 	network: z.string(),
 })
 export type BuiltImage = z.infer<typeof BuiltImage>

@@ -100,6 +100,18 @@ describe('hostNameIn', () => {
 		expect(reading).toEqual({ name: 'deb.debian.org' })
 	})
 
+	test('takes no server name that would break a line of the log', async () => {
+		// Arrange
+		const bytes = await clientHelloFor('a.example.org')
+		bytes.write('\n', bytes.indexOf('a.example.org') + 1)
+
+		// Act
+		const reading = hostNameIn(bytes)
+
+		// Assert
+		expect(reading).toEqual({ none: true })
+	})
+
 	test('takes no Host that would break a line of the log', () => {
 		// Arrange
 		const bytes = Buffer.from('GET / HTTP/1.1\r\nHost: a.example\nReached b.example\r\n\r\n')

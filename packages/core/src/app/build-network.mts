@@ -13,7 +13,8 @@ function rule(kind: BuildNetworkRule['kind'], patterns: readonly string[]): Buil
 /**
  * Lets a sandbox build's `RUN` steps reach these hosts, on any port: host names, such as
  * `deb.debian.org`, or `*.` and one, such as `*.example.org` for every subdomain of `example.org`.
- * A pattern that isn't one throws.
+ * Use `*.` only for a domain of your own: anyone can have a subdomain of one such as `github.io`. A
+ * pattern that isn't one throws.
  *
  * ```ts
  * dockerfile({
