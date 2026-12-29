@@ -12,6 +12,9 @@ import { applyLayer } from './layer.mts'
 
 const execFileAsync = promisify(execFile)
 
+/** The only operating system a sandbox image is for. */
+const sandboxOperatingSystem = 'linux'
+
 const Descriptor = z.object({
 	mediaType: z.string().optional(),
 	digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
@@ -44,19 +47,23 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 				throw new Error(`The image archive ${archive} has no readable ${description}.`, { cause: error })
 			}
 		}
+		const readBlobJson = async (digest: string, description: string): Promise<unknown> => {
+			await assertDigest(await regularFile(layout, blobPath(digest)), digest, abortSignal)
+			return readJson(blobPath(digest), description)
+		}
 		let descriptor = pickManifest(Index.parse(await readJson('index.json', 'index.json')), archive)
 		for (let depth = 0; descriptor.mediaType !== undefined && indexMediaTypes.has(descriptor.mediaType); depth++) {
 			if (depth === maximumIndexDepth)
 				throw new Error(`The image archive ${archive} nests its indexes deeper than ${String(maximumIndexDepth)}.`)
-			descriptor = pickManifest(Index.parse(await readJson(blobPath(descriptor.digest), 'image index')), archive)
+			descriptor = pickManifest(Index.parse(await readBlobJson(descriptor.digest, 'image index')), archive)
 		}
-		const manifest = Manifest.parse(await readJson(blobPath(descriptor.digest), 'manifest'))
+		const manifest = Manifest.parse(await readBlobJson(descriptor.digest, 'manifest'))
 		for (const layer of manifest.layers) {
 			const file = await regularFile(layout, blobPath(layer.digest))
 			await assertDigest(file, layer.digest, abortSignal)
 			await applyLayer(file, rootfs, abortSignal)
 		}
-		return ImageConfig.parse(await readJson(blobPath(manifest.config.digest), 'image config'))
+		return ImageConfig.parse(await readBlobJson(manifest.config.digest, 'image config'))
 	} finally {
 		await rm(layout, { recursive: true, force: true })
 	}
@@ -67,8 +74,10 @@ function pickManifest(index: z.infer<typeof Index>, archive: string): z.infer<ty
 	const architecture = ociArchitecture()
 	const withPlatform = index.manifests.filter((manifest) => manifest.platform !== undefined)
 	if (withPlatform.length === 0 && index.manifests.length === 1 && index.manifests[0] !== undefined) return index.manifests[0]
-	const match = withPlatform.find((manifest) => manifest.platform?.os === 'linux' && manifest.platform.architecture === architecture)
-	if (match === undefined) throw new Error(`The image archive ${archive} has no linux/${architecture} image.`)
+	const match = withPlatform.find(
+		(manifest) => manifest.platform?.os === sandboxOperatingSystem && manifest.platform.architecture === architecture,
+	)
+	if (match === undefined) throw new Error(`The image archive ${archive} has no ${sandboxOperatingSystem}/${architecture} image.`)
 	return match
 }
 
@@ -92,10 +101,10 @@ async function regularFile(layout: string, relative: string): Promise<string> {
 	return file
 }
 
-/** Checks that `file` has the SHA-256 `digest`, as a layer has to. */
+/** Checks that `file` has the SHA-256 `digest`, as every blob in a layout has to. */
 async function assertDigest(file: string, digest: string, abortSignal: AbortSignal): Promise<void> {
 	const hash = createHash('sha256')
 	await pipeline(createReadStream(file), hash, { signal: abortSignal })
 	const actual = `sha256:${hash.digest('hex')}`
-	if (actual !== digest) throw new Error(`The image layer ${digest} came in with the digest ${actual}.`)
+	if (actual !== digest) throw new Error(`The image blob ${digest} came in with the digest ${actual}.`)
 }

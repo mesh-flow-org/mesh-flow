@@ -16,8 +16,8 @@ export function builtImageReference(hash: string): string {
 
 /** Whether `reference` names an image the engine built, rather than one on a registry. */
 export function isBuiltImage(reference: string): boolean {
-	const [repository, tag = ''] = reference.split(':')
-	return repository === builtImageRepository && builtImageTag.test(tag)
+	const prefix = `${builtImageRepository}:`
+	return reference.startsWith(prefix) && builtImageTag.test(reference.slice(prefix.length))
 }
 
 /**
