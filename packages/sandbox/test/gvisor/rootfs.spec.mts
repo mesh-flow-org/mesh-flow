@@ -10,6 +10,7 @@ import { BackendLifetime } from '../../src/backend-lifetime.mts'
 import { builtImageReference } from '../../src/built-image.mts'
 import { RootfsCache } from '../../src/gvisor/rootfs.mts'
 import { archiveOf, archiveStart } from '../support/oci-archives.mts'
+import { readOnlyMode } from '../support/read-only-mode.mts'
 
 const run = promisify(execFile)
 
@@ -38,7 +39,7 @@ async function archiveWithReadOnlyFolder(abortSignal: AbortSignal): Promise<stri
 	const folder = path.join(rootfs, readOnlyFolder)
 	await mkdir(folder, { recursive: true })
 	await writeFile(path.join(folder, 'go.mod'), 'module example\n')
-	await chmod(folder, 0o555)
+	await chmod(folder, readOnlyMode)
 	// Writable again for whoever cleans up the test's files.
 	onTestFinished(() => chmod(folder, 0o755))
 	const archive = path.join(directory, 'image.tar')
@@ -97,7 +98,7 @@ describe.skipIf(process.platform !== 'linux')('RootfsCache with built images', (
 		await cache.remove(reference, abortSignal)
 
 		// Assert
-		expect(mode & 0o777).toBe(0o555)
+		expect(mode & 0o777).toBe(readOnlyMode)
 		expect(await readdir(path.dirname(path.dirname(rootfs.path)))).toEqual([])
 	})
 

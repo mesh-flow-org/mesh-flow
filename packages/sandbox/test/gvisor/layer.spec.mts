@@ -7,15 +7,13 @@ import { duration } from '@mesh-flow/duration'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { applyLayer } from '../../src/gvisor/layer.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
+import { readOnlyMode } from '../support/read-only-mode.mts'
 
 const execFileAsync = promisify(execFile)
 
 function timeout(): AbortSignal {
 	return duration.of('5s').toAbortSignal()
 }
-
-/** The mode of a folder that can't be written to. */
-const readOnlyMode = 0o555
 
 /** A file name so long that tar's warnings on {@link warnedFiles} of them are over the 1 MiB Node keeps of its output. */
 const longName = 'x'.repeat(200)
@@ -116,6 +114,22 @@ describe('applyLayer', () => {
 		// Assert
 		expect(await readdir(below)).toEqual(['new'])
 		expect((await stat(below)).mode & 0o777).toBe(readOnlyMode)
+	})
+
+	test('takes a file that its owner may not read', async () => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		const rootfs = path.join(directory, 'rootfs')
+		await mkdir(rootfs)
+		await writeFile(path.join(directory, 'shadow'), 'secret')
+		const archive = path.join(directory, 'layer.tar')
+		await execFileAsync('tar', ['-cf', archive, '--mode=0', '-C', directory, 'shadow'])
+
+		// Act
+		await applyLayer(archive, rootfs, timeout())
+
+		// Assert
+		expect((await stat(path.join(rootfs, 'shadow'))).mode & 0o777).toBe(0)
 	})
 
 	test('unpacks a layer tar has more to warn about than its output may hold', async () => {
