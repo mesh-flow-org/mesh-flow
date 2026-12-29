@@ -8,10 +8,16 @@ export type StepStatus = 'running' | 'succeeded' | 'failed' | 'interrupted'
 
 /** A call made by an agent or by code: what it was called with, and what came back. */
 export interface Call {
+	/** The tool's name, for a call of one: an agent's exits and checks aren't. */
+	readonly tool: string | undefined
 	readonly title: string
 	readonly status: StepStatus
 	readonly input: unknown
 	readonly result: string | undefined
+	/** What the tool's `display` gave, for its connector's view. */
+	readonly display: unknown
+	/** Whether the event left `display` out because it was too long. */
+	readonly displayLeftOut: boolean
 	readonly error: string | undefined
 }
 
@@ -110,10 +116,13 @@ export function stepsOf(events: readonly RunEvent[], over: boolean): Step[] {
 		const error =
 			textOf(toolError?.error) ?? textOf(ended?.error) ?? (selfContained && event.failed === true ? textOf(event.result) : undefined)
 		return {
+			tool: event.type === 'tool-call' ? name : undefined,
 			title: textOf(outcome?.title) ?? name,
 			status: callStatus({ selfContained, failed: event.failed === true, error, status }),
 			input: event.input,
 			result: error === undefined ? textOf(outcome?.result) : undefined,
+			display: outcome?.display,
+			displayLeftOut: outcome?.displayLeftOut === true,
 			error,
 		}
 	}
@@ -134,10 +143,13 @@ export function stepsOf(events: readonly RunEvent[], over: boolean): Step[] {
 		const { status } = statusOf(event)
 		const rejected = childrenOf(event).find(({ type }) => type === 'checks-rejected')
 		return {
+			tool: undefined,
 			title: 'checks',
 			status: rejected === undefined ? status : 'failed',
 			input: event.checks,
 			result: undefined,
+			display: undefined,
+			displayLeftOut: false,
 			error: rejected === undefined ? undefined : JSON.stringify(rejected.findings ?? rejected.rejection, undefined, 2),
 		}
 	}

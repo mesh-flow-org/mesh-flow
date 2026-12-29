@@ -58,7 +58,7 @@ The server listens on 127.0.0.1 and lets in only the browser that opened its add
 | every other request has that cookie | 401 |
 | a change is sent as JSON, which a form on another site can't send without asking first | 415 |
 
-Every answer has a `Content-Security-Policy` that lets the page run only its own scripts, since a run's events come from the sandbox and can carry prompt-injected text, which the page shows as text.
+Every answer has a `Content-Security-Policy` that lets the page run only its own scripts and its one import map, by its hash, since a run's events come from the sandbox and can carry prompt-injected text, which the page shows as text.
 
 This is the local way in. The token only goes to the terminal, never on a command line that other users of the machine can read; they can still reach the control socket's named pipe on Windows. Hosted (roadmap step 7), a sign-in per user takes its place in front of the same routes; the page only knows it talks to `/api` with a cookie.
 
@@ -76,6 +76,9 @@ This is the local way in. The token only goes to the terminal, never on a comman
 | `GET /api/settings/providers`, `GET /api/settings/providers/:name/models`, `PUT` and `DELETE /api/settings/providers/:name/key` | the providers the deployed app's config declares, whether each has a key, the models a provider with a key lists (asked of the provider), and setting and removing a key, as `mesh-flow provider`; all but `DELETE` are 503 when no engine runs |
 | `/api/settings/credentials`, `/credentials/:name` | credential names, setting and removing them; values never come back |
 | `GET /api/settings/connectors` | the connector packages the engine loads |
+| `GET /api/connector-ui` | the views those packages ship: where the page loads each package's from, or why it leaves them off |
+
+A package's views themselves are at `/connector-ui/<package>/ui.mjs`, behind the same access check.
 
 Deploying isn't in it: that stays with the CLI and CI.
 
@@ -99,9 +102,51 @@ Questions, such as whether to continue a run on another build, and the forms tha
 
 Runs and sign-ins update as they change. The runs list and the sign-ins follow the engine's event stream and refetch what changed; the run view follows that run's own stream, which sends its record and events, so it needs no other request. A stream that goes quiet for 35 seconds counts as dead; while it's down the page says so, refreshes every two seconds and connects again, and every connect is a new stream that starts over from what is now. The streams sit behind the same access check as every other route.
 
-The run view reads top to bottom as bars, one per step: a tool call from code (titled by its `describe` line), an agent (its text, with its calls as chips that open their input and result), a question, a wait, and a node of `inDependencyOrder` with its own bars inside. Polls (core `poll`, such as `github.review` and `checksPass` looking at GitHub) fold into one waiting bar per thing waited for, until something else happens; a failed look shows its calls. Bars are closed but for the latest and failed ones. The page follows the newest step down until you scroll up, and again once you scroll back to the bottom.
+The run view reads top to bottom as bars, one per step: a tool call from code (titled by its `describe` line), an agent (its text, with its calls as chips that open their input and result), a question, a wait, and a node of `inDependencyOrder` with its own bars inside. Polls (core `poll`, such as `github.review` and `checksPass` looking at GitHub) fold into one waiting bar per thing waited for, until something else happens; a failed look shows its calls. Bars are closed but for the latest and failed ones. A call whose connector ships a view for it shows that, always in full, instead of a bar, with only its title and time above it. The page follows the newest step down until you scroll up, and again once you scroll back to the bottom.
 
 Forms for a JSON Schema (workflow parameters, input requests) come from `SchemaForm`: an object of text, numbers, yes or no, options and fixed values gets a field each, with a group of fields for each object in it, such as `{ issue: { repository, number } }`; a fixed value (a JSON Schema `const`, from `z.literal`) is shown, not asked for. Anything else gets a JSON text area. The value is checked against the schema before it's sent. `FixForm` shows the form that sets a missing setting: a provider's key or a credential. A model no provider in the config offers only gets its message: that's a change to the config in git.
+
+## Views of a connector's calls
+
+A first-party connector (`@mesh-flow/*`) can show its own tool calls in the run view, as cards. Its tool picks what a card needs with [`display`](../core/README.md#tools), and its `./ui` entry point exports a view per tool name:
+
+```ts
+import { component } from '@rooted/components'
+import { connectorUi, type ToolViewOptions } from '@mesh-flow/ui/connector'
+import { z } from 'zod'
+import styles from './issue-card.css?inline'
+
+const ShownIssue = z.object({ key: z.string(), summary: z.string() })
+type ShownIssue = z.infer<typeof ShownIssue>
+
+const IssueCard = component<ToolViewOptions<ShownIssue>>({
+	name: 'tracker-issue-card',
+	onMount({ append, element, options }) {
+		const { key, summary } = options.display
+		append(
+			element('p', {
+				classes: 'tracker-issue-card',
+				textContent: `${key}: ${summary}`,
+			}),
+		)
+	},
+})
+
+export const ui = connectorUi({
+	trackerIssue: {
+		display: ShownIssue,
+		styles,
+		view: IssueCard,
+	},
+})
+```
+
+- The page adds each view's CSS once, for the whole page: keep it under one class named after the connector and the view. Give the classes inside it names of their own too, such as `.issue-title`: the page's own `.title` would reach into the card.
+- The page makes a view again whenever the run changes, and aborts the old one's `signal`: draw it from `display` alone, keep nothing in it, and pass `signal` to anything it waits for.
+- What a run shows was written in its sandbox and can carry injected text: set it as `textContent`, never as HTML, and check the scheme of a link.
+- Build `./ui` for the browser as one file, with `@rooted/components`, `@rooted/store` and `zod` external: the page shares its own copies through an import map. Declare those as dependencies or peers. When the page has a version outside the range, the views stay off. Any other dependency goes into the file.
+- The generic bar shows whenever the view can't: the call failed, its `display` is missing or doesn't fit the schema, the view throws, or another connector has a view for the same tool. Except for a failed call, which says why itself, the browser's console says why. The UI only sees what the view itself throws: rooted catches an error in a component the view creates, and leaves that part empty.
+- The UI finds a connector you add while it runs once the page reloads. One you update needs a restart of the UI.
 
 ## Develop
 

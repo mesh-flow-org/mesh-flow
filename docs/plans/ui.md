@@ -117,8 +117,8 @@ Vertical slices, as rooted lays an app out, one folder per page with its `_route
 
   Everything in the tree is written in the sandbox and can carry prompt-injected text, so the page
   shows it as text only (no HTML, no Markdown rendered to HTML), and the server sends a
-  `Content-Security-Policy` that allows only its own scripts. Bars are collapsed except the latest
-  and failed ones; opening one shows more. Connectors don't ship UI: every step gets these bars from
+  `Content-Security-Policy` that allows only its own scripts and its import map, by its hash. Bars
+  are collapsed except the latest and failed ones; opening one shows more. Connectors don't ship UI: every step gets these bars from
   the tree. Other views come later; see Not in this step.
 - **The wizard** is the start page asking the engine what the app is missing first, and showing
   one form per `fix` before the parameters. Nothing missing, no wizard.

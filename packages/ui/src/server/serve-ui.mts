@@ -13,6 +13,7 @@ import {
 	type ServeUiOptions,
 } from '@mesh-flow/engine'
 import { keyFile } from '@mesh-flow/gateway'
+import { connectorViews } from './connector-views.mts'
 import { newSecret } from './ui-access.mts'
 import { assertBuilt, uiApp } from './ui-app.mts'
 
@@ -49,14 +50,21 @@ export const defaultAssets = path.join(path.dirname(fileURLToPath(import.meta.re
  */
 export const serveUi: ServeUi = async (options) => serveUiFrom(defaultAssets, options)
 
+/** What {@link serveUiFrom} takes besides what `serveUi` does. */
+export interface ServeUiFromOptions extends ServeUiOptions {
+	/** The directory the connectors are installed in. Default: where this process runs, as for the engine. */
+	readonly connectorsFrom?: string
+}
+
 /** {@link serveUi} with the page from `assets`, such as a test's. */
-export async function serveUiFrom(assets: string, options: ServeUiOptions): Promise<ServedUi> {
-	const { home, keychain, port, strictPort = false, abortSignal } = options
+export async function serveUiFrom(assets: string, options: ServeUiFromOptions): Promise<ServedUi> {
+	const { home, keychain, port, strictPort = false, connectorsFrom = process.cwd(), abortSignal } = options
 	abortSignal.throwIfAborted()
 	assertBuilt(assets)
 	const socketPath = controlSocketPath(home)
 	const token = newSecret()
 	const session = (await keyFile(path.join(home, uiSessionFileName)).read(abortSignal)).toString('base64url')
+	const connectors = openConnectorSettings(path.join(home, connectorSettingsFileName))
 	let listener: ReturnType<typeof getRequestListener> | undefined
 	const server = createServer((request, response) => {
 		if (listener === undefined) response.writeHead(503).end()
@@ -71,7 +79,8 @@ export async function serveUiFrom(assets: string, options: ServeUiOptions): Prom
 		socketPath,
 		client: controlClient(socketPath),
 		gatewayHome: (gatewayAbortSignal) => openEngineGatewayHome(home, gatewayAbortSignal, { keychain }),
-		connectors: openConnectorSettings(path.join(home, connectorSettingsFileName)),
+		connectors,
+		views: connectorViews({ connectors, from: connectorsFrom, assets }),
 	})
 	listener = getRequestListener(app.fetch)
 	const closed = new Promise<void>((resolve) => {

@@ -1,5 +1,7 @@
 import { choice, component, cssClass, type CssClass } from '@rooted/components'
 import { shownTime } from '../_shared/shown-time.mts'
+import type { CallViews } from '../connector-views/call-views.mts'
+import { CaptionedView } from '../connector-views/captioned-view.mts'
 import { statusLabel } from './run-labels.mts'
 import type { Call, Step, StreamItem } from './run-steps.mts'
 import styles from './step-bar.css'
@@ -18,6 +20,8 @@ export interface StepBarOptions {
 	/** Open unless someone closed it: the latest step. Failed steps are open too. */
 	readonly latest: boolean
 	readonly open: OpenState
+	/** The views the installed connectors ship for calls. */
+	readonly views: CallViews
 }
 
 /**
@@ -25,12 +29,15 @@ export interface StepBarOptions {
  * input and result, an agent its text with its calls as chips that open their input and result, a
  * group its own steps as bars. Closed but for the latest and failed ones, so a long run reads as a
  * list of what happened.
+ *
+ * When a call's connector ships a view for it, that view shows instead of the bar, always in full,
+ * with only the call's title and time above it.
  */
 export const StepBar = component<StepBarOptions>({
 	name: 'step-bar',
 	styles,
 	onMount({ append, element, create, options }) {
-		const { step, latest, open } = options
+		const { step, latest, open, views } = options
 
 		const detail = (label: string, value: unknown) =>
 			value === undefined
@@ -59,18 +66,33 @@ export const StepBar = component<StepBarOptions>({
 			return details
 		}
 
-		const chip = (call: Call, id: string) =>
-			remembered(
-				id,
-				false,
-				[styles.chip],
-				[
-					element('summary', {
-						textContent: `${call.title} · ${statusLabel(call.status)}`,
-					}),
-					...callDetails(call),
-				],
-			)
+		const chip = (call: Call, id: string) => {
+			const genericChip = () =>
+				remembered(
+					id,
+					false,
+					[styles.chip],
+					[
+						element('summary', {
+							textContent: `${call.title} · ${statusLabel(call.status)}`,
+						}),
+						...callDetails(call),
+					],
+				)
+			const shown = views.viewOf(id, call)
+			if (shown === undefined) return genericChip()
+			const view = create(CaptionedView, {
+				shown,
+				title: call.title,
+				on: {
+					failed() {
+						views.giveUp(id)
+						view.replaceWith(genericChip())
+					},
+				},
+			})
+			return view
+		}
 
 		const streamItem = (item: StreamItem, index: number) => {
 			if (item.kind === 'text')
@@ -86,24 +108,19 @@ export const StepBar = component<StepBarOptions>({
 			return chip(item.call, `${step.id}/${String(index)}`)
 		}
 
+		const innerBars = () =>
+			step.steps.map((inner, index) =>
+				create(StepBar, {
+					step: inner,
+					latest: index === step.steps.length - 1,
+					open,
+					views,
+				}),
+			)
+
 		// A poll's bar is a wait to the reader, whatever it looked at.
 		const shownKind = choice(step.kind === 'poll', 'wait', step.kind)
-		const body = element('div', {
-			classes: styles.body,
-			children: [
-				...callDetails(step.call),
-				...step.stream.map(streamItem),
-				...step.steps.map((inner, index) =>
-					create(StepBar, {
-						step: inner,
-						latest: index === step.steps.length - 1,
-						open,
-					}),
-				),
-			],
-		})
-
-		append(
+		const genericBar = () =>
 			remembered(
 				step.id,
 				latest || step.status === 'failed',
@@ -121,9 +138,34 @@ export const StepBar = component<StepBarOptions>({
 							}),
 						],
 					}),
-					body,
+					element('div', {
+						classes: styles.body,
+						children: [...callDetails(step.call), ...step.stream.map(streamItem), ...innerBars()],
+					}),
 				],
-			),
-		)
+			)
+
+		const shown = step.call === undefined ? undefined : views.viewOf(step.id, step.call)
+		if (shown === undefined) {
+			append(genericBar())
+			return
+		}
+		const view = element('div', {
+			children: [
+				create(CaptionedView, {
+					shown,
+					title: step.title,
+					time: shownTime(step.at),
+					on: {
+						failed() {
+							views.giveUp(step.id)
+							view.replaceWith(genericBar())
+						},
+					},
+				}),
+				...innerBars(),
+			],
+		})
+		append(view)
 	},
 })
