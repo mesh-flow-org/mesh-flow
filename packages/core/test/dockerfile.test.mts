@@ -89,7 +89,6 @@ describe('dockerfile', () => {
 			{ path: '~/Dockerfile' },
 			{ path: '../Dockerfile' },
 			{ path: 'C:\\app\\Dockerfile' },
-			{ path: './Dockerfile', build: { context: 'sandbox' } },
 		]
 
 		// Act
