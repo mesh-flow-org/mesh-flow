@@ -102,10 +102,15 @@ describe.skipIf(process.platform !== 'linux')('unpackOciArchive', () => {
 		)
 
 		// Act
-		const unpacking = unpackOciArchive(archive, await emptyRootfs(), abortSignal)
+		const failure: unknown = await unpackOciArchive(archive, await emptyRootfs(), abortSignal).then(
+			() => undefined,
+			(caught: unknown) => caught,
+		)
 
 		// Assert
-		await expect(unpacking).rejects.toThrow('came in with the digest')
+		expect(failure).toBeInstanceOf(Error)
+		expect(String(failure)).toContain('has no readable manifest')
+		expect(String(failure instanceof Error ? failure.cause : undefined)).toContain('came in with the digest')
 	})
 
 	test('refuses a blob that is a symbolic link', async ({ abortSignal }) => {

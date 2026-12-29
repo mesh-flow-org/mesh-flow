@@ -57,18 +57,26 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 		await execFileAsync('tar', ['-cf', layerFile, '--numeric-owner', '-C', options.rootfs, '.'], { signal: abortSignal })
 		const layer = await moveIntoBlobs(layerFile, blobs, abortSignal)
 		const platform = { architecture: ociArchitecture(), os: sandboxOperatingSystem }
-		const config = await writeJsonBlob(blobs, {
-			...platform,
-			config: { Env: options.environment, WorkingDir: options.workingDirectory },
-			rootfs: { type: 'layers', diff_ids: [layer.digest] },
-		})
-		const manifest = await writeJsonBlob(blobs, {
-			schemaVersion: ociSchemaVersion,
-			mediaType: ociMediaTypes.manifest,
-			config: { mediaType: ociMediaTypes.config, ...config },
-			layers: [{ mediaType: ociMediaTypes.layer, ...layer }],
-		})
-		await writeFile(path.join(layout, 'oci-layout'), JSON.stringify({ imageLayoutVersion: ociLayoutVersion }))
+		const config = await writeJsonBlob(
+			blobs,
+			{
+				...platform,
+				config: { Env: options.environment, WorkingDir: options.workingDirectory },
+				rootfs: { type: 'layers', diff_ids: [layer.digest] },
+			},
+			abortSignal,
+		)
+		const manifest = await writeJsonBlob(
+			blobs,
+			{
+				schemaVersion: ociSchemaVersion,
+				mediaType: ociMediaTypes.manifest,
+				config: { mediaType: ociMediaTypes.config, ...config },
+				layers: [{ mediaType: ociMediaTypes.layer, ...layer }],
+			},
+			abortSignal,
+		)
+		await writeFile(path.join(layout, 'oci-layout'), JSON.stringify({ imageLayoutVersion: ociLayoutVersion }), { signal: abortSignal })
 		await writeFile(
 			path.join(layout, 'index.json'),
 			JSON.stringify({
@@ -76,6 +84,7 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 				mediaType: ociMediaTypes.index,
 				manifests: [{ mediaType: ociMediaTypes.manifest, ...manifest, platform }],
 			}),
+			{ signal: abortSignal },
 		)
 		await execFileAsync('tar', ['-cf', partial, '-C', layout, 'oci-layout', 'index.json', 'blobs'], { signal: abortSignal })
 		await rename(partial, options.archive)
@@ -101,9 +110,9 @@ async function moveIntoBlobs(file: string, blobs: string, abortSignal: AbortSign
 }
 
 /** Writes `value` as JSON into the layout's blobs, named by its digest. */
-async function writeJsonBlob(blobs: string, value: unknown): Promise<Descriptor> {
+async function writeJsonBlob(blobs: string, value: unknown, abortSignal: AbortSignal): Promise<Descriptor> {
 	const content = Buffer.from(JSON.stringify(value))
 	const hex = createHash('sha256').update(content).digest('hex')
-	await writeFile(path.join(blobs, hex), content)
+	await writeFile(path.join(blobs, hex), content, { signal: abortSignal })
 	return { digest: `sha256:${hex}`, size: content.length }
 }
