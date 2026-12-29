@@ -1,12 +1,17 @@
 import { randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { rename, rm } from 'node:fs/promises'
+import { mkdir, rename, rm } from 'node:fs/promises'
+import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { abortable } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { isInFolder } from './tarball-entry.mts'
 
-/** Random bytes in a partial file's name, so copies at the same time don't collide. */
+/** Random bytes in a partial copy's name, so copies at the same time don't collide. */
 const partialNameBytes = 6
+
+/** How many times a removal tries again while an aborted packing still writes. */
+const removeMaxRetries = 3
 
 /**
  * Copies a tarball to `target` under a temporary name next to it, then renames it into place, so
@@ -14,47 +19,36 @@ const partialNameBytes = 6
  * abort leaves no temporary file behind.
  */
 export async function copyTarball(source: string, target: string, abortSignal: AbortSignal): Promise<void> {
-	await writeWhole(target, (partial) => pipeline(createReadStream(source), createWriteStream(partial), { signal: abortSignal }))
-}
-
-/** Copies a tarball as {@link copyTarball} does, but for what's in `folder`, one of its top-level folders. */
-export async function copyTarballWithout(folder: string, source: string, target: string, abortSignal: AbortSignal): Promise<void> {
-	const pack = new tar.Pack({ gzip: true })
-	const parser = new tar.Parser({
-		onReadEntry: (entry) => {
-			if (isInFolder(entry.path, folder)) entry.resume()
-			else pack.add(entry)
-		},
-	})
-	parser.on('end', () => {
-		pack.end()
-	})
-	const failureAbortController = new AbortController()
-	const copyAbortSignal = AbortSignal.any([abortSignal, failureAbortController.signal])
-	await writeWhole(target, async (partial) => {
-		const copying = [
-			pipeline(createReadStream(source), parser, { signal: copyAbortSignal }),
-			pipeline(pack, createWriteStream(partial), { signal: copyAbortSignal }),
-		]
-		try {
-			await Promise.all(copying)
-		} catch (error) {
-			// The other half would wait for this one forever.
-			failureAbortController.abort(error)
-			await Promise.allSettled(copying)
-			throw error
-		}
-	})
-}
-
-/** Has `write` write a file next to `target`, and renames it into place once it's whole. */
-async function writeWhole(target: string, write: (partial: string) => Promise<void>): Promise<void> {
-	const partial = `${target}.${randomBytes(partialNameBytes).toString('hex')}.partial`
+	const partial = partialOf(target)
 	try {
-		await write(partial)
+		await pipeline(createReadStream(source), createWriteStream(partial), { signal: abortSignal })
 		await rename(partial, target)
 	} catch (error) {
 		await rm(partial, { force: true })
 		throw error
 	}
+}
+
+/**
+ * Copies a built app's tarball as {@link copyTarball} does, but for what's in `folder`, one of its
+ * top-level folders. It unpacks the rest next to `target` and packs that again: `tar` can hang when
+ * the entries it reads go straight into a new tarball.
+ */
+export async function copyTarballWithout(folder: string, source: string, target: string, abortSignal: AbortSignal): Promise<void> {
+	const partial = partialOf(target)
+	const app = path.join(partial, 'app')
+	const packed = path.join(partial, 'app.tgz')
+	try {
+		await mkdir(app, { recursive: true })
+		await pipeline(createReadStream(source), tar.x({ cwd: app, filter: (entry) => !isInFolder(entry, folder) }), { signal: abortSignal })
+		await abortable(tar.create({ gzip: true, file: packed, cwd: app, portable: true }, ['.']), abortSignal)
+		await rename(packed, target)
+	} finally {
+		await rm(partial, { recursive: true, force: true, maxRetries: removeMaxRetries })
+	}
+}
+
+/** A temporary name next to `target`. */
+function partialOf(target: string): string {
+	return `${target}.${randomBytes(partialNameBytes).toString('hex')}.partial`
 }

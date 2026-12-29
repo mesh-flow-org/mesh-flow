@@ -1,4 +1,9 @@
-/** Whether the tarball entry `entry` is the top-level folder `folder` or in it, also when its path starts with `./`. */
+/** The path of a tarball's entry, without the `./` it may start with. */
+export function entryPath(entry: string): string {
+	return entry.replace(/^\.\//, '')
+}
+
+/** Whether a tarball's entry is its top-level folder `folder`, or in it. */
 export function isInFolder(entry: string, folder: string): boolean {
-	return `${entry.replace(/^\.\//, '')}/`.startsWith(`${folder}/`)
+	return `${entryPath(entry)}/`.startsWith(`${folder}/`)
 }
