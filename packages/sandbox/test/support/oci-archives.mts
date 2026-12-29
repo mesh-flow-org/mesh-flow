@@ -25,8 +25,8 @@ export async function archiveOf(files: Readonly<Record<string, string>>, abortSi
 }
 
 /**
- * Unpacks the tar `archive` into the folder `target`. It is named from its own folder: GNU tar, which
- * Git brings on Windows, takes the `C:` of a full path for a host.
+ * Unpacks the tar `archive` into the folder `target`. The archive is named from its own folder: GNU
+ * tar, which Git brings on Windows, takes the `C:` of a full path for a host.
  */
 export async function unpackArchive(archive: string, target: string, abortSignal: AbortSignal): Promise<void> {
 	await run('tar', ['-xf', path.basename(archive), '-C', target], { cwd: path.dirname(archive), signal: abortSignal })

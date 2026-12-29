@@ -49,6 +49,7 @@ describe('writeOciArchive', () => {
 		// Arrange
 		const { directory, rootfs, archive } = await packing()
 		const layer = path.join(directory, 'layer.tar')
+		// Named from its folder, as GNU tar takes the `C:` of a full path for a host.
 		await run('tar', ['-cf', path.basename(layer), '-C', rootfs, '.'], { cwd: directory, signal: abortSignal })
 		const linked = path.join(directory, 'linked.tar')
 		await symlink(layer, linked)
