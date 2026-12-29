@@ -2,6 +2,7 @@ import path from 'node:path'
 import {
 	copyPatternMatches,
 	copySourcePath,
+	expandDockerfileValue,
 	isCopyPattern,
 	leavesBuildContext,
 	writeOciArchive,
@@ -14,7 +15,8 @@ import { buildContextMount, buildOutputMount, forwarderMount, proxySocketMount }
 import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
 import { copyIntoFolder, copyOntoPath, copyScript } from './copy-script.mts'
-import { expandVariables } from './expand-variables.mts'
+import { endProcessesScript } from './end-processes-script.mts'
+import { platformArguments } from './platform-arguments.mts'
 import { workdirScript } from './workdir-script.mts'
 
 /** The line a step from the base image's config is on: it's on none of the Dockerfile's. */
@@ -45,16 +47,20 @@ export interface BuildSandbox {
 	readonly outputFolder: string
 }
 
-/** What {@link buildFromDockerfile} works on. */
-export interface BuildFromDockerfileOptions {
-	readonly dockerfile: Dockerfile
+/** What each step runs in, besides the state the steps before it left. */
+interface StepContext {
 	readonly sandbox: BuildSandbox
 	/** The build context on the host, the folder the sandbox has at {@link buildContextMount}, where a `COPY` pattern is matched. */
 	readonly context: string
-	/** The OCI archive to write. */
-	readonly archive: string
 	readonly log: (line: string) => void
 	readonly abortSignal: AbortSignal
+}
+
+/** What {@link buildFromDockerfile} works on. */
+export interface BuildFromDockerfileOptions extends StepContext {
+	readonly dockerfile: Dockerfile
+	/** The OCI archive to write. */
+	readonly archive: string
 }
 
 /** What the steps so far left for the next one, and for the image once they're all done. */
@@ -64,14 +70,6 @@ interface BuildState {
 	readonly workingDirectory: string
 	/** The last `USER`, as it was written and as numbers, if there was one. */
 	readonly user: (BuildUser & { readonly text: string }) | undefined
-}
-
-/** What a step runs in, besides the state the steps before it left. */
-interface StepContext {
-	readonly sandbox: BuildSandbox
-	readonly context: string
-	readonly log: (line: string) => void
-	readonly abortSignal: AbortSignal
 }
 
 /**
@@ -90,17 +88,12 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 		user: undefined,
 	}
 	// As Docker does: the steps run as the base image's user, and the image keeps it, until a USER.
-	if (baseUser !== undefined)
-		state = await applyStep(
-			state,
-			{ kind: 'user', user: baseUser, line: baseImageLine },
-			{ sandbox, context: options.context, log, abortSignal },
-		)
+	if (baseUser !== undefined) state = await applyStep(state, { kind: 'user', user: baseUser, line: baseImageLine }, options)
 	for (const [index, step] of dockerfile.steps.entries()) {
 		abortSignal.throwIfAborted()
 		log(`Step ${String(index + 1)} of ${String(dockerfile.steps.length)}: line ${String(step.line)}, ${step.kind.toUpperCase()}`)
 		try {
-			state = await applyStep(state, step, { sandbox, context: options.context, log, abortSignal })
+			state = await applyStep(state, step, options)
 		} catch (error) {
 			// What a step's tool throws on an abort says less than why the build was aborted.
 			if (abortSignal.aborted) throw abortSignal.reason
@@ -135,18 +128,19 @@ async function applyStep(state: BuildState, step: DockerfileStep, context: StepC
 	const { sandbox, log, abortSignal } = context
 	const run = (command: readonly string[], { user, network }: { readonly user: BuildUser; readonly network: boolean }) =>
 		sandbox.run({ command, environment: variablesOf(state), workingDirectory: state.workingDirectory, ...user, network }, abortSignal)
-	const expand = (text: string) => expandVariables(text, variablesOf(state))
+	const expand = (text: string) => expandDockerfileValue(text, variablesOf(state))
 	switch (step.kind) {
 		case 'run': {
 			const command = typeof step.command === 'string' ? [...shell, step.command] : step.command
 			const { output } = await run(command, { user: state.user ?? rootUser, network: true })
 			for (const line of output.trimEnd().split('\n')) if (line !== '') log(line)
+			await run([...shell, endProcessesScript], { user: rootUser, network: false })
 			return state
 		}
 		case 'copy': {
 			const destination = path.posix.resolve(state.workingDirectory, step.destination)
-			const intoFolder = step.sources.length > 1 || step.destination.endsWith('/') || step.sources.some(isCopyPattern)
 			const sources = await copySources(step.sources, context)
+			const intoFolder = sources.length > 1 || step.destination.endsWith('/')
 			await run([...shell, copyScript, scriptName, intoFolder ? copyIntoFolder : copyOntoPath, destination, ...sources], {
 				user: rootUser,
 				network: false,
@@ -175,11 +169,10 @@ async function applyStep(state: BuildState, step: DockerfileStep, context: StepC
 		}
 		case 'arg': {
 			// No build arguments are passed in, so an ARG is its default, and only the steps after it see
-			// it; one without a default stays unset, as in a Docker build.
-			if (step.defaultValue === undefined) return state
-			const buildArguments = new Map(state.buildArguments)
-			buildArguments.set(step.name, expand(step.defaultValue))
-			return { ...state, buildArguments }
+			// it; one without a default stays as it was, but for those a build gives a value itself.
+			const value = step.defaultValue === undefined ? platformArguments().get(step.name) : expand(step.defaultValue)
+			if (value === undefined) return state
+			return { ...state, buildArguments: new Map([...state.buildArguments, [step.name, value]]) }
 		}
 		default: {
 			const unknownStep: never = step

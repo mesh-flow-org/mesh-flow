@@ -8,7 +8,7 @@ import { abortable } from '../abortable.mts'
 import type { BackendLifetime } from '../backend-lifetime.mts'
 import { assertBuiltImage, isBuiltImage } from '../built-image.mts'
 import { hasErrorCode } from '../has-error-code.mts'
-import { imageWorkQueue, type ImageWork } from '../image-work-queue.mts'
+import { keyedWorkQueue, type KeyedWork } from '../keyed-work-queue.mts'
 import { blob, download, openRepository, parseImage, platformManifest } from './docker-hub.mts'
 import { ImageConfig } from './image-config.mts'
 import { applyLayer } from './layer.mts'
@@ -57,13 +57,13 @@ export class RootfsCache {
 	readonly #images: string
 	readonly #lifetime: BackendLifetime
 	/** Work on each image, after the sweep, in the order it was asked for. */
-	readonly #queue: ImageWork
+	readonly #queue: KeyedWork
 	#swept: Promise<void> | undefined
 
 	constructor(images: string, lifetime: BackendLifetime) {
 		this.#images = images
 		this.#lifetime = lifetime
-		this.#queue = imageWorkQueue(lifetime, () => this.#sweep())
+		this.#queue = keyedWorkQueue(lifetime, () => this.#sweep())
 	}
 
 	/** The unpacked image, pulled first unless it's here. A built image is never pulled. */

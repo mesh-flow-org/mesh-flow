@@ -12,15 +12,15 @@ const copiedOwner = `${String(rootUser.userId)}:${String(rootUser.groupId)}`
 
 /**
  * Copies files from the build context as `COPY` does: a folder's contents into the destination, a
- * file onto the destination, or into it when there are several sources, a pattern, or a destination
- * that ends in `/`. Takes {@link copyIntoFolder} or {@link copyOntoPath}, the destination, then the
+ * file onto the destination, or into it when that is a folder, ends in `/`, or gets several files. Takes {@link copyIntoFolder} or {@link copyOntoPath}, the destination, then the
  * sources as paths in the build context: a pattern is matched on the host before, as Docker matches
  * it.
  *
- * What it copies keeps its mode and times, and is owned by root, also a file that was there before.
- * A folder that was there keeps its own, and one that is a symbolic link, such as `/bin` in an image
- * with a merged `/usr`, stays one, as Docker writes through it. Copying a file onto a folder fails, as
- * it does in Docker. Needs GNU tar, as packing does.
+ * What it copies keeps its mode and times, and is owned by root, also a file that was there before,
+ * which is replaced: another name of that file keeps what it had. A folder that was there keeps its
+ * own, and one that is a symbolic link, such as `/bin` in an image with a merged `/usr`, stays one.
+ * So does a destination that is a link to a file: the file it leads to is replaced, as in a Docker
+ * build. Copying a file onto a folder fails, as it does in Docker. Needs GNU tar, as packing does.
  */
 export const copyScript = `set -e
 # Where the shell has it, so a source that tar can't read in full fails the COPY too.
@@ -46,13 +46,14 @@ for relative in "$@"; do
 	else
 		mkdir -p "$(dirname "$destination")"
 		target=$destination
+		if [ -L "$target" ]; then target=$(readlink -f "$target"); fi
 	fi
-	# A link there is replaced, not written through, as Docker does.
-	if [ -L "$target" ]; then rm -f "$target"; fi
-	if [ -d "$target" ]; then
+	if [ -d "$target" ] && [ ! -L "$target" ]; then
 		echo "COPY $relative can't copy a file onto $target, a folder." >&2
 		exit 1
 	fi
+	# A link in the folder, or another name of a file, is replaced and not written through.
+	rm -f "$target"
 	cp -p "$source" "$target"
 	chown ${copiedOwner} "$target"
 done`

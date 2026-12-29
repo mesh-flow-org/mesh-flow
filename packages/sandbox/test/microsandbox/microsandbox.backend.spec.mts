@@ -1,6 +1,8 @@
+import { writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { duration } from '@mesh-flow/duration'
-import { neverSettles, settlesWithin, test } from '@mesh-flow/test-support'
+import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { beforeEach, describe, expect, onTestFinished, vi } from 'vitest'
 import { builtImageReference } from '../../src/built-image.mts'
 import type { SandboxSpecification } from '../../src/sandbox-specification.mts'
@@ -19,6 +21,8 @@ const sdk = vi.hoisted(() => {
 		envs: () => builder,
 		network: () => builder,
 		interceptTls: () => builder,
+		volume: () => builder,
+		proxy: () => builder,
 		create: () =>
 			new Promise<FakeVm>((resolve) => {
 				state.resolveCreate = resolve
@@ -40,7 +44,7 @@ const sdk = vi.hoisted(() => {
 })
 
 vi.mock('microsandbox', () => ({
-	Sandbox: { builder: sdk.Sandbox.builder, remove: sdk.remove },
+	Sandbox: { builder: sdk.Sandbox.builder, remove: sdk.remove, listWith: () => Promise.resolve({ sandboxes: [] }) },
 	Snapshot: { list: () => Promise.resolve([]) },
 	NetworkPolicy: { none: () => ({}) },
 	Image: sdk.Image,
@@ -50,6 +54,9 @@ vi.mock('microsandbox', () => ({
 const { microsandboxBackend } = await import('../../src/microsandbox/microsandbox.backend.mts')
 
 const specification: SandboxSpecification = { image: 'node:26-slim', cpus: 1, memoryMb: 512 }
+
+/** What the base image's tag points at when a test builds. */
+const baseDigest = `sha256:${'1'.repeat(64)}`
 
 /** How long a close may take once the SDK's work it waits for is let go. */
 const promptly = duration.of('2s')
@@ -100,6 +107,47 @@ describe('microsandbox backend, on a fake SDK', () => {
 		expect(closedBeforeTheVmCame).toBe(false)
 		expect(vm.kill).toHaveBeenCalledOnce()
 		expect(sdk.remove).toHaveBeenCalledWith(vm.name)
+	})
+
+	test('a build aborted while its base image is pulled leaves at once, and removes the VM and the image once they come', async () => {
+		// Arrange
+		const backend = microsandboxBackend()
+		onTestFinished(() => backend.close(closeTimeout.toAbortSignal()))
+		const folder = await temporaryDirectory()
+		const dockerfile = path.join(folder, 'Dockerfile')
+		await writeFile(dockerfile, 'FROM node:26-slim\nRUN true\n')
+		const controller = new AbortController()
+		const vm: FakeVm = { name: 'mesh-flow-build-0123456789ab', kill: vi.fn(() => Promise.resolve()) }
+		const { promise: pulling, resolve: markPulling } = Promise.withResolvers<undefined>()
+		const building = backend.buildImage({
+			dockerfile,
+			context: folder,
+			archive: path.join(folder, 'image.tar'),
+			baseDigest,
+			cpus: 1,
+			memoryMb: 512,
+			proxy: { socket: '/run/proxy.sock', address: 'http://127.0.0.1:1' },
+			log: () => {
+				markPulling(undefined)
+			},
+			abortSignal: controller.signal,
+		})
+		building.catch(() => undefined)
+		await pulling
+
+		// Act
+		controller.abort(new Error('Not building any more.'))
+		await expect(settlesWithin(building, promptly)).rejects.toThrow('Not building any more.')
+		await sleep(oneMacrotask.to('ms'))
+		const removedWhilePulling = sdk.Image.remove.mock.calls.length
+		sdk.state.resolveCreate(vm)
+
+		// Assert
+		expect(removedWhilePulling).toBe(0)
+		await vi.waitFor(() => {
+			expect(sdk.Image.remove).toHaveBeenCalledWith(`node:26-slim@${baseDigest}`)
+		})
+		expect(vm.kill).toHaveBeenCalled()
 	})
 
 	test('a create after close is refused before the SDK makes a VM', async () => {

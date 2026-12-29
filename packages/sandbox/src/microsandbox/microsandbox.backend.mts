@@ -4,7 +4,7 @@ import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
 import { assertBuiltImage, builtImageIn, isBuiltImage } from '../built-image.mts'
 import { oneBuildAtATime } from '../image-build/one-build-at-a-time.mts'
-import { imageWorkQueue } from '../image-work-queue.mts'
+import { keyedWorkQueue } from '../keyed-work-queue.mts'
 import { PausedSandbox } from '../paused-sandbox.mts'
 import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
@@ -29,7 +29,7 @@ export function microsandboxBackend(): SandboxBackend {
 	 * Imports and removals on each image, in the order they were asked for, so an import and a
 	 * removal never cross, and an import after an import finds the image there.
 	 */
-	const queue = imageWorkQueue(lifetime)
+	const queue = keyedWorkQueue(lifetime)
 	const buildTurn = oneBuildAtATime(lifetime)
 
 	/**
