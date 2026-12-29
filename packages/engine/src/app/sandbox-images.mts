@@ -8,7 +8,7 @@ import { abortable, builtImageReference, SandboxSpecification, type BackendImage
 import { baseImageDigest, internetOnly, readDockerfile, startBuildProxy, type BaseImageDigest } from '@mesh-flow/sandbox-image'
 import * as tar from 'tar'
 import { z } from 'zod'
-import type { ImageBuilding } from '../control/control-client.mts'
+import type { ImageBuilding } from '../control/image-building.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { defaultSandboxLayout, type SandboxLayout } from '../engine/sandbox-layout.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
@@ -18,7 +18,7 @@ import { checkSandboxImage } from './check-sandbox-image.mts'
 import type { DeployOptions } from './deployment.mts'
 
 /** Builds an image from a Dockerfile and its build context into an OCI archive, in a sandbox as big as the app's. */
-export type ImageBuild = (options: BackendImageBuild) => Promise<void>
+export type BuildImage = (options: BackendImageBuild) => Promise<void>
 
 /** The sandbox images of deployed apps: built from their Dockerfiles, and what's being built now. */
 export interface SandboxImages {
@@ -57,7 +57,7 @@ export interface SandboxImagesOptions {
 	 * A stand-in for the backend's own builder, for tests. Default: `backend.buildImage`, so a build
 	 * is the same on every machine and reaches the network only through the build proxy.
 	 */
-	readonly build?: ImageBuild
+	readonly build?: BuildImage
 	/** How a base image's current digest is looked up. Default: its registry. */
 	readonly baseDigest?: (image: string, abortSignal: AbortSignal) => Promise<BaseImageDigest>
 	/** The clock. Default: the system's. */
@@ -106,7 +106,7 @@ const removeTimeout = duration.of('1m')
  */
 export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	const { backend, log } = options
-	const build = options.build ?? ((buildOptions) => backend.buildImage(buildOptions))
+	const build = options.build ?? ((request) => backend.buildImage(request))
 	const lookUpDigest = options.baseDigest ?? baseImageDigest
 	const now = options.now ?? (() => new Date())
 	const layout = options.layout ?? defaultSandboxLayout

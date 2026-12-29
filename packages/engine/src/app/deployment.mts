@@ -8,7 +8,7 @@ import { AppManifest, appManifestFile, isDockerfileSandbox } from '@mesh-flow/pr
 import { abortable, SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
-import type { ImageBuilding } from '../control/control-client.mts'
+import type { ImageBuilding } from '../control/image-building.mts'
 import { countedKeys } from '../counted-keys.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'

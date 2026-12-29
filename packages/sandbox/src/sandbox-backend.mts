@@ -1,11 +1,22 @@
-import type { BuildProxyEndpoints, ImageBuildRequest } from '@mesh-flow/sandbox-image'
+import type { BuildProxyEndpoints } from '@mesh-flow/sandbox-image'
 import type { BackendName } from './backend-name.mts'
 import type { PausedSandbox } from './paused-sandbox.mts'
 import type { Sandbox } from './sandbox.mts'
 import type { SandboxSpecification } from './sandbox-specification.mts'
 
 /** What {@link SandboxBackend.buildImage} builds an image from, where it writes it, and what the build sandbox gets. */
-export interface BackendImageBuild extends ImageBuildRequest {
+export interface BackendImageBuild {
+	/** The Dockerfile, in the subset `readDockerfile` takes. */
+	readonly dockerfile: string
+	/** The build context: the folder its `COPY` steps take files from. */
+	readonly context: string
+	/** The OCI archive to write, which a sandbox backend imports. */
+	readonly archive: string
+	/**
+	 * The digest the base image's tag points at, looked up for this build, which this build pulls
+	 * rather than one it has from before. Without it, the tag as it stands.
+	 */
+	readonly baseDigest?: string
 	readonly cpus: number
 	readonly memoryMb: number
 	/**
@@ -13,6 +24,9 @@ export interface BackendImageBuild extends ImageBuildRequest {
 	 * each `RUN` reaches what the proxy lets through, as `HTTP_PROXY` and `HTTPS_PROXY`.
 	 */
 	readonly proxy: BuildProxyEndpoints
+	/** Hears what the build does, a line at a time, such as the engine's log. */
+	readonly log: (line: string) => void
+	readonly abortSignal: AbortSignal
 }
 
 /** A sandbox a backend still holds, found by {@link SandboxBackend.list}. */

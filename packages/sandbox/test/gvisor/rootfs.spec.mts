@@ -15,9 +15,6 @@ const run = promisify(execFile)
 /** How soon a cache has to close with an import that never ends. */
 const promptly = duration.of('5s')
 
-/** A signal no caller aborts: only closing the backend stops the work. */
-const neverAborted = new AbortController().signal
-
 /** A cache in a folder of its own. */
 async function newCache(lifetime = new BackendLifetime()): Promise<RootfsCache> {
 	return new RootfsCache(path.join(await temporaryDirectory(), 'images'), lifetime)
@@ -135,14 +132,14 @@ describe.skipIf(process.platform !== 'linux')('RootfsCache with built images', (
 		await expect(importing).rejects.toThrow('Only an image the engine built is imported, not node:26-slim.')
 	})
 
-	test('closes promptly while an import never ends', async () => {
+	test('closes promptly while an import never ends', async ({ abortSignal }) => {
 		// Arrange
 		const lifetime = new BackendLifetime()
 		const cache = await newCache(lifetime)
 		// A named pipe nothing writes to: tar waits on it for ever.
 		const archive = path.join(await temporaryDirectory(), 'never.tar')
 		await run('mkfifo', [archive])
-		const importing = cache.import(archive, builtImageReference('f'.repeat(64)), neverAborted)
+		const importing = cache.import(archive, builtImageReference('f'.repeat(64)), abortSignal)
 		importing.catch(() => undefined)
 
 		// Act

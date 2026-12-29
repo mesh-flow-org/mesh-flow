@@ -64,8 +64,12 @@ const proxy = await startBuildProxy({
 	log: console.log,
 	abortSignal: duration.of('10m').toAbortSignal(),
 })
-console.log(proxy.socket, proxy.address)
-await proxy.close()
+try {
+	// A sandbox backend from @mesh-flow/sandbox builds through it, with the rest of the build's request.
+	await backend.buildImage({ ...request, proxy })
+} finally {
+	await proxy.close()
+}
 ```
 
 The forwarder is a static Linux binary, built from Go for amd64 and arm64 with the package (Go 1.24 or newer). `forwarderBinary()` is the path of the one for this machine's architecture, and `proxyEnvironment()` is what a build step's environment needs to use it.

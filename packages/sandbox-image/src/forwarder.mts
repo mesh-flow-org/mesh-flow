@@ -7,12 +7,6 @@ export type ForwarderArchitecture = ReturnType<typeof ociArchitecture>
 /** The architectures the forwarder is built for: every one {@link ociArchitecture} names. */
 export const forwarderArchitectures: readonly ForwarderArchitecture[] = ['amd64', 'arm64']
 
-/** Where a build sandbox has the forwarder, mounted read-only. */
-export const forwarderMount = '/.mesh-flow-build-forwarder'
-
-/** Where a build sandbox has the folder of the build proxy's Unix socket, which the forwarder forwards to. */
-export const proxySocketMount = '/.mesh-flow-build-proxy'
-
 /** The loopback address the forwarder listens on inside a build sandbox, which `HTTP_PROXY` points at. */
 export const forwarderAddress = '127.0.0.1:3128'
 

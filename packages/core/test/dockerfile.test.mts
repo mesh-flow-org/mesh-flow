@@ -89,6 +89,6 @@ describe('allow and deny', () => {
 		const making = () => deny(...hosts)
 
 		// Assert
-		expect(making).toThrow("deny names no host: give it one or more, such as deny('deb.debian.org').")
+		expect(making).toThrow("deny names no host: give it one or more, such as deny('example.org').")
 	})
 })

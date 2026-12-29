@@ -2,13 +2,21 @@ import { randomBytes } from 'node:crypto'
 import { access, mkdir, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { forwarderAddress, forwarderBinary, forwarderMount, messageOf, proxyEnvironment, proxySocketMount } from '@mesh-flow/sandbox-image'
+import { forwarderAddress, forwarderBinary, proxyEnvironment } from '@mesh-flow/sandbox-image'
 import type { BackendLifetime } from '../backend-lifetime.mts'
 import { buildBase } from '../image-build/build-base.mts'
-import { buildContextMount, buildFromDockerfile, buildOutputMount, type BuildSandbox } from '../image-build/build-from-dockerfile.mts'
+import {
+	buildContextMount,
+	buildFromDockerfile,
+	buildOutputMount,
+	forwarderMount,
+	proxySocketMount,
+	type BuildSandbox,
+} from '../image-build/build-from-dockerfile.mts'
 import { shell } from '../image-build/build-shell.mts'
 import { failedCommandMessage } from '../image-build/failed-command.mts'
 import { readDockerfileAt } from '../image-build/read-dockerfile-at.mts'
+import { messageOf } from '../message-of.mts'
 import type { BackendImageBuild } from '../sandbox-backend.mts'
 import { writeBundle } from './bundle.mts'
 import type { Layout } from './layout.mts'

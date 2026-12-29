@@ -1,16 +1,14 @@
 import path from 'node:path'
 import {
 	copySourcePath,
-	forwarderMount,
 	isCopyPattern,
 	leavesBuildContext,
-	messageOf,
-	proxySocketMount,
 	writeOciArchive,
 	type Dockerfile,
 	type DockerfileStep,
 	type ImageStart,
 } from '@mesh-flow/sandbox-image'
+import { messageOf } from '../message-of.mts'
 import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
 import { expandVariables } from './expand-variables.mts'
@@ -20,6 +18,12 @@ export const buildContextMount = '/.mesh-flow-build-context'
 
 /** Where a build sandbox has a writable folder of the host's, which the packed root filesystem goes into. */
 export const buildOutputMount = '/.mesh-flow-build-output'
+
+/** Where a build sandbox has the forwarder, mounted read-only. */
+export const forwarderMount = '/.mesh-flow-build-forwarder'
+
+/** Where a build sandbox has the folder of the build proxy's Unix socket, which the forwarder forwards to. */
+export const proxySocketMount = '/.mesh-flow-build-proxy'
 
 /** The packed root filesystem, in {@link buildOutputMount}. */
 const layerFile = 'layer.tar'

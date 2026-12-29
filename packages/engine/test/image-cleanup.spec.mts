@@ -5,7 +5,7 @@ import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { openDeployment, type DeploymentVersion } from '../src/app/deployment.mts'
-import { sandboxImages, type ImageBuild } from '../src/app/sandbox-images.mts'
+import { sandboxImages, type BuildImage } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { Engine } from '../src/engine/engine.mts'
 import type { RunStatus } from '../src/runs/run-record.mts'
@@ -24,7 +24,7 @@ const statusTimeout = duration.of('10s')
 const emptyArchive = ''
 
 /** An engine on the host backend whose deploys build Dockerfile images, closed when the test ends. */
-async function openEngine(backend: SandboxBackend, abortSignal: AbortSignal, build: ImageBuild = countingBuild().build) {
+async function openEngine(backend: SandboxBackend, abortSignal: AbortSignal, build: BuildImage = countingBuild().build) {
 	const directory = await temporaryDirectory()
 	const images = sandboxImages({
 		layout: hostSandboxLayout,
@@ -148,7 +148,7 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 		const { build } = countingBuild()
 		const { promise: buildReleased, resolve: releaseBuild } = Promise.withResolvers<undefined>()
 		let builds = 0
-		const heldSecondBuild: ImageBuild = async (options) => {
+		const heldSecondBuild: BuildImage = async (options) => {
 			builds += 1
 			if (builds > 1) await buildReleased
 			await build(options)

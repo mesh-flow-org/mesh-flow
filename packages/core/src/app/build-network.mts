@@ -2,7 +2,7 @@ import { hostPatternProblem, type BuildNetworkRule } from '@mesh-flow/protocol'
 
 /** Checks every pattern, and throws for the first that isn't a host pattern. */
 function rule(kind: BuildNetworkRule['kind'], patterns: readonly string[]): BuildNetworkRule {
-	if (patterns.length === 0) throw new Error(`${kind} names no host: give it one or more, such as ${kind}('deb.debian.org').`)
+	if (patterns.length === 0) throw new Error(`${kind} names no host: give it one or more, such as ${kind}('example.org').`)
 	for (const pattern of patterns) {
 		const problem = hostPatternProblem(pattern)
 		if (problem !== undefined) throw new Error(`${kind}: ${problem}`)

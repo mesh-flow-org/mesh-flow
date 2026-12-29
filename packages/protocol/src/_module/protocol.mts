@@ -16,7 +16,6 @@ export {
 } from '../app-manifest.mts'
 export { appSourceMapMarker } from '../app-source-map.mts'
 export { BuildNetworkRule, buildNetworkDecision, type BuildNetworkDecision, type BuildNetworkRefusal } from '../build-network.mts'
-export { HostPattern, hostPatternProblem, matchableHost, matchesHostPattern } from '../host-pattern.mts'
 export { ConnectorName } from '../connector-name.mts'
 export {
 	CallAnswer,
@@ -44,6 +43,7 @@ export {
 	stagedFileName,
 	type MailboxLayout,
 } from '../mailbox-layout.mts'
+export { hostPatternProblem, matchableHost } from '../host-pattern.mts'
 export { CompatibleModel, ModelConfiguration, ModelProviderDescription, openAiCompatibleKind, ProviderName } from '../model-provider.mts'
 export {
 	ConnectorRegistry,

@@ -53,9 +53,6 @@ const specification: SandboxSpecification = { image: 'node:26-slim', cpus: 1, me
 /** How long a close may take once the SDK's work it waits for is let go. */
 const promptly = duration.of('2s')
 
-/** A signal no caller aborts: only the backend's close stops the work. */
-const neverAborted = new AbortController().signal
-
 describe('microsandbox backend, on a fake SDK', () => {
 	beforeEach(() => {
 		sdk.remove.mockClear()
@@ -64,10 +61,10 @@ describe('microsandbox backend, on a fake SDK', () => {
 		vi.restoreAllMocks()
 	})
 
-	test('close waits for a create the SDK finishes late, and removes the VM it made', async () => {
+	test('close waits for a create the SDK finishes late, and removes the VM it made', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
-		const creating = backend.create(specification, neverAborted)
+		const creating = backend.create(specification, abortSignal)
 		creating.catch(() => undefined)
 		const vm: FakeVm = { name: 'mesh-flow-0123456789ab', kill: vi.fn(() => Promise.resolve()) }
 
@@ -103,10 +100,10 @@ describe('microsandbox backend, on a fake SDK', () => {
 		expect(builder).not.toHaveBeenCalled()
 	})
 
-	test('close settles when the SDK never finishes a create, once its signal aborts', async () => {
+	test('close settles when the SDK never finishes a create, once its signal aborts', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
-		const creating = backend.create(specification, neverAborted)
+		const creating = backend.create(specification, abortSignal)
 		creating.catch(() => undefined)
 
 		// Act
@@ -117,10 +114,10 @@ describe('microsandbox backend, on a fake SDK', () => {
 		await expect(creating).rejects.toThrow('closed')
 	})
 
-	test('close settles when the SDK never finishes an import, once its signal aborts', async () => {
+	test('close settles when the SDK never finishes an import, once its signal aborts', async ({ abortSignal }) => {
 		// Arrange
 		const backend = microsandboxBackend()
-		const importing = backend.importImage('/images/built.tar', builtImageReference('a'.repeat(64)), neverAborted)
+		const importing = backend.importImage('/images/built.tar', builtImageReference('a'.repeat(64)), abortSignal)
 		importing.catch(() => undefined)
 		await vi.waitFor(() => {
 			expect(sdk.Image.load).toHaveBeenCalled()
