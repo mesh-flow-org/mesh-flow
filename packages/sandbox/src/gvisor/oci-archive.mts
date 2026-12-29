@@ -48,7 +48,11 @@ export async function unpackOciArchive(archive: string, rootfs: string, abortSig
 			}
 		}
 		const readBlobJson = async (digest: string, description: string): Promise<unknown> => {
-			await assertDigest(await regularFile(layout, blobPath(digest)), digest, abortSignal)
+			try {
+				await assertDigest(await regularFile(layout, blobPath(digest)), digest, abortSignal)
+			} catch (error) {
+				throw new Error(`The image archive ${archive} has no readable ${description}.`, { cause: error })
+			}
 			return readJson(blobPath(digest), description)
 		}
 		let descriptor = pickManifest(Index.parse(await readJson('index.json', 'index.json')), archive)
