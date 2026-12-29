@@ -2,48 +2,19 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { appImageDockerfile, appManifestFile, AppManifest } from '@mesh-flow/protocol'
 import { isBuiltImage, type SandboxBackend } from '@mesh-flow/sandbox'
 import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, vi } from 'vitest'
-import { builtImagesFile, sandboxImages, type ImageBuild } from '../src/app/sandbox-images.mts'
+import { builtImagesFile, sandboxImages } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
+import { countingBuild, dockerfileApp, manifestOf, pinnedDigest } from './support/dockerfile-app.mts'
 import { hostBackend } from './support/host-backend.mts'
 import { builtApp, runtimeScript } from './support/test-app.mts'
 
 const hello = { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) }
-const digest = `sha256:${'1'.repeat(64)}`
 const movedDigest = `sha256:${'2'.repeat(64)}`
 const promptly = duration.of('2s')
-
-/** A test app whose sandbox is built from a Dockerfile, as `mesh-flow build` packs one. */
-async function dockerfileApp(): Promise<string> {
-	const folder = await builtApp(hello)
-	const manifestFile = path.join(folder, appManifestFile)
-	const manifest = AppManifest.parse(JSON.parse(await readFile(manifestFile, 'utf8')))
-	const description = {
-		...manifest.description,
-		sandbox: { dockerfile: { path: 'Dockerfile', context: '.' }, cpus: 1, memoryMb: 512, registries: [] },
-	}
-	await writeFile(manifestFile, JSON.stringify({ ...manifest, description, imageSource: { hash: 'a'.repeat(64) } }))
-	await mkdir(path.join(folder, path.dirname(appImageDockerfile)), { recursive: true })
-	await writeFile(path.join(folder, appImageDockerfile), 'FROM node:26-slim\nRUN echo ready\n')
-	return folder
-}
-
-/** The manifest of the app in `folder`. */
-async function manifestOf(folder: string): Promise<AppManifest> {
-	return AppManifest.parse(JSON.parse(await readFile(path.join(folder, appManifestFile), 'utf8')))
-}
-
-/** A build that writes an empty archive, which the host backend takes as it is, and counts its calls. */
-function countingBuild() {
-	const build = vi.fn<ImageBuild>(async ({ archive }) => {
-		await writeFile(archive, '')
-	})
-	return { build, findBuild: () => Promise.resolve(build) }
-}
 
 describe('sandboxImages', () => {
 	test('gives an app on a registry its image as it names it, building nothing', async ({ abortSignal }) => {
@@ -72,11 +43,11 @@ describe('sandboxImages', () => {
 	test('builds a Dockerfile app once, and again when its base image moved or when asked to', async ({ abortSignal }) => {
 		// Arrange
 		const { build, findBuild } = countingBuild()
-		let current = digest
+		let current = pinnedDigest
 		const baseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: current })
 		const backend = hostBackend(await temporaryDirectory())
 		const images = sandboxImages({ backend, folder: await temporaryDirectory(), log: () => undefined, findBuild, baseDigest })
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
 
 		// Act
@@ -118,12 +89,12 @@ describe('sandboxImages', () => {
 					duringBuild = images.building()
 					await writeFile(archive, '')
 				}),
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 			now: () => new Date('2026-12-28T12:00:00.000Z'),
 		})
 		const changes = vi.fn()
 		images.onChange(changes, abortSignal)
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 
 		// Act
 		await withPackedApp(folder, async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal), abortSignal)
@@ -138,7 +109,7 @@ describe('sandboxImages', () => {
 		// Arrange
 		const { build, findBuild } = countingBuild()
 		const lines: string[] = []
-		let lookUp: BaseImageDigest = { success: true, digest }
+		let lookUp: BaseImageDigest = { success: true, digest: pinnedDigest }
 		const images = sandboxImages({
 			backend: hostBackend(await temporaryDirectory()),
 			folder: await temporaryDirectory(),
@@ -146,7 +117,7 @@ describe('sandboxImages', () => {
 			findBuild,
 			baseDigest: () => Promise.resolve(lookUp),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
 
 		// Act
@@ -179,7 +150,7 @@ describe('sandboxImages', () => {
 			findBuild,
 			baseDigest: () => Promise.resolve({ success: false, problem: 'ghcr.io wants a sign-in to look up node:26-slim.' }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 
 		// Act
 		const sandbox = await withPackedApp(
@@ -204,9 +175,9 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild,
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 
 		// Act
 		const preparing = withPackedApp(
@@ -235,9 +206,9 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild,
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
 		const removedImage = vi.spyOn(flaky, 'removeImage')
 		const importedImage = vi.spyOn(flaky, 'importImage')
@@ -271,9 +242,9 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild: () => Promise.resolve(undefined),
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 
 		// Act
 		const preparing = withPackedApp(
@@ -304,9 +275,9 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild,
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 		const removedImage = vi.spyOn(oldNode, 'removeImage')
 
 		// Act
@@ -329,9 +300,9 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			findBuild: () => Promise.resolve(() => neverSettles()),
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
 		const tarballFolder = await temporaryDirectory()
 		const preparing = withPackedApp(
@@ -367,9 +338,9 @@ describe('sandboxImages', () => {
 			folder: imagesFolder,
 			log,
 			findBuild,
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
 
 		// Act
@@ -401,10 +372,10 @@ describe('sandboxImages', () => {
 			folder: imagesFolder,
 			log: () => undefined,
 			findBuild,
-			baseDigest: () => Promise.resolve({ success: true, digest }),
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const importedImage = vi.spyOn(backend, 'importImage')
-		const folder = await dockerfileApp()
+		const folder = await dockerfileApp(hello)
 
 		// Act
 		const preparing = withPackedApp(

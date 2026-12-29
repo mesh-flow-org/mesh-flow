@@ -5,12 +5,13 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { replaceFile } from '@mesh-flow/gateway'
 import { AppManifest, appManifestFile } from '@mesh-flow/protocol'
-import { SandboxSpecification } from '@mesh-flow/sandbox'
+import { abortable, SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/control-client.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
+import { fanOut } from '../fan-out.mts'
 import { copyTarball } from './copy-tarball.mts'
 import type { SandboxImages } from './sandbox-images.mts'
 
@@ -65,6 +66,24 @@ export interface Deployment {
 	 * own abort signal.
 	 */
 	readonly withCurrent: <Result>(use: (current: DeploymentVersion | undefined) => Promise<Result>) => Promise<Result>
+	/**
+	 * Removes the built sandbox images that neither the current version, a version a `withCurrent`
+	 * holds, nor one of `runImages` uses, asking `runImages` again before each image. It waits for a
+	 * deploy under way, so the image a deploy is about to make current is never taken. Never rejects.
+	 */
+	readonly removeUnusedImages: (runImages: () => ReadonlySet<string>) => Promise<void>
+	/**
+	 * Calls `use` once the image removal under way, if one is, is done, without waiting for anything
+	 * else such as a deploy. A removal that starts later asks what's in use before each image, so an
+	 * image `use` finds stays for whatever the caller kept in use before calling this. `use` gets
+	 * `abortSignal`, which also aborts once the deployment closes.
+	 */
+	readonly afterImageRemoval: <Result>(use: (abortSignal: AbortSignal) => Promise<Result>, abortSignal: AbortSignal) => Promise<Result>
+	/**
+	 * Calls `listener` after each deploy, also one that failed, which may have imported an image no
+	 * version uses, until `abortSignal` aborts.
+	 */
+	readonly onDeployEnded: (listener: () => void, abortSignal: AbortSignal) => void
 	/** Waits for the writes under way and refuses new ones, so the engine's home can be let go. */
 	readonly close: () => Promise<void>
 }
@@ -112,8 +131,19 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 	})
 	/** How many `withCurrent` calls hold each version, by version. */
 	const holdCounts = new Map<string, number>()
+	/**
+	 * How many `withCurrent` calls hold each sandbox image, by image: a rebuild deploys the same
+	 * version with another image, and a call that held the version before keeps the image it had.
+	 */
+	const heldImageCounts = new Map<string, number>()
+	/** Tells the listeners of `onDeployEnded` that a deploy ended. */
+	const deploysEnded = fanOut<undefined>()
 	let writing: Promise<unknown> = Promise.resolve()
 	let closed = false
+	/** Stops an image removal under way, which waits for nothing else to finish, and a look for an image after one. */
+	const closing = new AbortController()
+	/** The image removal under way, if one is. */
+	let removal: Promise<void> | undefined
 	const queued = <Result,>(write: () => Promise<Result>): Promise<Result> => {
 		if (closed) return Promise.reject(new EngineError('conflict', 'The engine is shutting down.'))
 		const next = writing.then(write)
@@ -182,6 +212,8 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 				current = deployed
 				await removeOldVersions()
 				return deployed
+			}).finally(() => {
+				deploysEnded.announce(undefined)
 			}),
 		current: () => current,
 		building: images.building,
@@ -190,10 +222,15 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 			// Taken before anything is awaited, so a deploy that lands meanwhile leaves this version be.
 			const held = current
 			if (held === undefined) return use(undefined)
+			const heldImage = held.sandbox.image
 			holdCounts.set(held.version, (holdCounts.get(held.version) ?? 0) + 1)
+			heldImageCounts.set(heldImage, (heldImageCounts.get(heldImage) ?? 0) + 1)
 			try {
 				return await use(held)
 			} finally {
+				const remainingImageHolds = (heldImageCounts.get(heldImage) ?? 1) - 1
+				if (remainingImageHolds > 0) heldImageCounts.set(heldImage, remainingImageHolds)
+				else heldImageCounts.delete(heldImage)
 				const remainingHolds = (holdCounts.get(held.version) ?? 1) - 1
 				if (remainingHolds > 0) holdCounts.set(held.version, remainingHolds)
 				else {
@@ -203,8 +240,30 @@ export async function openDeployment(root: string, openAbortSignal: AbortSignal,
 				}
 			}
 		},
+		removeUnusedImages: async (runImages) => {
+			const isInUse = (image: string) => image === current?.sandbox.image || heldImageCounts.has(image) || runImages().has(image)
+			await queued(async () => {
+				const removing = images.removeUnused(isInUse, closing.signal)
+				removal = removing
+				try {
+					await removing
+				} finally {
+					if (removal === removing) removal = undefined
+				}
+			}).catch(() => undefined)
+		},
+		afterImageRemoval: async (use, abortSignal) => {
+			if (closed) throw new EngineError('conflict', 'The engine is shutting down.')
+			const bound = AbortSignal.any([abortSignal, closing.signal])
+			await abortable(removal ?? Promise.resolve(), bound)
+			return use(bound)
+		},
+		onDeployEnded: (listener, abortSignal) => {
+			deploysEnded.onChange(listener, abortSignal)
+		},
 		close: async () => {
 			closed = true
+			closing.abort()
 			await writing
 		},
 	} satisfies Deployment)
@@ -280,6 +339,7 @@ const registryImagesOnly: SandboxImages = {
 	},
 	building: () => undefined,
 	onChange: () => undefined,
+	removeUnused: () => Promise.resolve(),
 }
 
 /** The value `text` holds as JSON, or nothing when it isn't JSON. */

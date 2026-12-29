@@ -32,13 +32,16 @@ describe.skipIf(process.platform !== 'linux')('RootfsCache with built images', (
 		const rootfs = await cache.get(reference, abortSignal)
 		const marker = await readFile(path.join(rootfs.path, 'marker'), 'utf8')
 		const imported = await cache.has(reference, abortSignal)
+		const listed = await cache.built(abortSignal)
 		await cache.remove(reference, abortSignal)
 
 		// Assert
 		expect(marker).toBe('built\n')
 		expect(rootfs).toMatchObject(archiveStart)
 		expect(imported).toBe(true)
+		expect(listed).toEqual([reference])
 		expect(await cache.has(reference, abortSignal)).toBe(false)
+		expect(await cache.built(abortSignal)).toEqual([])
 	})
 
 	test('never pulls a built image it does not have', async ({ abortSignal }) => {

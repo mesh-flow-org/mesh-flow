@@ -56,6 +56,12 @@ export interface SandboxImages {
 	readonly building: () => ImageBuilding | undefined
 	/** Calls `listener` each time a build starts or ends, until `abortSignal` aborts. */
 	readonly onChange: (listener: () => void, abortSignal: AbortSignal) => void
+	/**
+	 * Removes the built images the backend has for which `isInUse` says no, asked again right before
+	 * each one. Never rejects: an image it can't remove is reported to the log, and the next removal
+	 * tries it again.
+	 */
+	readonly removeUnused: (isInUse: (image: string) => boolean, abortSignal: AbortSignal) => Promise<void>
 }
 
 /** What {@link sandboxImages} works with. */
@@ -200,12 +206,31 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 		}
 	}
 
+	const removeUnused: SandboxImages['removeUnused'] = async (isInUse, abortSignal) => {
+		const images = await abortable(backend.builtImages(abortSignal), abortSignal).catch((error: unknown) => {
+			if (!abortSignal.aborted) log(`Listing the sandbox images failed, so unused ones are removed later: ${messageOf(error)}`)
+			return []
+		})
+		for (const image of images) {
+			if (isInUse(image)) continue
+			try {
+				abortSignal.throwIfAborted()
+				await abortable(backend.removeImage(image, abortSignal), abortSignal)
+				log(`Removed the sandbox image ${image}: no deployed version or run uses it.`)
+			} catch (error) {
+				if (abortSignal.aborted) return
+				log(`Removing the sandbox image ${image} failed, so it's tried again later: ${messageOf(error)}`)
+			}
+		}
+	}
+
 	return {
 		prepare,
 		building: () => building,
 		onChange: (listener, abortSignal) => {
 			changes.onChange(listener, abortSignal)
 		},
+		removeUnused,
 	}
 }
 

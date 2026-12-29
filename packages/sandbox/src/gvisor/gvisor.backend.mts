@@ -162,6 +162,10 @@ export function gvisorBackend(options: GvisorBackendOptions): SandboxBackend {
 			return await images.has(reference, lifetime.bind(abortSignal))
 		},
 
+		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
+			return await images.built(lifetime.bind(abortSignal))
+		},
+
 		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
 			await images.remove(reference, lifetime.bind(abortSignal))
 		},

@@ -12,6 +12,9 @@ import { ImageConfig, type ImageStart } from './image-config.mts'
 import { applyLayer } from './layer.mts'
 import { unpackOciArchive } from './oci-archive.mts'
 
+/** In the name of a folder a pull, import or removal is still working in, which no image is read from. */
+const unfinishedFolderInfix = '.partial-'
+
 /** Written last into an unpacked image, so a directory without it is never used. */
 export const imageMarker = '.mesh-flow-image'
 
@@ -68,6 +71,19 @@ export class RootfsCache {
 	async has(image: string, abortSignal: AbortSignal): Promise<boolean> {
 		abortSignal.throwIfAborted()
 		return (await readImageInfo(rootfsDirectory(this.#images, image))) !== undefined
+	}
+
+	/** The built images unpacked here, by the name each was imported as. */
+	async built(abortSignal: AbortSignal): Promise<readonly string[]> {
+		abortSignal.throwIfAborted()
+		if (!existsSync(this.#images)) return []
+		const entries = await readdir(this.#images, { withFileTypes: true })
+		const infos = await Promise.all(
+			entries
+				.filter((entry) => entry.isDirectory() && !entry.name.includes(unfinishedFolderInfix))
+				.map((entry) => readImageInfo(path.join(this.#images, entry.name))),
+		)
+		return infos.flatMap((info) => (info !== undefined && isBuiltImage(info.image) ? [info.image] : []))
 	}
 
 	/**
@@ -161,7 +177,7 @@ async function unpackOnce(images: string, image: string, unpack: (partial: strin
 	const target = rootfsDirectory(images, image)
 	const existing = await readImageInfo(target)
 	if (existing !== undefined) return rootfsOf(target, existing)
-	const partial = `${target}.partial-${randomBytes(4).toString('hex')}`
+	const partial = `${target}${unfinishedFolderInfix}${randomBytes(4).toString('hex')}`
 	try {
 		await mkdir(partial, { recursive: true })
 		const start = await unpack(partial)
@@ -178,7 +194,7 @@ async function unpackOnce(images: string, image: string, unpack: (partial: strin
 /** Renames an image's folder away and removes it, so a removal cut short leaves only what the sweep removes. */
 async function removeRootfs(images: string, image: string): Promise<void> {
 	const target = rootfsDirectory(images, image)
-	const removing = `${target}.partial-removing-${randomBytes(4).toString('hex')}`
+	const removing = `${target}${unfinishedFolderInfix}removing-${randomBytes(4).toString('hex')}`
 	try {
 		await rename(target, removing)
 	} catch (error) {
@@ -213,6 +229,6 @@ async function readImageInfo(target: string): Promise<ImageInfo | undefined> {
 async function removeUnfinishedWork(images: string): Promise<void> {
 	if (!existsSync(images)) return
 	for (const entry of await readdir(images)) {
-		if (entry.includes('.partial-')) await rm(path.join(images, entry), { recursive: true, force: true })
+		if (entry.includes(unfinishedFolderInfix)) await rm(path.join(images, entry), { recursive: true, force: true })
 	}
 }

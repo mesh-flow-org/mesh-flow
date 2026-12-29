@@ -2,7 +2,7 @@ import { Image, ImageNotFoundError, Sandbox as MicrosandboxSdkSandbox } from 'mi
 import { abortable } from '../abortable.mts'
 import { assertPausedBy } from '../backend-mismatch-error.mts'
 import { BackendLifetime } from '../backend-lifetime.mts'
-import { isBuiltImage } from '../built-image.mts'
+import { builtImageIn, isBuiltImage } from '../built-image.mts'
 import { PausedSandbox } from '../paused-sandbox.mts'
 import type { HeldSandbox, SandboxBackend } from '../sandbox-backend.mts'
 import { assertSandboxId, isSandboxId, newSandboxId } from '../sandbox-id.mts'
@@ -127,6 +127,14 @@ export function microsandboxBackend(): SandboxBackend {
 		},
 
 		hasImage,
+
+		async builtImages(abortSignal: AbortSignal): Promise<readonly string[]> {
+			const images = await abortable(lifetime.keep(Image.list()), lifetime.bind(abortSignal))
+			return images.flatMap((image) => {
+				const reference = builtImageIn(image.reference)
+				return reference === undefined ? [] : [reference]
+			})
+		},
 
 		async removeImage(reference: string, abortSignal: AbortSignal): Promise<void> {
 			const bound = lifetime.bind(abortSignal)
