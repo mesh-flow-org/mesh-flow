@@ -4,6 +4,10 @@ const patternCharacters = /[*?[\\]/
 /** Characters a regular expression reads as something else than themselves. */
 const regularExpressionCharacters = /[\\^$.*+?()[\]{}|]/g
 
+/** What a pattern has to keep to, for the problem that names one that doesn't. */
+export const patternRule =
+	'a [ starts a class, such as [a-z], which is closed, not empty and in order, and a \\ stands before another character'
+
 /** What stands for any number of folders, or for everything, as a whole part of a pattern. */
 const anyFolders = '**'
 
@@ -12,7 +16,12 @@ const anyFolders = '**'
  * a `.dockerignore` rule on Linux: `*`, `?` and classes such as `[a-z]` within one name, also at a
  * `.` it starts with, `**` across folders, and `\` before a character that stands for itself. All
  * else stands for itself, parentheses and braces too, and upper and lower case differ. The same on
- * every machine. `undefined` when the pattern has a class that isn't one.
+ * every machine. `undefined` when it isn't a pattern, as {@link patternRule} says.
+ *
+ * Our own, as neither package that comes near reads all of it as Docker does: `@balena/dockerignore`
+ * takes `(`, `+` and `|` as regular expression syntax, and `picomatch` takes `(` and `{` as its own.
+ * Docker's quirks are left out: there `|` or `^` next to a wildcard is regular expression syntax,
+ * and a class can match a `/`.
  */
 export function dockerPatternMatcher(pattern: string): ((relative: string) => boolean) | undefined {
 	let source = ''
@@ -49,7 +58,7 @@ interface PatternPart {
 	readonly source: string
 }
 
-/** What `rest` of a pattern starts with, or `undefined` when that is a class that isn't one. */
+/** What `rest` of a pattern starts with, or `undefined` when that breaks the {@link patternRule}. */
 function patternPart(rest: string): PatternPart | undefined {
 	const character = String.fromCodePoint(rest.codePointAt(0) ?? 0)
 	if (rest.startsWith(anyFolders)) {
@@ -59,23 +68,33 @@ function patternPart(rest: string): PatternPart | undefined {
 	if (character === '*') return { length: 1, source: '[^/]*' }
 	if (character === '?') return { length: 1, source: '[^/]' }
 	if (character === '[') return classPart(rest)
-	if (character === '\\' && rest.length > 1) {
+	if (character === '\\') {
+		if (rest.length === 1) return undefined
 		const escaped = String.fromCodePoint(rest.codePointAt(1) ?? 0)
 		return { length: 1 + escaped.length, source: literal(escaped) }
 	}
 	return { length: character.length, source: literal(character) }
 }
 
-/** A class of characters, such as `[abc]`, `[a-z]` or `[^a]`, and what's escaped in it. */
+/**
+ * A class of characters, such as `[abc]`, `[a-z]` or `[^a]`, with what's escaped in it. A `^` it starts
+ * with always negates, so `[^]` is an empty class, not one with a `^` in it.
+ */
 const characterClass = /^\[(\^|(?!\^))((?:\\.|[^\]\\])+)\]/su
 
 /** One character of a class, as written, or a `-` between two. */
 const classCharacter = /\\(.)|(.)/gsu
 
-/** The class `rest` starts with, or `undefined` when it isn't closed or is empty. */
+/** A `-` at the start or the end of a class, where it makes no range: Docker refuses it. */
+const looseDash = /^-|(?<!\\)-$/
+
+/**
+ * The class `rest` starts with, or `undefined` when it isn't closed, is empty or has a loose `-`. It
+ * never matches a `/`, also when it's negated.
+ */
 function classPart(rest: string): PatternPart | undefined {
 	const [whole, negated = '', content = ''] = characterClass.exec(rest) ?? []
-	if (whole === undefined) return undefined
+	if (whole === undefined || looseDash.test(content)) return undefined
 	const characters = content.replace(classCharacter, (_match, escaped: string | undefined, plain: string | undefined) => {
 		// An escaped - is itself, where a plain one makes a range.
 		if (escaped !== undefined) return escaped === '-' ? String.raw`\-` : literal(escaped)
