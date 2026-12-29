@@ -9,6 +9,9 @@ import { copyTarballWithout } from '../src/app/copy-tarball.mts'
 /** More than the streams of a copy hold, so an entry this long needs them to wait for each other. */
 const largeLength = 5_000_000
 
+/** A long name for a folder: 20 of them on top of each other pass the longest path Linux takes. */
+const longNameLength = 200
+
 /** A tarball of a folder with a small file, a large one, and a large one in `image`. */
 async function packedApp(): Promise<string> {
 	const directory = await temporaryDirectory()
@@ -56,6 +59,26 @@ describe('copyTarballWithout', () => {
 		const sizes = new Map<string, number>()
 		await tar.list({ file: target, onReadEntry: (entry) => sizes.set(entry.path, entry.size) })
 		expect(lengths.map((_length, index) => sizes.get(`./${String(index)}.md`))).toEqual(lengths)
+	})
+
+	test.skipIf(process.platform !== 'linux')("fails on a file it can't write, rather than leaving it out", async ({ abortSignal }) => {
+		// Arrange
+		const app = await temporaryDirectory()
+		// Fits where the app was built, but not next to a target in a folder with a long name.
+		const deep = path.join(...Array.from({ length: 19 }, () => 'd'.repeat(longNameLength)))
+		await mkdir(path.join(app, deep), { recursive: true })
+		await writeFile(path.join(app, deep, 'module.mjs'), '')
+		const source = path.join(await temporaryDirectory(), 'app.tgz')
+		await tar.create({ gzip: true, file: source, cwd: app }, ['.'])
+		const folder = path.join(await temporaryDirectory(), 't'.repeat(longNameLength))
+		await mkdir(folder)
+
+		// Act
+		const copying = copyTarballWithout('image', source, path.join(folder, 'app.tgz'), abortSignal)
+
+		// Assert
+		await expect(copying).rejects.toThrow('ENAMETOOLONG')
+		expect(await readdir(folder)).toEqual([])
 	})
 
 	test('stops at an abort halfway, and leaves nothing behind', async () => {

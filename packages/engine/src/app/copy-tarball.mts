@@ -40,7 +40,9 @@ export async function copyTarballWithout(folder: string, source: string, target:
 	const packed = path.join(partial, 'app.tgz')
 	try {
 		await mkdir(app, { recursive: true })
-		await pipeline(createReadStream(source), tar.x({ cwd: app, filter: (entry) => !isInFolder(entry, folder) }), { signal: abortSignal })
+		// Strict, or a file that can't be written is only warned about, and left out.
+		const unpacking = tar.x({ strict: true, cwd: app, filter: (entry) => !isInFolder(entry, folder) })
+		await pipeline(createReadStream(source), unpacking, { signal: abortSignal })
 		await abortable(tar.create({ gzip: true, file: packed, cwd: app, portable: true }, ['.']), abortSignal)
 		await rename(packed, target)
 	} finally {
