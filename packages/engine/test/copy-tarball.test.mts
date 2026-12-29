@@ -6,11 +6,14 @@ import * as tar from 'tar'
 import { describe, expect } from 'vitest'
 import { copyTarballWithout } from '../src/app/copy-tarball.mts'
 
-/** More than the streams of a copy hold, so an entry this long needs them to wait for each other. */
+/** Long enough that a copy takes several reads and writes, so an abort can come halfway. */
 const largeLength = 5_000_000
 
-/** A long name for a folder: 20 of them on top of each other pass the longest path Linux takes. */
+/** The length of a long folder name. */
 const longNameLength = 200
+
+/** How many such folders in each other still fit in the longest path Linux takes, but not below another one. */
+const deepFolderCount = 19
 
 /** A tarball of a folder with a small file, a large one, and a large one in `image`. */
 async function packedApp(): Promise<string> {
@@ -46,6 +49,7 @@ describe('copyTarballWithout', () => {
 	test('copies an app of many files whole', async ({ abortSignal }) => {
 		// Arrange
 		const app = await temporaryDirectory()
+		// Many small files, then larger ones: tar hung on such a mix when entries went straight into a new tarball.
 		const lengths = [...Array.from({ length: 1000 }, () => 10), ...Array.from({ length: 500 }, () => 20_000)]
 		await Promise.all(lengths.map((length, index) => writeFile(path.join(app, `${String(index)}.md`), randomBytes(length))))
 		const source = path.join(await temporaryDirectory(), 'app.tgz')
@@ -65,7 +69,7 @@ describe('copyTarballWithout', () => {
 		// Arrange
 		const app = await temporaryDirectory()
 		// Fits where the app was built, but not next to a target in a folder with a long name.
-		const deep = path.join(...Array.from({ length: 19 }, () => 'd'.repeat(longNameLength)))
+		const deep = path.join(...Array.from({ length: deepFolderCount }, () => 'd'.repeat(longNameLength)))
 		await mkdir(path.join(app, deep), { recursive: true })
 		await writeFile(path.join(app, deep, 'module.mjs'), '')
 		const source = path.join(await temporaryDirectory(), 'app.tgz')
