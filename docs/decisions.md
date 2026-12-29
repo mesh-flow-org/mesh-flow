@@ -376,7 +376,7 @@ hypervisor, gVisor locally without one (design section 3).
 - **A config file option on `installDependencies`** (`--configfile`). Rejected 2026-12-23: the
   implicit restore of a build or test, and an agent's own commands, wouldn't get it. The
   user-level config every `dotnet` reads does.
-- **Building Dockerfile images with Docker or Podman.** Superseded 2026-12-29 (Marvin): a build's
+- **Building Dockerfile images with Docker or Podman.** Rejected 2026-12-29 (Marvin): a build's
   traffic has to go through the engine's build proxy, and BuildKit's `RUN` only has the default,
   host or no network. Its `--ssh` forwarding, which could have carried a proxy socket into a step,
   only carries the ssh-agent protocol. Running the steps with `docker run` works only where a host
@@ -384,6 +384,12 @@ hypervisor, gVisor locally without one (design section 3).
   builder does the same everywhere, without BuildKit's layer cache, and pulls its base image
   itself, without the machine's registry logins: a base image has to be pullable without
   credentials, and on gVisor it has to come from Docker Hub.
+- **A build sandbox with no network at all**, as a run's sandbox has, following the egress decision
+  above. Rejected 2026-12-29 (Marvin): what changed is that a build only runs the app's own
+  reviewed Dockerfile, at deploy time, with no agent and no repository code in it, and it has to
+  install software. So it reaches the hosts its `dockerfile({ network })` allows, each checked by
+  name and by address in the engine's build proxy, and never this machine or its local networks.
+  A run's sandbox still has no network.
 
 ## Tooling
 

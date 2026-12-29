@@ -328,20 +328,22 @@ export default defineMeshFlow({
   `Retry-After`, and a schedule's tick is skipped.
 - **A build reaches the network only through the engine's build proxy.** The build sandbox has no
   network of its own: the engine runs a proxy per build, which checks every host by name before it
-  resolves it, so a refused name isn't even looked up, then checks the addresses and refuses this
-  machine and its local networks, such as the cloud's metadata address, so hosts and addresses can
-  be scanned and blocked as tool calls are. It reaches only the hosts `dockerfile({ network })`
-  allows: `allow` and `deny` rules of host names and `*.` patterns, a deny winning, with named lists
-  such as `allowDebian()` and a toolchain's `allowNpm()`. Without `network`, the package sources of
-  Debian, Ubuntu and Alpine; with `network: []`, nothing. A backend that tunnels to an address, as
-  microsandbox does, is checked by the name in the TLS ClientHello or HTTP `Host`, which the proxy
-  resolves and connects to itself. Only those first bytes are read, so an allowed name reaches its
-  servers, and on a shared CDN what else they serve. A protocol whose server speaks first, such as
-  SMTP, names no host and is dropped. microsandbox sends the VM's connections to it itself; a
-  gVisor build mounts a small static forwarder, written in Go, that listens on the sandbox's
-  loopback for `HTTP(S)_PROXY` and forwards to the proxy's socket.
-- **A built image is rebuilt and removed by rules.** It is known by the hash of its source and the
-  digest its base tag points at now, so it is built again when either changes, or on
+  resolves it, then checks the addresses and refuses this machine and its local networks, such as
+  the cloud's metadata address, so hosts and addresses can be scanned and blocked as tool calls
+  are. It reaches only the hosts `dockerfile({ network })` allows: `allow` and `deny` rules of host
+  names and `*.` patterns, a deny winning, with named lists such as `allowDebian()` and a
+  toolchain's `allowNpm()`. Without `network`, the package sources of Debian, Ubuntu and Alpine;
+  with `network: []`, nothing. A backend that tunnels to an address, as microsandbox does, is
+  checked by the name in the TLS ClientHello or HTTP `Host`, which the proxy resolves and connects
+  to itself. Only those first bytes are read, so an allowed name reaches its servers, and on a
+  shared CDN what else they serve. A protocol whose server speaks first, such as SMTP, names no host
+  and is dropped. A gVisor build sandbox has no DNS, so a refused name isn't even looked up there;
+  the microsandbox build VM looks names up itself, so DNS stays a way out on it, as for its run
+  sandboxes. microsandbox sends the VM's connections to the proxy itself; a gVisor build mounts a
+  small static forwarder, written in Go, that listens on the sandbox's loopback for `HTTP(S)_PROXY`
+  and forwards to the proxy's socket.
+- **A built image is rebuilt and removed by rules.** It is known by the hash of its source, its
+  network and the digest its base tag points at now, so it is built again when any changes, or on
   `deploy --rebuild`. It is removed once neither the current version nor a run that isn't
   archived uses it, and an archived run whose image is gone can't be brought back.
 - **An engine runs one app.** One workflow repo, with one `defineMeshFlow` entry, per engine:
@@ -423,8 +425,9 @@ No credential ever enters the sandbox. Full rules in
 | **Model calls** over the same channel, native request and response passed through | model providers |
 | **Package proxy** in the sandbox turning package fetches into read-only calls | every package registry: public ones (nuget.org, npm) and connectors' private ones (CodeArtifact NuGet/npm, [plan](plans/aws-codeartifact.md)) |
 
-The sandbox has no network at all (2026-11-16): not even public package sources are reachable
-directly. Package managers keep working through the proxy on `HTTPS_PROXY`.
+A run's sandbox has no network at all (2026-11-16): not even public package sources are reachable
+directly. Only the sandbox that builds a Dockerfile image at deploy time reaches the hosts its
+`network` allows, through the build proxy (see the build proxy above). Package managers keep working through the proxy on `HTTPS_PROXY`.
 
 ### Tool calls
 
@@ -609,7 +612,8 @@ becomes a sandbox per run; `ticketId` and Jira/GitLab-specific artifacts leave t
     Whatever starts Embed also stops it: on the engine's own shutdown it pauses running sandboxes
     and stops Embed cleanly, and it recovers from an unclean stop on the next start, so nothing
     depends on a user stopping Docker first.
-11. ~~**Egress per backend.**~~ Resolved 2026-11-16: no sandbox has a network. Everything from
+11. ~~**Egress per backend.**~~ Resolved 2026-11-16: no run sandbox has a network (a Dockerfile
+    build reaches what its `network` allows, through the build proxy). Everything from
     outside comes through the mailbox, package fetches included ([plan](plans/aws-codeartifact.md)).
     That loopback works without a network is in the conformance suite of every backend.
 12. **microsandbox on native Windows** (Windows Hypervisor Platform, preview) passes the conformance

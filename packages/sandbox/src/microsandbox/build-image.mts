@@ -30,9 +30,9 @@ const cleanupTimeout = duration.of('30s')
 /**
  * Builds a Dockerfile in a microVM of its base image, pulled from its registry as any image is.
  * microsandbox sends every connection out of the VM to the build proxy, so a `RUN` can install
- * software, and reaches only what the proxy lets through: the proxy sees the address a connection
- * was for, as the VM resolved it. The result is packed from inside the VM, into a folder of the
- * host's it has mounted.
+ * software, and reaches only what the proxy lets through: the proxy goes by the name a connection
+ * sends in its TLS ClientHello or HTTP `Host`, not by the address the VM resolved. The result is
+ * packed from inside the VM, into a folder of the host's it has mounted.
  */
 export function buildImageOnMicrosandbox(lifetime: BackendLifetime, build: BackendImageBuild): Promise<void> {
 	// Kept, so closing the backend waits for the build to stop and remove its sandbox.
