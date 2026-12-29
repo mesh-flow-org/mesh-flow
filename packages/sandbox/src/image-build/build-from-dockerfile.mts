@@ -78,7 +78,7 @@ interface StepContext {
 }
 
 /**
- * Builds a Dockerfile in the subset `readDockerfile` takes, without Docker or Podman: each `RUN`, and
+ * Builds a Dockerfile in the subset `readDockerfile` takes, without Docker: each `RUN`, and
  * each `COPY` from the build context, runs as a command in the root filesystem, and `ENV`, `ARG`,
  * `WORKDIR` and `USER` change what the commands after them run with, as they do in a Docker build.
  * The result is packed as an OCI archive with the environment, working directory and user it ends with.

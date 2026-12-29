@@ -19,8 +19,8 @@ import { allSandboxes, removeSandbox, removeSandboxAndSnapshots } from './vms.mt
 
 /**
  * The local backend with a hypervisor: microVMs through the `microsandbox` npm package, with no
- * daemon. VMs and snapshots live under `~/.microsandbox`. VMs have no network, only loopback, but
- * the VM that builds a Dockerfile without Docker or Podman has, so its `RUN` steps can install software.
+ * daemon. VMs and snapshots live under `~/.microsandbox`. VMs have no network, only loopback, and
+ * the VM that builds a Dockerfile sends every connection to the build proxy.
  */
 export function microsandboxBackend(): SandboxBackend {
 	const lifetime = new BackendLifetime()

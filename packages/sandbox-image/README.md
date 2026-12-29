@@ -7,7 +7,7 @@ Sandbox images from a Dockerfile in a mesh-flow app. An app whose sandbox is `do
 - `imageSourceHash(text, files, abortSignal)` hashes the Dockerfile and those files, so an unchanged source is never built twice;
 - `writeOciArchive(options)` packs a built root filesystem as an OCI archive with one layer, what every sandbox backend imports.
 
-How the image is built, and on which base image digest, is under [Building the image](#building-the-image).
+Which base image digest the image is built on is under [The base image](#the-base-image), and how a build reaches the network under [The build proxy](#the-build-proxy).
 
 ## The Dockerfile subset
 
@@ -36,33 +36,18 @@ if (!reached.success) throw new Error(reached.problems.join('\n'))
 const hash = await imageSourceHash(dockerfileText, reached.files, abortSignal)
 ```
 
-## Building the image
+## The base image
 
-The engine builds the image when the app is deployed. These are what it builds with:
-
-- `baseImageDigest(image, abortSignal)` looks up the digest the base image's tag points at now, so a newer base image builds the image again; a registry that doesn't answer within 30 seconds counts as unreachable. `pinnedImage(image, digest)` names exactly that image, which a sandbox backend's own build pulls;
-- `findImageBuilder(abortSignal)` says whether Docker 25 or newer, running Linux containers, or Podman is there to build with;
-- `buildImageWith(options)` builds the Dockerfile with that tool and saves the image as an OCI archive, which a sandbox backend imports.
+`baseImageDigest(image, abortSignal)` looks up the digest the base image's tag points at now, so a newer base image builds the image again; a registry that doesn't answer within 30 seconds counts as unreachable. `pinnedImage(image, digest)` names exactly that image, which a sandbox backend's build pulls. The build itself is the sandbox backend's (`buildImage` in [`@mesh-flow/sandbox`](../sandbox/README.md)).
 
 ```ts
 import { duration } from '@mesh-flow/duration'
-import { baseImageDigest, buildImageWith, findImageBuilder } from '@mesh-flow/sandbox-image'
+import { baseImageDigest, pinnedImage } from '@mesh-flow/sandbox-image'
 
-const abortSignal = duration.of('10m').toAbortSignal()
-const base = await baseImageDigest('node:26-slim', abortSignal)
-if (!base.success) console.warn(base.problem)
-
-const tool = await findImageBuilder(abortSignal)
-if (tool === undefined) throw new Error('Building the sandbox image needs Docker 25 or newer, or Podman.')
-
-await buildImageWith({
-	tool,
-	dockerfile: 'sandbox/Dockerfile',
-	context: 'sandbox',
-	archive: 'image.tar',
-	log: console.log,
-	abortSignal,
-})
+const abortSignal = duration.of('1m').toAbortSignal()
+const image = 'node:26-slim'
+const base = await baseImageDigest(image, abortSignal)
+const pinned = base.success ? pinnedImage(image, base.digest) : image
 ```
 
 ## The build proxy

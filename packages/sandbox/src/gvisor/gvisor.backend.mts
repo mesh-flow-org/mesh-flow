@@ -40,7 +40,7 @@ const cleanupTimeout = duration.of('10s')
  * unpacked from its OCI archive.
  *
  * Sandboxes have no network (`--network=none`), only loopback. The sandbox that builds a Dockerfile
- * without Docker or Podman shares the host's, so its `RUN` steps can install software.
+ * has none either: its `RUN` steps reach the build proxy through a forwarder on its loopback.
  *
  * Unlike E2B, timers inside the sandbox do count paused time here.
  */

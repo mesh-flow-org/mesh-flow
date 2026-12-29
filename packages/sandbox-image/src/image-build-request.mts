@@ -8,8 +8,7 @@ export interface ImageBuildRequest {
 	readonly archive: string
 	/**
 	 * The digest the base image's tag points at, looked up for this build. A backend's own build
-	 * pulls that image rather than one it has from before; Docker and Podman pull the tag anew.
-	 * Without it, the tag as it stands.
+	 * pulls that image rather than one it has from before. Without it, the tag as it stands.
 	 */
 	readonly baseDigest?: string
 	/** Hears what the build does, a line at a time, such as the engine's log. */

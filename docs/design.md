@@ -319,9 +319,11 @@ export default defineMeshFlow({
   are no build secrets either, since a Dockerfile only installs software and credentials stay
   outside the sandbox. E2B doesn't take a Dockerfile app yet.
 - **The engine builds that image on deploy.** `mesh-flow build` checks the Dockerfile and packs it
-  with the files its `COPY` steps take into the tarball. The engine builds it with Docker (25 or
-  newer) or Podman, or without either on the sandbox backend itself, and imports it into the
-  backend, so no registry is involved. An image without Node.js 26 or newer fails the deploy.
+  with the files its `COPY` steps take into the tarball. The engine builds it on the sandbox backend
+  itself, the same on every machine, and imports it into the backend, so no registry is involved.
+  Docker and Podman aren't used (see decisions): the backend pulls the base image itself, without
+  this machine's registry logins, so it has to be pullable without credentials, and on gVisor it
+  has to come from Docker Hub. An image without Node.js 26 or newer fails the deploy.
   While it builds, runs don't start or continue: a webhook delivery is answered 503 with
   `Retry-After`, and a schedule's tick is skipped.
 - **A build reaches the network only through the engine's build proxy.** The build sandbox has no

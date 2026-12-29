@@ -36,5 +36,5 @@ export function countingBuild() {
 	const build = vi.fn<ImageBuild>(async ({ archive }) => {
 		await writeFile(archive, '')
 	})
-	return { build, findBuild: () => Promise.resolve(build) }
+	return { build }
 }
