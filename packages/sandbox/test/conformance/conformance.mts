@@ -365,8 +365,8 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect(log).toContain('Step 7 of 11: line 8, RUN')
 				// A RUN reaches the internet only through the build proxy.
 				expect(reached.stdout).toBe('200\n')
-				// microsandbox resolves the name in the VM, so its proxy sees the address the name had there.
-				expect(proxyLog.filter((line) => line.startsWith('Reached ') && line.endsWith(':443.'))).toHaveLength(1)
+				// microsandbox tunnels to the address the VM resolved; the proxy goes by the name in the TLS handshake.
+				expect(proxyLog).toEqual(['Reached registry.npmjs.org:443.'])
 			},
 			duration.of('15m').to('ms'),
 		)

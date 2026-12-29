@@ -4,7 +4,9 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { connect, isIP, type AddressInfo, type Socket } from 'node:net'
 import path from 'node:path'
 import type { Duplex } from 'node:stream'
+import { duration } from '@mesh-flow/duration'
 import type { CheckDestination, DestinationCheck } from './build-destination.mts'
+import { hostNameIn } from './host-name-in.mts'
 import { messageOf } from './message-of.mts'
 
 /** What a {@link startBuildProxy} serves, and how it decides. */
@@ -41,6 +43,15 @@ const windowsPipes = '\\\\.\\pipe\\'
 
 /** Where the proxy listens for a backend's own outbound proxying: loopback only. */
 const loopback = '127.0.0.1'
+
+/** How long a client may take to name its host over a tunnel to an address. */
+const firstBytesTimeout = duration.of('10s')
+
+/**
+ * How many bytes a client may send over a tunnel to an address before it names its host: the
+ * largest TLS record, 16 KiB and its 5-byte header, which holds a whole ClientHello.
+ */
+const maximumFirstBytes = 16 * 1024 + 5
 
 /** The port of a plain HTTP request that names none. */
 const httpPort = 80
@@ -82,6 +93,10 @@ export async function startBuildProxy(options: BuildProxyOptions): Promise<Build
 			client.end('HTTP/1.1 400 Bad Request\r\n\r\n')
 			return
 		}
+		if (isIP(target.host) !== 0) {
+			tunnelByName(client, target.port, head)
+			return
+		}
 		decide(target.host, target.port).then(
 			(decision) => {
 				if ('refused' in decision) {
@@ -106,6 +121,67 @@ export async function startBuildProxy(options: BuildProxyOptions): Promise<Build
 				client.end(`HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/plain\r\n\r\n${messageOf(error)}\n`)
 			},
 		)
+	}
+
+	/**
+	 * A tunnel to an address, as a backend that resolves names itself asks for: the tunnel opens
+	 * first, and the name the client sends in it, in its TLS ClientHello or its HTTP `Host`, is what
+	 * is checked, resolved here and connected to. The address the client asked for is never used, so
+	 * a client that names an allowed host only ever reaches that host.
+	 */
+	const tunnelByName = (client: Duplex, port: number, head: Buffer) => {
+		client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+		let received = head
+		const timer = setTimeout(() => {
+			refuseTunnel(`Refused a connection to port ${String(port)}: it named no host within ${firstBytesTimeout.toString()}.`)
+		}, firstBytesTimeout.to('ms'))
+		const refuseTunnel = (line: string) => {
+			clearTimeout(timer)
+			client.off('data', onData)
+			options.log(line)
+			client.destroy()
+		}
+		const onData = (chunk: Buffer) => {
+			received = Buffer.concat([received, chunk])
+			read()
+		}
+		const read = () => {
+			const reading = hostNameIn(received)
+			if ('incomplete' in reading && received.length < maximumFirstBytes) return
+			clearTimeout(timer)
+			client.off('data', onData)
+			client.pause()
+			if (!('name' in reading)) {
+				refuseTunnel(`Refused a connection to port ${String(port)}: it named no host, as TLS or plain HTTP would.`)
+				return
+			}
+			decide(reading.name, port).then(
+				(decision) => {
+					if ('refused' in decision) {
+						client.destroy()
+						return
+					}
+					const upstream: Socket = connect({ host: decision.address, port })
+					tunnels.add(upstream)
+					upstream.on('close', () => tunnels.delete(upstream))
+					upstream.on('error', () => {
+						client.destroy()
+					})
+					client.on('close', () => upstream.destroy())
+					upstream.on('connect', () => {
+						upstream.write(received)
+						upstream.pipe(client)
+						client.pipe(upstream)
+						client.resume()
+					})
+				},
+				() => {
+					client.destroy()
+				},
+			)
+		}
+		client.on('data', onData)
+		read()
 	}
 
 	const onRequest = (request: IncomingMessage, response: ServerResponse) => {

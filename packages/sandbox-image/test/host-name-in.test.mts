@@ -1,0 +1,87 @@
+import { once } from 'node:events'
+import { createServer } from 'node:net'
+import { connect } from 'node:tls'
+import { test } from '@mesh-flow/test-support'
+import { describe, expect, onTestFinished } from 'vitest'
+import { hostNameIn } from '../src/host-name-in.mts'
+
+/** The first bytes a TLS client sends for `serverName`: its ClientHello, as Node.js writes it. */
+async function clientHelloFor(serverName: string): Promise<Buffer> {
+	const { promise, resolve } = Promise.withResolvers<Buffer>()
+	const server = createServer((socket) => {
+		socket.once('data', (bytes: Buffer) => {
+			socket.destroy()
+			resolve(bytes)
+		})
+	})
+	server.listen(0, '127.0.0.1')
+	await once(server, 'listening')
+	onTestFinished(() => {
+		server.close()
+	})
+	const address = server.address()
+	if (address === null || typeof address === 'string') throw new Error('The server listens on no TCP port.')
+	const client = connect({ host: '127.0.0.1', port: address.port, servername: serverName })
+	client.on('error', () => undefined)
+	onTestFinished(() => {
+		client.destroy()
+	})
+	return await promise
+}
+
+describe('hostNameIn', () => {
+	test('reads the server name of a TLS ClientHello', async () => {
+		// Arrange
+		const bytes = await clientHelloFor('registry.npmjs.org')
+
+		// Act
+		const reading = hostNameIn(bytes)
+
+		// Assert
+		expect(reading).toEqual({ name: 'registry.npmjs.org' })
+	})
+
+	test('needs more bytes for a ClientHello cut short', async () => {
+		// Arrange
+		const bytes = await clientHelloFor('registry.npmjs.org')
+
+		// Act
+		const reading = hostNameIn(bytes.subarray(0, 20))
+
+		// Assert
+		expect(reading).toEqual({ incomplete: true })
+	})
+
+	test('reads the Host of a plain HTTP request, without its port', () => {
+		// Arrange
+		const bytes = Buffer.from('GET /debian/ HTTP/1.1\r\nUser-Agent: apt\r\nhost: deb.debian.org:80\r\n\r\n')
+
+		// Act
+		const reading = hostNameIn(bytes)
+
+		// Assert
+		expect(reading).toEqual({ name: 'deb.debian.org' })
+	})
+
+	test('needs more bytes for an HTTP head that has not ended', () => {
+		// Arrange
+		const bytes = Buffer.from('GET /debian/ HTTP/1.1\r\nHost: deb')
+
+		// Act
+		const reading = hostNameIn(bytes)
+
+		// Assert
+		expect(reading).toEqual({ incomplete: true })
+	})
+
+	test('finds no name in another protocol', () => {
+		// Arrange
+		const bytes = Buffer.from('SSH-2.0-OpenSSH_9.9\r\n')
+
+		// Act
+		const reading = hostNameIn(bytes)
+
+		// Assert
+		expect(reading).toEqual({ none: true })
+	})
+})
