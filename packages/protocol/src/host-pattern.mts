@@ -27,7 +27,7 @@ export function hostPatternProblem(pattern: string): string | undefined {
 	if (!isHostName(name)) {
 		return `${JSON.stringify(pattern)} isn't a host pattern: write a host name in lower case, such as deb.debian.org, or *. and one, such as *.example.org.`
 	}
-	if (numericLabel.test(labels.at(-1) ?? '')) {
+	if (looksLikeAddress(name)) {
 		return `${JSON.stringify(pattern)} is an address: a build reaches hosts by name, so name the host.`
 	}
 	if (labels.length < 2 && pattern.startsWith(anySubdomain)) {
@@ -48,7 +48,7 @@ export const HostPattern = z.string().superRefine((pattern, context) => {
  */
 export function matchableHost(host: string): string | undefined {
 	const name = host.toLowerCase().replace(rootDot, '')
-	return isHostName(name) && !numericLabel.test(name.split('.').at(-1) ?? '') ? name : undefined
+	return isHostName(name) && !looksLikeAddress(name) ? name : undefined
 }
 
 /**
@@ -64,4 +64,9 @@ export function matchesHostPattern(pattern: string, name: string): boolean {
 /** Whether `name` is a host name in lower case: labels DNS takes, within its length. */
 function isHostName(name: string): boolean {
 	return name.length > 0 && name.length <= maximumHostLength && name.split('.').every((label) => hostLabel.test(label))
+}
+
+/** Whether `name` ends in a label of digits only, as an IPv4 address does. */
+function looksLikeAddress(name: string): boolean {
+	return numericLabel.test(name.split('.').at(-1) ?? '')
 }

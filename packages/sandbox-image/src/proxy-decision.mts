@@ -31,13 +31,13 @@ export function destinationDecider(options: DeciderOptions): ProxyContext['decid
 	return async (host, port) => {
 		const destination = `${host}:${String(port)}`
 		const refuse = (reason: string, status: ProxyRefusalStatus): ProxyDecision => {
-			// A check stopped by the proxy closing refused nothing, so it isn't logged as a refusal.
+			// A refusal once the proxy is closing comes from the closing, not from the build, so it isn't logged.
 			if (!options.abortSignal.aborted) options.log(`Refused ${destination}: ${reason}`)
 			return { refused: reason, status }
 		}
-		const named = checkedHost(options, host, port)
-		if ('problem' in named) return refuse(named.problem, badGateway)
-		if (!named.decision.allowed) return refuse(named.decision.reason, forbidden)
+		const hostChecked = checkedHost(options, host, port)
+		if ('problem' in hostChecked) return refuse(hostChecked.problem, badGateway)
+		if (!hostChecked.decision.allowed) return refuse(hostChecked.decision.reason, forbidden)
 		const lookedUp = await addressesOf(host)
 		if ('problem' in lookedUp) return refuse(lookedUp.problem, badGateway)
 		const checked = await checkedDecision(options, { host, port, addresses: lookedUp.addresses })
@@ -56,7 +56,7 @@ function checkedHost(options: DeciderOptions, host: string, port: number): Check
 	try {
 		return { decision: options.checkHost(host, port) }
 	} catch (error) {
-		return { problem: `The check failed: ${messageOf(error)}` }
+		return { problem: `The host check failed: ${messageOf(error)}` }
 	}
 }
 
@@ -65,7 +65,7 @@ async function checkedDecision(options: DeciderOptions, destination: BuildDestin
 	try {
 		return { decision: await options.checkDestination(destination, options.abortSignal) }
 	} catch (error) {
-		return { problem: `The check failed: ${messageOf(error)}` }
+		return { problem: `The destination check failed: ${messageOf(error)}` }
 	}
 }
 

@@ -38,7 +38,7 @@ describe('buildNetworkCheck', () => {
 		const check = buildNetworkCheck([{ kind: 'allow', hosts: ['*.example.org'] }])
 
 		// Act
-		const checked = check('example.com', httpsPort)
+		const checked = check('Example.com.', httpsPort)
 
 		// Assert
 		expect(checked).toEqual({

@@ -10,6 +10,7 @@ import { describe, expect, onTestFinished } from 'vitest'
 import { anyHost, type CheckDestination } from '../src/build-destination.mts'
 import { folderPrefix, startBuildProxy, type BuildProxy, type BuildProxyOptions } from '../src/build-proxy.mts'
 import { badGateway, connectionEstablished, forbidden } from '../src/proxy-status.mts'
+import { maximumRecordLength, recordHeaderLength } from '../src/tls-server-name.mts'
 
 /** How soon the proxy has to have stopped, or dropped a connection. */
 const promptly = duration.of('2s')
@@ -33,7 +34,7 @@ const unreachableAddress = '192.0.2.1'
 const httpsPort = 443
 
 /** More than a tunnel's first bytes may be before they name a host: more than a whole TLS record. */
-const oversizedFirstBytes = 17 * 1024
+const oversizedFirstBytes = maximumRecordLength + recordHeaderLength + 1
 
 /** A name that never resolves: `.invalid` is reserved for that. */
 const unresolvableName = 'nothing.invalid'
@@ -288,6 +289,20 @@ describe('startBuildProxy', () => {
 		expect(lines).toEqual([`Refused ${unresolvableName}:${String(httpsPort)}: not on the list.`])
 	})
 
+	test("answers 502 for a name it can't look up, and logs the refusal", async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const proxy = await testProxy({ log: (line) => lines.push(line), abortSignal })
+
+		// Act
+		const opened = await openTunnel(proxy.socket, `${unresolvableName}:${String(httpsPort)}`)
+
+		// Assert
+		expect(opened.status).toBe(badGateway)
+		expect(lines).toHaveLength(1)
+		expect(lines[0]).toMatch(new RegExp(`^Refused ${unresolvableName}:${String(httpsPort)}: ${unresolvableName} can't be looked up: `))
+	})
+
 	test('answers 502 when the destination takes no connection', async ({ abortSignal }) => {
 		// Arrange
 		const unused = createServer()
@@ -321,8 +336,8 @@ describe('startBuildProxy', () => {
 		expect(opened.status).toBe(badGateway)
 		expect(forwarded.status).toBe(badGateway)
 		expect(lines).toEqual([
-			`Refused ${lookedAtTarget}: The check failed: The blocklist is down.`,
-			`Refused ${lookedAtTarget}: The check failed: The blocklist is down.`,
+			`Refused ${lookedAtTarget}: The destination check failed: The blocklist is down.`,
+			`Refused ${lookedAtTarget}: The destination check failed: The blocklist is down.`,
 		])
 	})
 
@@ -342,7 +357,7 @@ describe('startBuildProxy', () => {
 
 		// Assert
 		expect(opened.status).toBe(badGateway)
-		expect(lines).toEqual([`Refused ${lookedAtTarget}: The check failed: The blocklist is down.`])
+		expect(lines).toEqual([`Refused ${lookedAtTarget}: The destination check failed: The blocklist is down.`])
 	})
 
 	test('logs no refusal for a check it stopped by closing', async ({ abortSignal }) => {

@@ -26,7 +26,7 @@ const tunnelOpened = `${statusLine(connectionEstablished)}\r\n`
 export function tunnel(request: IncomingMessage, client: Duplex, head: Buffer, context: ProxyContext): void {
 	// A client that goes away mid-tunnel is its own business, not an error of the proxy's.
 	client.on('error', () => undefined)
-	// A stopped proxy's listener would never hear it stop.
+	// An abort listener added once the proxy has stopped never runs, so drop the client now.
 	if (context.stopping.aborted) {
 		client.destroy()
 		return

@@ -28,6 +28,7 @@ export function httpHostIn(bytes: Buffer): HostNameReading {
 	if (end === -1) return { incomplete: true }
 	for (const line of text.slice(firstLineEnd + lineEnd.length, end).split(lineEnd)) {
 		const separator = line.indexOf(':')
+		if (separator === -1) continue
 		if (line.slice(0, separator).trim().toLowerCase() !== 'host') continue
 		const name = line
 			.slice(separator + 1)

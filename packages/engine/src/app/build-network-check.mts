@@ -1,8 +1,8 @@
-import { buildNetworkDecision, type BuildNetworkDecision, type BuildNetworkRule } from '@mesh-flow/protocol'
+import { buildNetworkDecision, matchableHost, type BuildNetworkRefusal, type BuildNetworkRule } from '@mesh-flow/protocol'
 import type { CheckHost } from '@mesh-flow/sandbox-image'
 
 /** Why the network refuses `host`, by why its rules didn't allow it. */
-const refusalReasons: Record<Extract<BuildNetworkDecision, { allowed: false }>['because'], (host: string) => string> = {
+const refusalReasons: Record<BuildNetworkRefusal, (host: string) => string> = {
 	denied: (host) => `${host} is denied by the network of the sandbox's dockerfile, and a deny wins over an allow.`,
 	'not-allowed': (host) => `${host} isn't allowed by the network of the sandbox's dockerfile: allow('${host}') lets a build reach it.`,
 	'no-host-name': (host) =>
@@ -18,6 +18,7 @@ export function buildNetworkCheck(rules: readonly BuildNetworkRule[]): CheckHost
 	return (host) => {
 		if (rules.length === 0) return { allowed: false, reason: "the sandbox's dockerfile has no network, so a build reaches nothing." }
 		const decision = buildNetworkDecision(rules, host)
-		return decision.allowed ? decision : { allowed: false, reason: refusalReasons[decision.because](host) }
+		// A name as patterns match it, which an `allow` takes as it is; an address as it came.
+		return decision.allowed ? decision : { allowed: false, reason: refusalReasons[decision.because](matchableHost(host) ?? host) }
 	}
 }
