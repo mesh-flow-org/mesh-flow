@@ -91,10 +91,11 @@ As in rooted, on Node 26 (npm 11, so OIDC works without switching Node versions)
   workflow file, so here it has to be this one.
 - `first-publish.yml`: workflow dispatch with a pnpm filter. It publishes what isn't on npm yet on
   `alpha`, with provenance. The token is a short-lived input, as in rooted, masked before any step
-  can print it, and deleted on npmjs.com after the run. It runs only on `main`, where it also tags
-  what it published (`<name>@<version>` plus semantic-release's git note): tags on a branch's
-  commits would be lost in the squash merge, and multi-semantic-release refuses to release a
-  package whose dependency it sees as never released.
+  can print it, and deleted on npmjs.com after the run. On `main` it also tags what it published
+  (`<name>@<version>` plus semantic-release's git note), since multi-semantic-release refuses to
+  release a package whose dependency it sees as never released. On a branch it publishes without
+  tagging: the tags would be on commits the squash merge leaves out of `main`, and the first
+  release on `main` that touches the package releases it as `1.0.0-alpha.1` and tags that.
 - No `pack.yml`: the install test packs on every PR already.
 
 ### 5. An install test outside the workspace
