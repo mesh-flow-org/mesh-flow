@@ -163,7 +163,7 @@ import { develop } from './workflows/develop.mts'
 
 export default defineMeshFlow({
 	sandbox: dockerfile({
-		path: 'Dockerfile',
+		path: './Dockerfile',
 		memoryMb: 4096,
 		registries: [
 			nugetOrg,
