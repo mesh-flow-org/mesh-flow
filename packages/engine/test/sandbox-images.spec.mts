@@ -310,6 +310,8 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			build: async ({ proxy }) => {
+				// A step that retries is refused the same way each time.
+				await connectStatus(proxy.address, 'localhost:9')
 				await connectStatus(proxy.address, 'localhost:9')
 				throw new Error('Line 2 of the Dockerfile failed: it exited with 22.')
 			},
@@ -326,7 +328,9 @@ describe('sandboxImages', () => {
 
 		// Assert
 		await expect(preparing).rejects.toThrow(
-			"Line 2 of the Dockerfile failed: it exited with 22.\nThe build's network refused:\nRefused localhost:9: the app's `dockerfile()` has `network: []`, so a build reaches nothing.",
+			new Error(
+				"Line 2 of the Dockerfile failed: it exited with 22.\nWhat the build's network refused:\nRefused localhost:9: the app's `dockerfile()` has `network: []`, so a build reaches nothing.",
+			),
 		)
 	})
 

@@ -25,8 +25,8 @@ export interface SandboxImages {
 	/**
 	 * The sandbox a run of the app in `tarball` gets. For an image on a registry that's the image as
 	 * the app names it. For a Dockerfile, it's the image built from it, which is built, imported into
-	 * the backend and checked first, unless one from the same Dockerfile, files, base image and network is
-	 * there and `rebuild` doesn't ask for a new one.
+	 * the backend and checked first, unless one from the same Dockerfile, files, base image and
+	 * network is there and `rebuild` doesn't ask for a new one.
 	 */
 	readonly prepare: (
 		tarball: string,
@@ -66,7 +66,7 @@ export interface SandboxImagesOptions {
 	readonly layout?: SandboxLayout
 }
 
-/** An image built from one source: what it's called, and the base image digest it was built on. */
+/** An image built from one source: what it's called, the base image digest it was built on, and the network rules. */
 const BuiltImage = z.object({
 	reference: z.string(),
 	baseDigest: z.string().optional(),
@@ -94,15 +94,18 @@ const workFolderNameBytes = 6
 /** How many random bytes name a built image: each build its own, so a rebuild never replaces an image runs use. */
 const imageNameBytes = 16
 
+/** How many distinct refusals a failed build's error shows. */
+const shownRefusals = 20
+
 /** How long removing an image that failed its check may take, also once the deploy was cut short. */
 const removeTimeout = duration.of('1m')
 
 /**
  * Builds the sandbox images of Dockerfile apps on deploy, one at a time, and imports them into the
- * backend. An image is known by the hash of its Dockerfile and files, from the build, and the digest
- * its base image's tag points at now, so it's built again when either changes and never otherwise,
- * unless asked to rebuild. When the digest can't be looked up, the last image built from the same
- * Dockerfile and files is used. A built image has to run Node.js 26 or newer, or the deploy fails.
+ * backend. An image is known by the hash of its Dockerfile and files, from the build, the digest
+ * its base image's tag points at now and its `network`, so it's built again when any of them
+ * changes and never otherwise, unless asked to rebuild. When the digest can't be looked up, the
+ * last image built from the same Dockerfile, files and network is used. A built image has to run Node.js 26 or newer, or the deploy fails.
  */
 export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	const { backend, log } = options
@@ -291,5 +294,10 @@ async function unpackImageSource(tarball: string, workFolder: string, abortSigna
  */
 function withRefusals(error: unknown, refusals: readonly string[], abortSignal: AbortSignal): unknown {
 	if (abortSignal.aborted || refusals.length === 0) return error
-	return new Error(`${messageOf(error)}\nThe build's network refused:\n${refusals.join('\n')}`, { cause: error })
+	// A step that retries refuses the same way each time: once is enough, and a few say what it is.
+	const distinct = [...new Set(refusals)]
+	const shown = distinct.slice(0, shownRefusals)
+	const more = distinct.length - shown.length
+	const lines = more === 0 ? shown : [...shown, `and ${String(more)} more`]
+	return new Error(`${messageOf(error)}\nWhat the build's network refused:\n${lines.join('\n')}`, { cause: error })
 }

@@ -33,6 +33,7 @@ export {
 	ToolName,
 } from '../gateway-call.mts'
 export { HeadingIndex, IndexedHeading } from '../heading-index.mts'
+export { hostPatternProblem, matchableHost } from '../host-pattern.mts'
 export {
 	answerFile,
 	defaultMailboxDirectory,
@@ -43,7 +44,6 @@ export {
 	stagedFileName,
 	type MailboxLayout,
 } from '../mailbox-layout.mts'
-export { hostPatternProblem, matchableHost } from '../host-pattern.mts'
 export { CompatibleModel, ModelConfiguration, ModelProviderDescription, openAiCompatibleKind, ProviderName } from '../model-provider.mts'
 export {
 	ConnectorRegistry,

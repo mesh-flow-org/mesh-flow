@@ -426,8 +426,9 @@ No credential ever enters the sandbox. Full rules in
 | **Package proxy** in the sandbox turning package fetches into read-only calls | every package registry: public ones (nuget.org, npm) and connectors' private ones (CodeArtifact NuGet/npm, [plan](plans/aws-codeartifact.md)) |
 
 A run's sandbox has no network at all (2026-11-16): not even public package sources are reachable
-directly. Only the sandbox that builds a Dockerfile image at deploy time reaches the hosts its
-`network` allows, through the build proxy (see the build proxy above). Package managers keep working through the proxy on `HTTPS_PROXY`.
+directly. Package managers keep working through the proxy on `HTTPS_PROXY`. Only the sandbox that
+builds a Dockerfile image at deploy time reaches the network: the hosts its `network` allows,
+through the build proxy above.
 
 ### Tool calls
 
