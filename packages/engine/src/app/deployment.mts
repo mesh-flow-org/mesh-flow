@@ -8,17 +8,38 @@ import { AppManifest, appManifestFile } from '@mesh-flow/protocol'
 import { SandboxSpecification } from '@mesh-flow/sandbox'
 import * as tar from 'tar'
 import { z } from 'zod'
+import type { ImageBuilding } from '../control/control-client.mts'
 import { EngineError } from '../engine/engine-error.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { copyTarball } from './copy-tarball.mts'
+import type { SandboxImages } from './sandbox-images.mts'
 
-/** One deployed version of the app: its tarball and what it declares. A version never changes. */
+/**
+ * One deployed version of the app: its tarball, what it declares, and the sandbox its runs get. The
+ * app of a version never changes; the sandbox of a Dockerfile app does when its base image moved.
+ */
 export interface DeploymentVersion {
 	/** The first characters of the tarball's SHA-256: the same build deploys as the same version. */
 	readonly version: string
 	readonly manifest: AppManifest
 	/** The built app, packed: what a run's sandbox gets. */
 	readonly tarball: string
+	/** The sandbox a run of this version gets: its image as the app names it, or as the engine built it. */
+	readonly sandbox: SandboxSpecification
+}
+
+/** What a deploy takes besides the tarball. */
+export interface DeployOptions {
+	/** Build a Dockerfile app's sandbox image even when one from the same source is there. */
+	readonly rebuild?: boolean
+}
+
+/** What {@link openDeployment} works with besides its folder. */
+export interface DeploymentOptions {
+	/** Where what goes wrong in the background is reported. Default: nowhere. */
+	readonly log?: (message: string) => void
+	/** How a version's sandbox is made ready. Default: only images on a registry, none built. */
+	readonly images?: SandboxImages
 }
 
 /**
@@ -26,8 +47,15 @@ export interface DeploymentVersion {
  * restart. Older versions are removed once no run copies them.
  */
 export interface Deployment {
-	/** Makes the built app packed in `tarball` the current version. */
-	readonly deploy: (tarball: string, abortSignal: AbortSignal) => Promise<DeploymentVersion>
+	/**
+	 * Makes the built app packed in `tarball` the current version, once its sandbox image is ready:
+	 * built first for a Dockerfile app, unless one from the same source is there.
+	 */
+	readonly deploy: (tarball: string, abortSignal: AbortSignal, options?: DeployOptions) => Promise<DeploymentVersion>
+	/** The sandbox image being built for a deploy, if one is: runs don't start or continue meanwhile. */
+	readonly building: () => ImageBuilding | undefined
+	/** Calls `listener` each time an image build starts or ends, until `abortSignal` aborts. */
+	readonly onBuildingChange: (listener: () => void, abortSignal: AbortSignal) => void
 	/** The current version, if the app was ever deployed. */
 	readonly current: () => DeploymentVersion | undefined
 	/**
@@ -53,6 +81,9 @@ const versionPattern = new RegExp(`^[0-9a-f]{${String(versionLength)}}$`)
 /** The built app's tarball, in a version's folder. */
 export const tarballFile = 'app.tgz'
 
+/** The sandbox a version's runs get, in its folder: a {@link SandboxSpecification}. */
+export const sandboxFile = 'sandbox.json'
+
 /** The file in the deployment's root that names the current version. */
 export const currentFile = 'current'
 
@@ -70,11 +101,9 @@ const removeMaxRetries = 3
  * again at the next deploy, release or open. Only one process may use `root` at a time, since each
  * removes the versions it doesn't know.
  */
-export async function openDeployment(
-	root: string,
-	openAbortSignal: AbortSignal,
-	log: (message: string) => void = () => undefined,
-): Promise<Deployment> {
+export async function openDeployment(root: string, openAbortSignal: AbortSignal, options: DeploymentOptions = {}): Promise<Deployment> {
+	const log = options.log ?? (() => undefined)
+	const images = options.images ?? registryImagesOnly
 	await mkdir(root, { recursive: true })
 	openAbortSignal.throwIfAborted()
 	let current = await loadCurrent(root).catch((error: unknown) => {
@@ -121,18 +150,21 @@ export async function openDeployment(
 	if (current !== undefined) await removeOldVersions(openAbortSignal)
 	openAbortSignal.throwIfAborted()
 	return Object.freeze({
-		deploy: (tarball, abortSignal) =>
+		deploy: (tarball, abortSignal, deployOptions) =>
 			queued(async () => {
 				abortSignal.throwIfAborted()
 				const version = (await sha256Of(tarball, abortSignal)).slice(0, versionLength)
 				const folder = path.join(root, version)
 				const manifest = await manifestIn(tarball)
 				abortSignal.throwIfAborted()
+				// Before anything is written: a build that fails leaves the current version as it is.
+				const sandbox = await images.prepare(tarball, manifest, { rebuild: deployOptions?.rebuild === true }, abortSignal)
 				// Runs may be copying it right now: a redeploy of the same build leaves it be.
 				if (!(await versionIsComplete(folder))) {
 					try {
 						await mkdir(folder, { recursive: true })
 						await copyTarball(tarball, path.join(folder, tarballFile), abortSignal)
+						await writeSandbox(folder, sandbox, abortSignal)
 						// Written last: it marks the version complete.
 						await replaceFile(path.join(folder, appManifestFile), JSON.stringify(manifest, null, '\t'), { abortSignal })
 					} catch (error) {
@@ -140,15 +172,20 @@ export async function openDeployment(
 						await removeVersion(version)
 						throw error
 					}
+				} else {
+					// The same build, with its image built again: runs started before keep the image they have.
+					await writeSandbox(folder, sandbox, abortSignal)
 				}
 				abortSignal.throwIfAborted()
 				await replaceFile(path.join(root, currentFile), version, { abortSignal })
-				const deployed: DeploymentVersion = { version, manifest, tarball: path.join(folder, tarballFile) }
+				const deployed: DeploymentVersion = { version, manifest, tarball: path.join(folder, tarballFile), sandbox }
 				current = deployed
 				await removeOldVersions()
 				return deployed
 			}),
 		current: () => current,
+		building: images.building,
+		onBuildingChange: images.onChange,
 		withCurrent: async (use) => {
 			// Taken before anything is awaited, so a deploy that lands meanwhile leaves this version be.
 			const held = current
@@ -203,7 +240,8 @@ async function loadCurrent(root: string): Promise<DeploymentVersion | undefined>
 		if (!versionPattern.test(version)) throw new Error(`${JSON.stringify(version)} isn't a version.`)
 		const folder = path.join(root, version)
 		const manifest = AppManifest.parse(JSON.parse(await readFile(path.join(folder, appManifestFile), 'utf8')))
-		return { version, manifest, tarball: path.join(folder, tarballFile) }
+		const sandbox = SandboxSpecification.parse(JSON.parse(await readFile(path.join(folder, sandboxFile), 'utf8')))
+		return { version, manifest, tarball: path.join(folder, tarballFile), sandbox }
 	} catch (error) {
 		throw new Error(`Its current version in ${root} can't be read: ${messageOf(error)}`, { cause: error })
 	}
@@ -226,13 +264,22 @@ async function manifestIn(tarball: string): Promise<AppManifest> {
 	if (text === undefined) throw new EngineError('invalid', `The app has no ${appManifestFile}: deploy what mesh-flow build wrote.`)
 	const parsed = AppManifest.safeParse(parseJsonOrUndefined(text))
 	if (!parsed.success) throw new EngineError('invalid', `The app's ${appManifestFile} isn't valid:\n${z.prettifyError(parsed.error)}`)
-	if ('dockerfile' in parsed.data.description.sandbox) {
-		throw new EngineError('invalid', "The app's sandbox is built from a Dockerfile, which this engine can't build yet.")
-	}
-	const sandbox = SandboxSpecification.safeParse(parsed.data.description.sandbox)
-	if (!sandbox.success)
-		throw new EngineError('invalid', `The app's sandbox isn't one the engine can make:\n${z.prettifyError(sandbox.error)}`)
+	const { sandbox } = parsed.data.description
+	const checked = 'dockerfile' in sandbox ? undefined : SandboxSpecification.safeParse(sandbox)
+	if (checked?.success === false)
+		throw new EngineError('invalid', `The app's sandbox isn't one the engine can make:\n${z.prettifyError(checked.error)}`)
 	return parsed.data
+}
+
+/** Sandboxes of apps that name an image on a registry; a Dockerfile app is refused, with no backend to build it for. */
+const registryImagesOnly: SandboxImages = {
+	prepare: async (_tarball, manifest) => {
+		const { sandbox } = manifest.description
+		if ('dockerfile' in sandbox) throw new EngineError('unavailable', 'This deployment builds no sandbox images.')
+		return SandboxSpecification.parse(sandbox)
+	},
+	building: () => undefined,
+	onChange: () => undefined,
 }
 
 /** The value `text` holds as JSON, or nothing when it isn't JSON. */
@@ -263,4 +310,9 @@ async function listTarball(options: tar.TarOptionsWithAliasesAsyncFile): Promise
 	} catch (error) {
 		throw new EngineError('invalid', `${options.file} can't be read as a tarball (${messageOf(error)}): deploy what mesh-flow build wrote.`)
 	}
+}
+
+/** Writes the sandbox a version's runs get into its folder. */
+async function writeSandbox(folder: string, sandbox: SandboxSpecification, abortSignal: AbortSignal): Promise<void> {
+	await replaceFile(path.join(folder, sandboxFile), JSON.stringify(sandbox, null, '\t'), { abortSignal })
 }

@@ -109,6 +109,13 @@ mesh-flow app        # 3f2a9c0d1e7b  built 2026-11-09T10:00:00.000Z
 mesh-flow triggers   # the current version's sandbox, workflows, their parameters and triggers
 ```
 
+An app whose sandbox is `dockerfile({ path })` gets its image built by the engine when it's deployed, with Docker (25 or newer) or Podman on the engine's machine, and imported into the sandbox backend, so no registry is involved. The image is known by the hash of the Dockerfile and the files its `COPY` steps take, which the build packed, and the digest its base image's tag points at now, looked up on its registry: it's built again when either changes, and `mesh-flow deploy --rebuild` builds it again for what the hash can't see, such as a `RUN curl` that now fetches something newer. Pin a base image by digest (`node:26-slim@sha256:…`) to build it again only when you change it. When the base image can't be looked up, such as offline, the image built before from the same Dockerfile and files is used. While an image builds, runs don't start or continue, the UI says so, and the version that was current stays current: a webhook delivery is answered 503 with `Retry-After`, and a schedule's tick in that time is skipped. A build that fails, or an image without Node.js 26 or newer, fails the deploy. E2B builds its templates itself, so a Dockerfile app doesn't deploy there yet.
+
+```bash
+mesh-flow deploy             # builds the sandbox image first when its source or base image changed
+mesh-flow deploy --rebuild   # builds it again even when nothing it can see changed
+```
+
 The sandbox image needs `node` and what the engine uses in it: `sh`, `cat`, `kill`, `mkdir`, `chmod`, `rm`, `mv`, `tail`, `wc`, `sleep`, `base64` and `tar`, plus `setsid` on E2B and microsandbox. Debian-based images such as `node:26-slim` have all of them.
 
 ### Start a run and answer it

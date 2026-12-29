@@ -3,7 +3,7 @@ import { defaultCpus, defaultMemoryMb } from './sandbox-defaults.mts'
 
 /** The sandbox of {@link image}: an OCI image and what it may use. */
 export interface ImageOptions {
-	/** An OCI image reference with Node.js 26.18 or newer, such as `node:26-slim`. */
+	/** An OCI image reference with Node.js 26 or newer, such as `node:26-slim`. */
 	readonly name: string
 	/** The CPUs the sandbox gets. Default: 2. */
 	readonly cpus?: number

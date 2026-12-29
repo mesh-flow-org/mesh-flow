@@ -425,6 +425,9 @@ importers:
       '@mesh-flow/sandbox':
         specifier: workspace:^
         version: link:../sandbox
+      '@mesh-flow/sandbox-image':
+        specifier: workspace:^
+        version: link:../sandbox-image
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
@@ -763,6 +766,9 @@ importers:
       '@balena/dockerignore':
         specifier: ^1.0.2
         version: 1.0.2
+      '@mesh-flow/duration':
+        specifier: workspace:^
+        version: link:../duration
       dockerfile-ast:
         specifier: ^0.7.1
         version: 0.7.1
@@ -770,9 +776,6 @@ importers:
         specifier: ^4.0.7
         version: 4.0.7
     devDependencies:
-      '@mesh-flow/duration':
-        specifier: workspace:^
-        version: link:../duration
       '@mesh-flow/test-support':
         specifier: workspace:^
         version: link:../test-support

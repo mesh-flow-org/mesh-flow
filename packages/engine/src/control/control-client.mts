@@ -3,6 +3,7 @@ import type { Readable } from 'node:stream'
 import { MissingSetting } from '@mesh-flow/gateway'
 import { AppManifest, RuntimeEvent, type TriggerReference } from '@mesh-flow/protocol'
 import { z } from 'zod'
+import type { DeployOptions } from '../app/deployment.mts'
 import { SignInState } from '../engine/sign-in-state.mts'
 import { hasErrorCode } from '../errors.mts'
 import { RunRecord } from '../runs/run-record.mts'
@@ -73,9 +74,18 @@ export interface ControlClient {
 	app(abortSignal: AbortSignal): Promise<DeployedApp | undefined>
 	/** The settings the app's current version still needs before it can run. Empty when it can. */
 	missingSettings(abortSignal: AbortSignal): Promise<MissingSetting[]>
-	/** Deploys the built app packed in `tarball`, on this machine, as the new current version. */
-	deploy(tarball: string, abortSignal: AbortSignal): Promise<DeployOutcome>
+	/**
+	 * Deploys the built app packed in `tarball`, on this machine, as the new current version, once a
+	 * Dockerfile app's sandbox image is built. `rebuild` builds it even when one from the same source is there.
+	 */
+	deploy(tarball: string, abortSignal: AbortSignal, options?: DeployOptions): Promise<DeployOutcome>
+	/** The sandbox image a deploy is building, or nothing when none is. */
+	building(abortSignal: AbortSignal): Promise<ImageBuilding | undefined>
 }
+
+/** A sandbox image build under way, as `GET /app/building` answers it: when it started, as an ISO time. */
+export const ImageBuilding = z.object({ since: z.string() })
+export type ImageBuilding = z.infer<typeof ImageBuilding>
 
 /** The route of one run. */
 function runPath(run: string): string {
@@ -116,7 +126,10 @@ export function controlClient(socketPath: string): ControlClient {
 		},
 		app: async (abortSignal) => (await call(socketPath, DeployedApp.nullable(), 'GET', '/app', undefined, abortSignal)) ?? undefined,
 		missingSettings: (abortSignal) => call(socketPath, z.array(MissingSetting), 'GET', '/app/missing', undefined, abortSignal),
-		deploy: (tarball, abortSignal) => call(socketPath, DeployOutcome, 'PUT', '/app', { tarball }, abortSignal),
+		deploy: (tarball, abortSignal, options) =>
+			call(socketPath, DeployOutcome, 'PUT', '/app', { tarball, rebuild: options?.rebuild === true }, abortSignal),
+		building: async (abortSignal) =>
+			(await call(socketPath, ImageBuilding.nullable(), 'GET', '/app/building', undefined, abortSignal)) ?? undefined,
 	} satisfies ControlClient)
 }
 

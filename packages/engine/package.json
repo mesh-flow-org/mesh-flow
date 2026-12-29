@@ -54,6 +54,7 @@
 		"@mesh-flow/gateway": "workspace:^",
 		"@mesh-flow/protocol": "workspace:^",
 		"@mesh-flow/sandbox": "workspace:^",
+		"@mesh-flow/sandbox-image": "workspace:^",
 		"ajv": "^8.20.0",
 		"commander": "^14.0.3",
 		"croner": "^11.0.0",

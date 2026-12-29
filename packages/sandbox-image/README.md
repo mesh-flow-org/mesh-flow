@@ -34,6 +34,35 @@ if (!reached.success) throw new Error(reached.problems.join('\n'))
 const hash = await imageSourceHash(dockerfileText, reached.files, abortSignal)
 ```
 
+## Building the image
+
+The engine builds the image when the app is deployed. These are what it builds with:
+
+- `baseImageDigest(image, abortSignal)` looks up the digest the base image's tag points at now, so a newer base image builds the image again;
+- `findImageBuilder(abortSignal)` says whether Docker 25 or newer, or Podman, is there to build with;
+- `buildImageWith(options)` builds the Dockerfile with that tool and saves the image as an OCI archive, which a sandbox backend imports.
+
+```ts
+import { duration } from '@mesh-flow/duration'
+import { baseImageDigest, buildImageWith, findImageBuilder } from '@mesh-flow/sandbox-image'
+
+const abortSignal = duration.of('10m').toAbortSignal()
+const base = await baseImageDigest('node:26-slim', abortSignal)
+if (!base.success) console.warn(base.problem)
+
+const tool = await findImageBuilder(abortSignal)
+if (tool === undefined) throw new Error('Building the sandbox image needs Docker 25 or newer, or Podman.')
+
+await buildImageWith({
+	tool,
+	dockerfile: 'sandbox/Dockerfile',
+	context: 'sandbox',
+	archive: 'image.tar',
+	log: console.log,
+	abortSignal,
+})
+```
+
 ## Pack a built image
 
 A builder that ends with a root filesystem in a folder packs it for the sandbox backends. It needs GNU tar, which keeps owners, modes and special files:

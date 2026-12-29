@@ -18,8 +18,9 @@ import {
 	type WakeRequest,
 	type WorkflowsDescription,
 } from '@mesh-flow/protocol'
-import { abortable, SandboxSpecification, type PausedSandbox, type Sandbox, type SandboxBackend } from '@mesh-flow/sandbox'
+import { abortable, type PausedSandbox, type Sandbox, type SandboxBackend } from '@mesh-flow/sandbox'
 import { noAppMessage, type Deployment, type DeploymentVersion } from '../app/deployment.mts'
+import { imageBuildingError } from '../app/sandbox-images.mts'
 import { messageOf } from '../errors.mts'
 import { SandboxChannel } from '../mailbox/sandbox-channel.mts'
 import type { ShownConnector } from '../control/shown-connector.mts'
@@ -243,6 +244,14 @@ export class Engine {
 		this.#signIns?.onChange(listener, this.#withLifetime(abortSignal))
 	}
 
+	/**
+	 * Calls `listener` each time a sandbox image build for a deploy starts or ends, until
+	 * `abortSignal` aborts or the engine shuts down. For views that show the build.
+	 */
+	onBuildingChange(listener: () => void, abortSignal: AbortSignal): void {
+		this.#deployment.onBuildingChange(listener, this.#withLifetime(abortSignal))
+	}
+
 	/** The connectors the engine loaded, with each one's session where the connector can tell. */
 	async connectors(abortSignal: AbortSignal): Promise<ShownConnector[]> {
 		return (await this.#connectors?.list(this.#withLifetime(abortSignal))) ?? []
@@ -348,10 +357,6 @@ export class Engine {
 		if (listed === undefined) {
 			throw new EngineError('not-found', `Version ${deployed.version} of the app has no ${kind} trigger ${triggerId}.`)
 		}
-		const sandbox = SandboxSpecification.safeParse(deployed.manifest.description.sandbox)
-		if (!sandbox.success) {
-			throw new EngineError('invalid', `Version ${deployed.version} of the app asks for a sandbox this engine can't make: deploy it again.`)
-		}
 		const missing = await this.missingSettings(deployed.manifest.description, waitAbortSignal)
 		if (missing.length > 0) {
 			throw new EngineError(
@@ -366,7 +371,7 @@ export class Engine {
 		const app: RunApp = {
 			version: deployed.version,
 			entry: deployed.manifest.entry,
-			sandbox: sandbox.data,
+			sandbox: deployed.sandbox,
 			tools: deployed.manifest.description.tools,
 			registries: [...deployed.manifest.description.sandbox.registries],
 			providers: deployed.manifest.description.providers,
@@ -375,6 +380,7 @@ export class Engine {
 	}
 
 	async #create(options: StartRunOptions): Promise<RunRecord> {
+		this.#assertNotBuilding()
 		const waitAbortSignal = this.#withLifetime(options.abortSignal)
 		const id = newRunId()
 		// Held until the run has its copy, so a deploy meanwhile doesn't remove the version under it.
@@ -448,6 +454,7 @@ export class Engine {
 	/** Resumes a paused run where it was, with every request it was waiting on. */
 	async resume(id: string, abortSignal: AbortSignal): Promise<RunRecord> {
 		this.#assertOpen()
+		this.#assertNotBuilding()
 		const record = this.#requireStatus(id, ['paused'])
 		const paused = record.paused
 		if (!paused) throw new EngineError('conflict', `Run ${id} has no paused sandbox.`)
@@ -483,6 +490,7 @@ export class Engine {
 	 */
 	async restart(id: string, abortSignal: AbortSignal): Promise<RunRecord> {
 		this.#assertOpen()
+		this.#assertNotBuilding()
 		abortSignal.throwIfAborted()
 		const record = this.#requireStatus(id, ['restartable', 'failed', 'stopped'])
 		const leftOver = record.sandbox
@@ -982,6 +990,11 @@ export class Engine {
 	/** The caller's signal, aborted on shutdown as well. */
 	#withLifetime(abortSignal: AbortSignal): AbortSignal {
 		return AbortSignal.any([abortSignal, this.#lifetime.signal])
+	}
+
+	/** Runs don't start or continue while a deploy builds the sandbox image they may need. */
+	#assertNotBuilding(): void {
+		if (this.#deployment.building() !== undefined) throw imageBuildingError()
 	}
 
 	/** Refuses new work once a shutdown has begun. */

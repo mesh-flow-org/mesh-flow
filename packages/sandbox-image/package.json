@@ -42,11 +42,11 @@
 	},
 	"dependencies": {
 		"@balena/dockerignore": "^1.0.2",
+		"@mesh-flow/duration": "workspace:^",
 		"dockerfile-ast": "^0.7.1",
 		"picomatch": "^4.0.7"
 	},
 	"devDependencies": {
-		"@mesh-flow/duration": "workspace:^",
 		"@mesh-flow/test-support": "workspace:^",
 		"@types/node": "^26.6.6",
 		"@types/picomatch": "^4.0.3",
