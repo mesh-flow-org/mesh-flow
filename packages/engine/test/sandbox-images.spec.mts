@@ -8,7 +8,7 @@ import { isBuiltImage, type SandboxBackend } from '@mesh-flow/sandbox'
 import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
-import { builtImagesFile, sandboxImages } from '../src/app/sandbox-images.mts'
+import { builtImagesFile, sandboxImages, shownRefusals } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { countingBuild, dockerfileApp, manifestOf, pinnedDigest } from './support/dockerfile-app.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
@@ -300,7 +300,7 @@ describe('sandboxImages', () => {
 		expect(lines).toContain("Refused localhost:9: the app's `dockerfile()` has `network: []`, so a build reaches nothing.")
 	})
 
-	test('fails a build with what its network refused, as a step that fails for want of a host only says it failed', async ({
+	test('fails a build with each refusal of its network once, as a step that fails for want of a host only says it failed', async ({
 		abortSignal,
 	}) => {
 		// Arrange
@@ -332,6 +332,35 @@ describe('sandboxImages', () => {
 				"Line 2 of the Dockerfile failed: it exited with 22.\nWhat the build's network refused:\nRefused localhost:9: the app's `dockerfile()` has `network: []`, so a build reaches nothing.",
 			),
 		)
+	})
+
+	test('shows at most 20 refusals in a failed build, and counts the rest', async ({ abortSignal }) => {
+		// Arrange
+		const refusedPorts = Array.from({ length: shownRefusals + 1 }, (_, index) => index + 1)
+		const images = sandboxImages({
+			layout: hostSandboxLayout,
+			backend: hostBackend(await temporaryDirectory()),
+			folder: await temporaryDirectory(),
+			log: () => undefined,
+			build: async ({ proxy }) => {
+				for (const port of refusedPorts) await connectStatus(proxy.address, `localhost:${String(port)}`)
+				throw new Error('Line 2 of the Dockerfile failed: it exited with 22.')
+			},
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+		})
+		const folder = await dockerfileApp(hello)
+
+		// Act
+		const failure = await withPackedApp(
+			folder,
+			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
+			abortSignal,
+		).catch((error: unknown) => error)
+
+		// Assert
+		const lines = failure instanceof Error ? failure.message.split('\n') : []
+		expect(lines.filter((line) => line.startsWith('Refused '))).toHaveLength(shownRefusals)
+		expect(lines.at(-1)).toBe('and 1 more')
 	})
 
 	test('builds again when the network changed, as the image may have fetched what it now may not', async ({ abortSignal }) => {

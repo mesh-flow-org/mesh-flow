@@ -94,8 +94,11 @@ const workFolderNameBytes = 6
 /** How many random bytes name a built image: each build its own, so a rebuild never replaces an image runs use. */
 const imageNameBytes = 16
 
-/** How many distinct refusals a failed build's error shows. */
-const shownRefusals = 20
+/**
+ * How many distinct refusals a failed build's error shows: enough to say what the build wanted,
+ * with the rest only counted.
+ */
+export const shownRefusals = 20
 
 /** How long removing an image that failed its check may take, also once the deploy was cut short. */
 const removeTimeout = duration.of('1m')
@@ -105,7 +108,8 @@ const removeTimeout = duration.of('1m')
  * backend. An image is known by the hash of its Dockerfile and files, from the build, the digest
  * its base image's tag points at now and its `network`, so it's built again when any of them
  * changes and never otherwise, unless asked to rebuild. When the digest can't be looked up, the
- * last image built from the same Dockerfile, files and network is used. A built image has to run Node.js 26 or newer, or the deploy fails.
+ * last image built from the same Dockerfile, files and network is used. A built image has to run
+ * Node.js 26 or newer, or the deploy fails.
  */
 export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	const { backend, log } = options
@@ -289,12 +293,12 @@ async function unpackImageSource(tarball: string, workFolder: string, abortSigna
 }
 
 /**
- * `error`, with what the build's network refused added to its message, since a step that fails
- * for want of a host says so only as a failed download. An abort stays as it is.
+ * `error`, with what the build's network refused added to its message, each refusal once and at
+ * most {@link shownRefusals} of them: a step that fails for want of a host says so only as a failed
+ * download, and one that retries is refused the same way each time. An abort stays as it is.
  */
 function withRefusals(error: unknown, refusals: readonly string[], abortSignal: AbortSignal): unknown {
 	if (abortSignal.aborted || refusals.length === 0) return error
-	// A step that retries refuses the same way each time: once is enough, and a few say what it is.
 	const distinct = [...new Set(refusals)]
 	const shown = distinct.slice(0, shownRefusals)
 	const more = distinct.length - shown.length
