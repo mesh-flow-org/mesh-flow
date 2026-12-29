@@ -16,7 +16,7 @@ import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
 import { runtimeScript, userRun } from './support/test-app.mts'
 
 const broken = { broken: runtimeScript(`mailbox.send({ type: 'failed', error: 'The plan was rejected.' })`) }
-const baseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: pinnedDigest })
+const lookUpBaseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: pinnedDigest })
 const promptly = duration.of('2s')
 const statusTimeout = duration.of('10s')
 
@@ -32,7 +32,7 @@ async function openEngine(backend: SandboxBackend, abortSignal: AbortSignal, bui
 		folder: path.join(directory, 'image-builds'),
 		log: () => undefined,
 		build,
-		baseDigest,
+		lookUpBaseDigest,
 	})
 	const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 	onTestFinished(() => deployment.close())
@@ -185,7 +185,7 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 			folder: path.join(directory, 'image-builds'),
 			log: () => undefined,
 			build,
-			baseDigest,
+			lookUpBaseDigest,
 		})
 		const deployment = await openDeployment(path.join(directory, 'app'), abortSignal, { images })
 		onTestFinished(() => deployment.close())

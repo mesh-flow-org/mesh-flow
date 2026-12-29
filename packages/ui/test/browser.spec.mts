@@ -28,7 +28,7 @@ const builtPage = fileURLToPath(new URL('../dist/app', import.meta.url))
 const launchTimeout = duration.of('25s')
 
 /** How long a late answer takes at most to reach the page, once it's let go. */
-const promptlyForThePage = duration.of('300ms')
+const lateAnswerArrival = duration.of('300ms')
 
 /** Launches a browser: the one at `CHROMIUM_PATH`, or else the installed Chrome, as CI runners have. */
 function openBrowser(): Promise<Browser> {
@@ -382,7 +382,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		engine.setBuilding(false)
 		await newer
 		releaseFirst(undefined)
-		await page.waitForTimeout(promptlyForThePage.to('ms'))
+		await page.waitForTimeout(lateAnswerArrival.to('ms'))
 
 		// Assert
 		expect(await banner.isVisible()).toBe(false)

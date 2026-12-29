@@ -13,9 +13,8 @@ export type BaseImageDigest = { readonly success: true; readonly digest: string 
  * The digest a base image's tag points at now, from its registry, so an image built from it is
  * built again once the tag moves, such as `node:26-slim` after a Node.js release. One `HEAD` request,
  * with an anonymous pull token where the registry asks for one. A reference pinned by digest is
- * its own answer. A registry that wants a sign-in, or that can't be reached, is a problem: the
- * engine then uses the image it built before from the same Dockerfile and files, if there is one.
- * So is a registry that doesn't answer within `timeout`, 30 seconds unless given; an abort of
+ * its own answer. A registry that wants a sign-in, or that can't be reached, is a problem, which
+ * the caller decides what to do with. So is a registry that doesn't answer within `timeout`, 30 seconds unless given; an abort of
  * `abortSignal` rejects.
  */
 export async function baseImageDigest(
@@ -29,16 +28,12 @@ export async function baseImageDigest(
 	const timeoutAbortSignal = timeout.toAbortSignal()
 	const lookUpAbortSignal = AbortSignal.any([abortSignal, timeoutAbortSignal])
 	try {
-		let response = await fetch(url, { method: 'HEAD', headers: { accept: manifestAccept }, signal: lookUpAbortSignal })
+		let response = await headManifest(url, lookUpAbortSignal)
 		const challenge = response.headers.get('www-authenticate')
 		if (response.status === 401 && challenge !== null) {
 			const token = await anonymousToken(challenge, lookUpAbortSignal)
 			if (token === undefined) return { success: false, problem: `${registry} wants a sign-in to look up ${image}.` }
-			response = await fetch(url, {
-				method: 'HEAD',
-				headers: { accept: manifestAccept, authorization: `Bearer ${token}` },
-				signal: lookUpAbortSignal,
-			})
+			response = await headManifest(url, lookUpAbortSignal, token)
 		}
 		const digest = response.headers.get('docker-content-digest')
 		if (!response.ok || digest === null || !digestPattern.test(digest)) {
@@ -55,6 +50,12 @@ export async function baseImageDigest(
 			problem: `${registry} can't be reached to look up ${image}: ${messageOf(error)}`,
 		}
 	}
+}
+
+/** A `HEAD` request for the manifest at `url`, with an anonymous pull token when there is one. */
+async function headManifest(url: string, abortSignal: AbortSignal, token?: string): Promise<Response> {
+	const authorization: Record<string, string> = token === undefined ? {} : { authorization: `Bearer ${token}` }
+	return fetch(url, { method: 'HEAD', headers: { accept: manifestAccept, ...authorization }, signal: abortSignal })
 }
 
 /** A pull token from the realm a `WWW-Authenticate: Bearer …` challenge names, without credentials. */

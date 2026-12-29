@@ -4,11 +4,12 @@ import { request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { isBuiltImage, type SandboxBackend } from '@mesh-flow/sandbox'
+import { isBuiltImage, type SandboxBackend, type SandboxSpecification } from '@mesh-flow/sandbox'
 import type { BaseImageDigest } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
-import { builtImagesFile, sandboxImages, shownRefusals } from '../src/app/sandbox-images.mts'
+import { tarballFile, type DeployOptions } from '../src/app/deployment.mts'
+import { builtImagesFile, sandboxImages, shownRefusals, type SandboxImages } from '../src/app/sandbox-images.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { countingBuild, dockerfileApp, manifestOf, pinnedDigest } from './support/dockerfile-app.mts'
 import { hostBackend, hostSandboxLayout } from './support/host-backend.mts'
@@ -17,6 +18,20 @@ import { builtApp, runtimeScript } from './support/test-app.mts'
 const hello = { hello: runtimeScript(`mailbox.send({ type: 'succeeded' })`) }
 const movedDigest = `sha256:${'2'.repeat(64)}`
 const promptly = duration.of('2s')
+
+/** The sandbox `images` prepares for the app in `folder`, packed as a deploy packs it. */
+async function preparePacked(
+	images: SandboxImages,
+	folder: string,
+	abortSignal: AbortSignal,
+	prepareOptions: DeployOptions = {},
+): Promise<SandboxSpecification> {
+	return withPackedApp(
+		folder,
+		async (tarball) => images.prepare(tarball, await manifestOf(folder), prepareOptions, abortSignal),
+		abortSignal,
+	)
+}
 
 describe('sandboxImages', () => {
 	test('gives an app on a registry its image as it names it, building nothing', async ({ abortSignal }) => {
@@ -32,11 +47,7 @@ describe('sandboxImages', () => {
 		const folder = await builtApp(hello)
 
 		// Act
-		const sandbox = await withPackedApp(
-			folder,
-			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
-			abortSignal,
-		)
+		const sandbox = await preparePacked(images, folder, abortSignal)
 
 		// Assert
 		expect(sandbox).toEqual({ image: 'host', cpus: 1, memoryMb: 512 })
@@ -47,7 +58,7 @@ describe('sandboxImages', () => {
 		// Arrange
 		const { build } = countingBuild()
 		let current = pinnedDigest
-		const baseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: current })
+		const lookUpBaseDigest = (): Promise<BaseImageDigest> => Promise.resolve({ success: true, digest: current })
 		const backend = hostBackend(await temporaryDirectory())
 		const images = sandboxImages({
 			layout: hostSandboxLayout,
@@ -55,7 +66,7 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			build,
-			baseDigest,
+			lookUpBaseDigest,
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -100,15 +111,15 @@ describe('sandboxImages', () => {
 				duringBuild = images.building()
 				await writeFile(archive, '')
 			},
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 			now: () => new Date('2026-12-28T12:00:00.000Z'),
 		})
-		const changes = vi.fn()
+		const changes = vi.fn<() => void>()
 		images.onBuildingChange(changes, abortSignal)
 		const folder = await dockerfileApp(hello)
 
 		// Act
-		await withPackedApp(folder, async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal), abortSignal)
+		await preparePacked(images, folder, abortSignal)
 
 		// Assert
 		expect(duringBuild).toEqual({ since: '2026-12-28T12:00:00.000Z' })
@@ -127,7 +138,7 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: (line) => lines.push(line),
 			build,
-			baseDigest: () => Promise.resolve(lookUp),
+			lookUpBaseDigest: () => Promise.resolve(lookUp),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -161,16 +172,12 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: (line) => lines.push(line),
 			build,
-			baseDigest: () => Promise.resolve({ success: false, problem: 'ghcr.io wants a sign-in to look up node:26-slim.' }),
+			lookUpBaseDigest: () => Promise.resolve({ success: false, problem: 'ghcr.io wants a sign-in to look up node:26-slim.' }),
 		})
 		const folder = await dockerfileApp(hello)
 
 		// Act
-		const sandbox = await withPackedApp(
-			folder,
-			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
-			abortSignal,
-		)
+		const sandbox = await preparePacked(images, folder, abortSignal)
 
 		// Assert
 		expect(isBuiltImage(sandbox.image)).toBe(true)
@@ -190,16 +197,12 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			build,
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
 		// Act
-		const preparing = withPackedApp(
-			folder,
-			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
-			abortSignal,
-		)
+		const preparing = preparePacked(images, folder, abortSignal)
 
 		// Assert
 		await expect(preparing).rejects.toThrow("a Dockerfile app can't deploy on it.")
@@ -222,7 +225,7 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			build,
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -263,12 +266,12 @@ describe('sandboxImages', () => {
 				sockets.push({ socket: proxy.socket, answered: await listensOn(proxy.socket) })
 				await writeFile(archive, '')
 			},
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
 		// Act
-		await withPackedApp(folder, async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal), abortSignal)
+		await preparePacked(images, folder, abortSignal)
 
 		// Assert
 		expect(sockets.map(({ answered }) => answered)).toEqual([true])
@@ -288,12 +291,12 @@ describe('sandboxImages', () => {
 				statuses.push(await connectStatus(proxy.address, 'localhost:9'))
 				await writeFile(archive, '')
 			},
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
 		// Act
-		await withPackedApp(folder, async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal), abortSignal)
+		await preparePacked(images, folder, abortSignal)
 
 		// Assert
 		expect(statuses).toEqual([403])
@@ -315,16 +318,12 @@ describe('sandboxImages', () => {
 				await connectStatus(proxy.address, 'localhost:9')
 				throw new Error('Line 2 of the Dockerfile failed: it exited with 22.')
 			},
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
 		// Act
-		const preparing = withPackedApp(
-			folder,
-			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
-			abortSignal,
-		)
+		const preparing = preparePacked(images, folder, abortSignal)
 
 		// Assert
 		await expect(preparing).rejects.toThrow(
@@ -346,16 +345,12 @@ describe('sandboxImages', () => {
 				for (const port of refusedPorts) await connectStatus(proxy.address, `localhost:${String(port)}`)
 				throw new Error('Line 2 of the Dockerfile failed: it exited with 22.')
 			},
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
 		// Act
-		const failure = await withPackedApp(
-			folder,
-			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
-			abortSignal,
-		).catch((error: unknown) => error)
+		const failure = await preparePacked(images, folder, abortSignal).catch((error: unknown) => error)
 
 		// Assert
 		const lines = failure instanceof Error ? failure.message.split('\n') : []
@@ -372,7 +367,7 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			build,
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -403,16 +398,12 @@ describe('sandboxImages', () => {
 			backend,
 			folder: await temporaryDirectory(),
 			log: () => undefined,
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 
 		// Act
-		const preparing = withPackedApp(
-			folder,
-			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
-			abortSignal,
-		)
+		const preparing = preparePacked(images, folder, abortSignal)
 
 		// Assert
 		const sandbox = await preparing
@@ -437,17 +428,13 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			build,
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const removedImage = vi.spyOn(oldNode, 'removeImage')
 
 		// Act
-		const preparing = withPackedApp(
-			folder,
-			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
-			abortSignal,
-		)
+		const preparing = preparePacked(images, folder, abortSignal)
 
 		// Assert
 		await expect(preparing).rejects.toThrow('The sandbox image has Node.js v22.12.0; the app needs 26 or newer.')
@@ -463,7 +450,7 @@ describe('sandboxImages', () => {
 			folder: await temporaryDirectory(),
 			log: () => undefined,
 			build: () => neverSettles(),
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -472,7 +459,7 @@ describe('sandboxImages', () => {
 			folder,
 			async (tarball) => {
 				// withPackedApp removes its tarball once this settles, which the abort makes early: the build reads a copy.
-				const kept = path.join(tarballFolder, 'app.tgz')
+				const kept = path.join(tarballFolder, tarballFile)
 				await writeFile(kept, await readFile(tarball))
 				return images.prepare(kept, manifest, {}, controller.signal)
 			},
@@ -493,7 +480,7 @@ describe('sandboxImages', () => {
 	test('builds again when the record of built images is damaged', async ({ abortSignal }) => {
 		// Arrange
 		const { build } = countingBuild()
-		const log = vi.fn()
+		const log = vi.fn<(message: string) => void>()
 		const imagesFolder = await temporaryDirectory()
 		await writeFile(path.join(imagesFolder, builtImagesFile), '{"a":')
 		const images = sandboxImages({
@@ -502,7 +489,7 @@ describe('sandboxImages', () => {
 			folder: imagesFolder,
 			log,
 			build,
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const folder = await dockerfileApp(hello)
 		const manifest = await manifestOf(folder)
@@ -524,6 +511,31 @@ describe('sandboxImages', () => {
 		expect(log).toHaveBeenCalledWith(expect.stringContaining("The record of built sandbox images can't be read"))
 	})
 
+	test('clears what a build cut short left behind before the next deploy, not only after a restart', async ({ abortSignal }) => {
+		// Arrange
+		const { build } = countingBuild()
+		const folder = await temporaryDirectory()
+		const images = sandboxImages({
+			layout: hostSandboxLayout,
+			backend: hostBackend(await temporaryDirectory()),
+			folder,
+			log: () => undefined,
+			build,
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+		})
+		const app = await dockerfileApp(hello)
+		await preparePacked(images, app, abortSignal)
+		const leftOver = path.join(folder, 'builds', 'cut-short', 'image.tar')
+		await mkdir(path.dirname(leftOver), { recursive: true })
+		await writeFile(leftOver, 'written after the deploy gave up')
+
+		// Act
+		await preparePacked(images, app, abortSignal)
+
+		// Assert
+		expect(existsSync(leftOver)).toBe(false)
+	})
+
 	test('removes an image it imported and checked but could not record', async ({ abortSignal }) => {
 		// Arrange
 		const backend = hostBackend(await temporaryDirectory())
@@ -537,17 +549,13 @@ describe('sandboxImages', () => {
 			folder: imagesFolder,
 			log: () => undefined,
 			build,
-			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+			lookUpBaseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
 		})
 		const importedImage = vi.spyOn(backend, 'importImage')
 		const folder = await dockerfileApp(hello)
 
 		// Act
-		const preparing = withPackedApp(
-			folder,
-			async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal),
-			abortSignal,
-		)
+		const preparing = preparePacked(images, folder, abortSignal)
 
 		// Assert
 		await expect(preparing).rejects.toThrow(builtImagesFile)

@@ -320,9 +320,11 @@ async function manifestIn(tarball: string): Promise<AppManifest> {
 	const parsed = AppManifest.safeParse(parseJsonOrUndefined(text))
 	if (!parsed.success) throw new EngineError('invalid', `The app's ${appManifestFile} isn't valid:\n${z.prettifyError(parsed.error)}`)
 	const { sandbox } = parsed.data.description
-	const checked = isDockerfileSandbox(sandbox) ? undefined : SandboxSpecification.safeParse(sandbox)
-	if (checked?.success === false)
-		throw new EngineError('invalid', `The app's sandbox isn't one the engine can make:\n${z.prettifyError(checked.error)}`)
+	if (!isDockerfileSandbox(sandbox)) {
+		const checked = SandboxSpecification.safeParse(sandbox)
+		if (!checked.success)
+			throw new EngineError('invalid', `The app's sandbox isn't one the engine can make:\n${z.prettifyError(checked.error)}`)
+	}
 	return parsed.data
 }
 

@@ -3,9 +3,23 @@ import { mkdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { replaceFile } from '@mesh-flow/gateway'
-import { appImageContext, appImageDockerfile, appImageFolder, isDockerfileSandbox, type AppManifest } from '@mesh-flow/protocol'
+import {
+	appImageContext,
+	appImageDockerfile,
+	appImageFolder,
+	isDockerfileSandbox,
+	type AppManifest,
+	type DockerfileSandboxDescription,
+} from '@mesh-flow/protocol'
 import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
-import { baseImageDigest, internetOnly, readDockerfile, startBuildProxy, type BaseImageDigest } from '@mesh-flow/sandbox-image'
+import {
+	baseImageDigest,
+	internetOnly,
+	readDockerfile,
+	startBuildProxy,
+	type BaseImageDigest,
+	type Dockerfile,
+} from '@mesh-flow/sandbox-image'
 import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/image-building.mts'
@@ -52,6 +66,7 @@ export interface SandboxImagesOptions {
 	readonly backend: SandboxBackend
 	/** A folder of its own: builds in progress, emptied as each one ends, and the images built so far. */
 	readonly folder: string
+	/** Where each build's output, and what went wrong, is reported. */
 	readonly log: (message: string) => void
 	/**
 	 * A stand-in for the backend's own builder, for tests. Default: `backend.buildImage`, so a build
@@ -59,7 +74,7 @@ export interface SandboxImagesOptions {
 	 */
 	readonly build?: BuildImage
 	/** How a base image's current digest is looked up. Default: its registry. */
-	readonly baseDigest?: (image: string, abortSignal: AbortSignal) => Promise<BaseImageDigest>
+	readonly lookUpBaseDigest?: (image: string, abortSignal: AbortSignal) => Promise<BaseImageDigest>
 	/** The clock. Default: the system's. */
 	readonly now?: () => Date
 	/** Where the engine puts things inside a sandbox, which a built image's user has to be able to write. Default: the engine's default layout. */
@@ -100,7 +115,7 @@ const imageNameBytes = 16
  */
 export const shownRefusals = 20
 
-/** How long removing an image that failed its check may take, also once the deploy was cut short. */
+/** How long removing an image that didn't pass may take, also once the deploy was cut short. */
 const removeTimeout = duration.of('1m')
 
 /**
@@ -114,22 +129,63 @@ const removeTimeout = duration.of('1m')
 export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	const { backend, log } = options
 	const build = options.build ?? ((request) => backend.buildImage(request))
-	const lookUpDigest = options.baseDigest ?? baseImageDigest
+	const lookUpBaseDigest = options.lookUpBaseDigest ?? baseImageDigest
 	const now = options.now ?? (() => new Date())
 	const layout = options.layout ?? defaultSandboxLayout
 	const changes = fanOut<undefined>()
-	const builds = path.join(options.folder, buildsFolder)
+	const buildsRoot = path.join(options.folder, buildsFolder)
 	const recordFile = path.join(options.folder, builtImagesFile)
 	let building: ImageBuilding | undefined
-	// What a build left when the engine stopped halfway: one engine per home, so nothing else uses it.
-	let swept: Promise<void> | undefined
 
-	const sweep = (): Promise<void> => {
-		swept ??= rm(builds, { recursive: true, force: true }).catch((error: unknown) => {
-			swept = undefined
-			throw error
+	/** Builds the image in `workFolder`, imports and checks it, and remembers it with `remember`. */
+	const buildImported = async ({
+		sandbox,
+		workFolder,
+		remember,
+		baseDigest,
+		abortSignal,
+	}: BuildImportedOptions): Promise<SandboxSpecification> => {
+		log(`Building the sandbox image from ${sandbox.dockerfile.path}.`)
+		const specification: SandboxSpecification = {
+			image: builtImageReference(randomBytes(imageNameBytes).toString('hex')),
+			cpus: sandbox.cpus,
+			memoryMb: sandbox.memoryMb,
+		}
+		const archive = path.join(workFolder, archiveFile)
+		const contextFolder = path.join(workFolder, appImageContext)
+		await mkdir(contextFolder, { recursive: true })
+		const proxy = await startBuildProxy({
+			checkHost: buildNetworkCheck(sandbox.network),
+			checkDestination: internetOnly,
+			log,
+			abortSignal,
 		})
-		return swept
+		try {
+			// A tool that ignores the abort doesn't hold up a shutdown: it's left to finish on its own.
+			await abortable(
+				build({
+					dockerfile: path.join(workFolder, appImageDockerfile),
+					context: contextFolder,
+					archive,
+					...(baseDigest === undefined ? {} : { baseDigest }),
+					cpus: sandbox.cpus,
+					memoryMb: sandbox.memoryMb,
+					proxy,
+					log,
+					abortSignal,
+				}),
+				abortSignal,
+			).catch((error: unknown) => {
+				throw withRefusals(error, proxy.refusals(), abortSignal)
+			})
+		} finally {
+			await proxy.close()
+		}
+		const network = JSON.stringify(sandbox.network)
+		const record: BuiltImage = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }), network }
+		await importChecked({ backend, archive, specification, remember: () => remember(record), layout, abortSignal })
+		log(`Built the sandbox image ${specification.image}.`)
+		return specification
 	}
 
 	const prepare: SandboxImages['prepare'] = async (tarball, manifest, prepareOptions, abortSignal) => {
@@ -144,65 +200,35 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 				"E2B builds its templates from the Dockerfile itself, which mesh-flow doesn't do yet: a Dockerfile app can't deploy on it.",
 			)
 		}
-		await sweep()
-		const workFolder = path.join(builds, randomBytes(workFolderNameBytes).toString('hex'))
+		// Prepares run one at a time, and one engine per home: whatever is here was left by a build
+		// that the engine stopped halfway, or cut short while its tool kept writing.
+		await rm(buildsRoot, { recursive: true, force: true })
+		const workFolder = path.join(buildsRoot, randomBytes(workFolderNameBytes).toString('hex'))
 		await mkdir(workFolder, { recursive: true })
 		try {
 			const dockerfile = await unpackImageSource(tarball, workFolder, abortSignal)
-			const base = await lookUpDigest(dockerfile.base, abortSignal)
+			const base = await lookUpBaseDigest(dockerfile.base, abortSignal)
 			const baseDigest = base.success ? base.digest : undefined
-			const built = await readBuiltImages(recordFile, log, abortSignal)
-			const last = built[imageSource.hash]
+			const builtImages = await readBuiltImages(recordFile, log, abortSignal)
+			const builtBefore = builtImages[imageSource.hash]
 			const network = JSON.stringify(sandbox.network)
-			const reusable = last?.network === network && (baseDigest === undefined || last.baseDigest === baseDigest)
-			if (prepareOptions.rebuild !== true && reusable && (await backend.hasImage(last.reference, abortSignal))) {
+			const reusable = builtBefore?.network === network && (baseDigest === undefined || builtBefore.baseDigest === baseDigest)
+			if (prepareOptions.rebuild !== true && reusable && (await backend.hasImage(builtBefore.reference, abortSignal))) {
 				if (!base.success) log(`${base.problem} The sandbox image built before from the same Dockerfile, files and network is used.`)
-				return { image: last.reference, ...resources }
+				return { image: builtBefore.reference, ...resources }
 			}
 			if (!base.success) log(`${base.problem} The sandbox image is built on the base image as its tag stands.`)
 			building = { since: now().toISOString() }
 			changes.announce(undefined)
 			try {
-				log(`Building the sandbox image from ${sandbox.dockerfile.path}.`)
-				const specification: SandboxSpecification = {
-					image: builtImageReference(randomBytes(imageNameBytes).toString('hex')),
-					...resources,
-				}
-				const archive = path.join(workFolder, archiveFile)
-				const contextFolder = path.join(workFolder, appImageContext)
-				await mkdir(contextFolder, { recursive: true })
-				const proxy = await startBuildProxy({
-					checkHost: buildNetworkCheck(sandbox.network),
-					checkDestination: internetOnly,
-					log,
+				return await buildImported({
+					sandbox,
+					workFolder,
+					remember: (record) =>
+						replaceFile(recordFile, JSON.stringify({ ...builtImages, [imageSource.hash]: record }, null, '\t'), { abortSignal }),
+					...(baseDigest === undefined ? {} : { baseDigest }),
 					abortSignal,
 				})
-				try {
-					// A tool that ignores the abort doesn't hold up a shutdown: it's left to finish on its own.
-					await abortable(
-						build({
-							dockerfile: path.join(workFolder, appImageDockerfile),
-							context: contextFolder,
-							archive,
-							...(baseDigest === undefined ? {} : { baseDigest }),
-							...resources,
-							proxy,
-							log,
-							abortSignal,
-						}),
-						abortSignal,
-					).catch((error: unknown) => {
-						throw withRefusals(error, proxy.refusals(), abortSignal)
-					})
-				} finally {
-					await proxy.close()
-				}
-				const record: BuiltImage = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }), network }
-				const remember = () =>
-					replaceFile(recordFile, JSON.stringify({ ...built, [imageSource.hash]: record }, null, '\t'), { abortSignal })
-				await importChecked({ backend, archive, specification, remember, layout, abortSignal })
-				log(`Built the sandbox image ${specification.image}.`)
-				return specification
 			} finally {
 				building = undefined
 				changes.announce(undefined)
@@ -238,6 +264,18 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 		},
 		removeUnused,
 	}
+}
+
+/** What one build of {@link sandboxImages} takes. */
+interface BuildImportedOptions {
+	readonly sandbox: DockerfileSandboxDescription
+	/** The build's own folder, with the image source unpacked in it. */
+	readonly workFolder: string
+	/** Writes the record of the image, once it passed. */
+	readonly remember: (record: BuiltImage) => Promise<void>
+	/** The digest the base image is pinned to, when it could be looked up. */
+	readonly baseDigest?: string
+	readonly abortSignal: AbortSignal
 }
 
 /** What {@link importChecked} imports, and how it remembers an image that passed. */
@@ -282,10 +320,16 @@ async function readBuiltImages(file: string, log: (message: string) => void, abo
 }
 
 /** Unpacks what the image is built from out of the app's tarball into `workFolder`, and reads its Dockerfile. */
-async function unpackImageSource(tarball: string, workFolder: string, abortSignal: AbortSignal) {
+async function unpackImageSource(tarball: string, workFolder: string, abortSignal: AbortSignal): Promise<Dockerfile> {
 	abortSignal.throwIfAborted()
 	await tar.x({ file: tarball, cwd: workFolder, filter: (entry) => entry.replace(/^\.\//, '').startsWith(`${appImageFolder}/`) })
-	const text = await readFile(path.join(workFolder, appImageDockerfile), { encoding: 'utf8', signal: abortSignal }).catch(() => undefined)
+	const text = await readFile(path.join(workFolder, appImageDockerfile), { encoding: 'utf8', signal: abortSignal }).catch(
+		(error: unknown) => {
+			abortSignal.throwIfAborted()
+			if (hasErrorCode(error, 'ENOENT')) return undefined
+			throw error
+		},
+	)
 	if (text === undefined) throw new EngineError('invalid', `The app has no ${appImageDockerfile}: build it again.`)
 	const reading = readDockerfile(text)
 	if (!reading.success) throw new EngineError('invalid', `The app's Dockerfile can't be built:\n${reading.problems.join('\n')}`)

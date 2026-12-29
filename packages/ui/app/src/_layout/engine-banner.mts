@@ -5,7 +5,7 @@ import { engineStatus, type EngineStatus } from '../_shared/engine-status.mts'
 import { onChange } from '../_shared/live-events.mts'
 import styles from './engine-banner.css'
 
-/** What `/engine/app/building` answers: the build under way, or `null`. */
+/** What `/engine/app/building` answers: `ImageBuilding` in `@mesh-flow/engine`, the build under way, or `null`. */
 const ImageBuilding = z.object({ since: z.string() }).nullable()
 
 /**
