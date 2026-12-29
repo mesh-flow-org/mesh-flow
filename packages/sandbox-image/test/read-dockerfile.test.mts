@@ -211,4 +211,29 @@ describe('readDockerfile', () => {
 			{ success: false, problems: ['line 2: RUN has no command.'] },
 		])
 	})
+
+	test('refuses an ENV or ARG value that Docker ends sooner, rather than losing what comes after', () => {
+		// Arrange
+		const lines = [String.raw`ENV A=it\'s B=2`, String.raw`ENV A='C:\' B=2`, String.raw`ARG A=it\'s B=2`]
+
+		// Act
+		const readings = lines.map((line) => readDockerfile(`FROM node:26-slim\n${line}`))
+
+		// Assert
+		expect(readings.map((reading) => reading.success)).toEqual([false, false, false])
+	})
+
+	test('takes spaces in a value that are quoted or escaped, and in the old ENV form', () => {
+		// Arrange
+		const text = ['FROM node:26-slim', 'ENV A="b c" D=e\\ f', 'ENV G some text'].join('\n')
+
+		// Act
+		const reading = readDockerfile(text)
+
+		// Assert
+		expect(reading).toMatchObject({
+			success: true,
+			dockerfile: { steps: [{ variables: { A: '"b c"', D: 'e\\ f' } }, { variables: { G: 'some text' } }] },
+		})
+	})
 })

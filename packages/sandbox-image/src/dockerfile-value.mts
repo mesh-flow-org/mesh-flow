@@ -17,17 +17,25 @@ type Reading<Value> =
 	| { readonly success: true; readonly value: Value; readonly end: number }
 	| { readonly success: false; readonly problem: string }
 
-/** `$NAME`, or `$1`, which no build sets. */
-const bareVariable = /^\$([A-Za-z_]\w*|\d+)/
+/** `$NAME`, with letters of any alphabet, or `$1`, which no build sets. */
+const bareVariable = /^\$([\p{L}_][\p{L}\p{Nd}_]*|\p{Nd}+)/u
 
 /** The start of `${NAME}`, `${NAME-word}`, `${NAME+word}`, `${NAME:-word}` or `${NAME:+word}`, up to the word. */
-const bracedVariable = /^\$\{([A-Za-z_]\w*|\d+)(?:\}|(:?[-+]))/
+const bracedVariable = /^\$\{([\p{L}_][\p{L}\p{Nd}_]*|\p{Nd}+)(?:\}|(:?[-+]))/u
 
 /** A `$` before one of these is a parameter of the shell's, such as `$$`, and not a dollar sign. */
 const shellParameter = /^\$[@*#?$!-]/
 
 /** The characters a backslash escapes inside double quotes; before any other it stays. */
 const escapedInDoubleQuotes = new Set(['"', '$', '\\'])
+
+/** A word of an instruction as Docker splits them: a space in it is quoted or escaped. */
+const singleWord = /^(?:\\(?:.|$)|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])*$/su
+
+/** Whether Docker reads `text`, the value of a `NAME=value`, as one word, rather than ending it at a space. */
+export function isSingleWord(text: string): boolean {
+	return singleWord.test(text)
+}
 
 /** Why a Docker build and this one would read the value `text` differently, or `undefined` when they don't. */
 export function dockerfileValueProblem(text: string): string | undefined {
@@ -82,7 +90,8 @@ function readParts(text: string, start: number, isWord = false): Reading<readonl
 		} else if (character === '"') {
 			quote = quote === '"' ? undefined : '"'
 			index += 1
-		} else if (character === '\\' && next !== '') {
+		} else if (character === '\\') {
+			// At the very end it escapes nothing, and is left out.
 			parts.push(quote === '"' && !escapedInDoubleQuotes.has(next) ? character + next : next)
 			index += 2
 		} else if (character === '$') {

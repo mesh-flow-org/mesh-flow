@@ -28,7 +28,7 @@ E2B builds a template from a Dockerfile with only some of its instructions, and 
 - `COPY` of paths or patterns in the build context, without flags, heredocs, quotes, escapes or variables. It copies files, not empty folders, and a source that `.dockerignore` leaves no file of is refused;
 - `WORKDIR`, `USER`, `ENV` and `ARG`, with variables as `$NAME`, `${NAME}`, `${NAME:-word}` and `${NAME:+word}` (or `-` and `+` without the `:`). Other forms, such as `${NAME%%.*}`, are refused; a `RUN` can use whatever its shell knows.
 
-`ADD`, `CMD`, `ENTRYPOINT`, `EXPOSE`, `VOLUME`, `HEALTHCHECK`, `LABEL`, `SHELL` and the rest are refused, each with why, and so are parser directives such as `# syntax=` and a line that ends in two backslashes. There are no build arguments and no build secrets: whatever needs a credential goes through the gateway when a run needs it.
+`ADD`, `CMD`, `ENTRYPOINT`, `EXPOSE`, `VOLUME`, `HEALTHCHECK`, `LABEL`, `SHELL` and the rest are refused, each with why, and so are parser directives such as `# syntax=` and a line that ends in two backslashes. No build arguments are passed in, but an `ARG` without a default that names a platform argument of BuildKit's, such as `ARG TARGETARCH`, gets its value. There are no build secrets: whatever needs a credential goes through the gateway when a run needs it.
 
 ```ts
 import { readFile } from 'node:fs/promises'

@@ -7,9 +7,9 @@ import { ociArchitecture, readDockerfile, type Dockerfile } from '@mesh-flow/san
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
 import { buildFromDockerfile, type BuildCommand, type BuildSandbox } from '../../src/image-build/build-from-dockerfile.mts'
-import { shell } from '../../src/image-build/build-shell.mts'
+import { scriptName, shell } from '../../src/image-build/build-shell.mts'
 import { copyIntoFolder, copyOntoPath } from '../../src/image-build/copy-script.mts'
-import { endProcessesScript } from '../../src/image-build/end-processes-script.mts'
+import { afterRunScript } from '../../src/image-build/after-run-script.mts'
 import { configOf } from '../support/oci-archives.mts'
 
 const execFileAsync = promisify(execFile)
@@ -124,18 +124,23 @@ describe('buildFromDockerfile', () => {
 		})
 	})
 
-	test('ends what a RUN leaves running, as root and without the network', async ({ abortSignal }) => {
+	test('ends what a RUN leaves running, from the root folder, as the RUN may have removed its own', async ({ abortSignal }) => {
 		// Arrange
 		const { sandbox, commands } = await recordingSandbox({ baseUser: '101' })
 
 		// Act
-		const { building } = await buildOf(dockerfileOf('FROM node:26-slim\nRUN service start\n'), sandbox, abortSignal)
+		const { building } = await buildOf(dockerfileOf('FROM node:26-slim\nWORKDIR /work\nRUN service start\n'), sandbox, abortSignal)
 		await building
 
 		// Assert
 		const [run, end] = commands.slice(-3)
 		expect(run?.command).toEqual([...shell, 'service start'])
-		expect(end).toMatchObject({ command: [...shell, endProcessesScript], userId: 0, network: false })
+		expect(end).toMatchObject({
+			command: [...shell, afterRunScript, scriptName, '/work'],
+			userId: 0,
+			workingDirectory: '/',
+			network: false,
+		})
 	})
 
 	test('gives the platform arguments a value once an ARG names them, unless it has a default', async ({ abortSignal }) => {

@@ -379,6 +379,11 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 						// One match goes onto the path, and through a link there onto the file it leads to.
 						'RUN touch /opt/real && ln -s real /opt/link',
 						'COPY greeting.* /opt/link',
+						// A step may remove the folder it runs in.
+						'WORKDIR /tmp/removed',
+						'RUN rm -rf /tmp/removed',
+						'RUN pwd',
+						'WORKDIR /workspace',
 						'',
 					].join('\n'),
 				)
@@ -423,7 +428,7 @@ export function describeConformance(name: BackendName, open: () => SandboxBacken
 				expect(linked.stdout).toBe(`real\nfrom the context\n${ociArchitecture()}\n`)
 				// ENV stays in the image, and an ARG only in the build.
 				expect(environment.stdout).toBe('installed \n')
-				expect(log).toContain('Step 10 of 21: line 11, RUN')
+				expect(log).toContain('Step 10 of 25: line 11, RUN')
 				// A RUN reaches the internet only through the build proxy.
 				expect(reached.stdout).toBe('200\n')
 				// microsandbox tunnels to the address the VM resolved; the proxy goes by the name in the TLS handshake.

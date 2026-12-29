@@ -1,6 +1,6 @@
 import { Arg, Copy, DockerfileParser, Env, ModifiableInstruction, Run, type Instruction } from 'dockerfile-ast'
 import type { Dockerfile, DockerfileStep } from './dockerfile.mts'
-import { dockerfileValueProblem } from './dockerfile-value.mts'
+import { dockerfileValueProblem, isSingleWord } from './dockerfile-value.mts'
 import { dockerfileLines, endsInTwoBackslashes, joinContinuations, textIn, type DockerfileRange } from './dockerfile-text.mts'
 
 /** What {@link readDockerfile} makes of a Dockerfile: the file, or each line it can't take. */
@@ -170,7 +170,10 @@ function stepsOf(instruction: Instruction, keyword: string, line: number, lines:
 				if (name === '') return { problem: 'ENV names each variable it sets, such as NAME=value.' }
 				if (valueRange === null) return { problem: `ENV gives each variable a value: give ${name} one, such as ${name}=value.` }
 				const value = asWritten(valueRange)
-				const problem = nameProblem('ENV', name) ?? valueProblem('ENV', value)
+				const { end } = property.getNameRange()
+				const separator = lines[end.line]?.charAt(end.character)
+				const problem =
+					nameProblem('ENV', name) ?? valueProblem('ENV', value) ?? (separator === '=' ? wordProblem('ENV', name, value) : undefined)
 				if (problem !== undefined) return problem
 				variables[name] = value
 			}
@@ -185,7 +188,7 @@ function stepsOf(instruction: Instruction, keyword: string, line: number, lines:
 				return { name: property.getName(), defaultValue: valueRange === null ? undefined : asWritten(valueRange) }
 			})
 			for (const { name, defaultValue = '' } of buildArguments) {
-				const problem = nameProblem('ARG', name) ?? valueProblem('ARG', defaultValue)
+				const problem = nameProblem('ARG', name) ?? valueProblem('ARG', defaultValue) ?? wordProblem('ARG', name, defaultValue)
 				if (problem !== undefined) return problem
 			}
 			return buildArguments.map((buildArgument) => ({ kind: 'arg', ...buildArgument, line }))
@@ -199,6 +202,16 @@ function stepsOf(instruction: Instruction, keyword: string, line: number, lines:
 function nameProblem(keyword: string, name: string): Problem | undefined {
 	if (!quoteEscapeOrVariable.test(name)) return undefined
 	return { problem: `${keyword} takes no quotes, escapes or variables in the name of a variable, such as ${name}.` }
+}
+
+/**
+ * Why the value of a `NAME=value` is refused, if Docker ends it sooner: the parser takes a quote after a
+ * backslash, or a backslash before a single quote, for another than Docker does, and what comes after
+ * would be lost in the value. The old `ENV NAME some text` may have spaces.
+ */
+function wordProblem(keyword: string, name: string, value: string): Problem | undefined {
+	if (isSingleWord(value)) return undefined
+	return { problem: `${keyword} ${name}=${value} can't be read for certain: put the value in double quotes.` }
 }
 
 /** Why a value of `keyword`'s is refused, if it is. */
