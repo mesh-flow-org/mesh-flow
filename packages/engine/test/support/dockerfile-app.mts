@@ -18,7 +18,7 @@ export async function dockerfileApp(workflows: Record<string, string>, hash = 'a
 	const manifest = AppManifest.parse(JSON.parse(await readFile(manifestFile, 'utf8')))
 	const description = {
 		...manifest.description,
-		sandbox: { dockerfile: { path: 'Dockerfile', context: '.' }, cpus: 1, memoryMb: 512, registries: [] },
+		sandbox: { dockerfile: { path: 'Dockerfile', context: '.' }, cpus: 1, memoryMb: 512, registries: [], network: [] },
 	}
 	await writeFile(manifestFile, JSON.stringify({ ...manifest, description, imageSource: { hash } }))
 	await mkdir(path.join(folder, path.dirname(appImageDockerfile)), { recursive: true })

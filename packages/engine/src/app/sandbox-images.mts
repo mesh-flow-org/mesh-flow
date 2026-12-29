@@ -6,14 +6,7 @@ import { duration } from '@mesh-flow/duration'
 import { replaceFile } from '@mesh-flow/gateway'
 import { appImageContext, appImageDockerfile, appImageFolder, isDockerfileSandbox, type AppManifest } from '@mesh-flow/protocol'
 import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
-import {
-	baseImageDigest,
-	internetOnly,
-	readDockerfile,
-	startBuildProxy,
-	type BaseImageDigest,
-	type CheckDestination,
-} from '@mesh-flow/sandbox-image'
+import { baseImageDigest, readDockerfile, startBuildProxy, type BaseImageDigest } from '@mesh-flow/sandbox-image'
 import * as tar from 'tar'
 import { z } from 'zod'
 import type { ImageBuilding } from '../control/control-client.mts'
@@ -21,6 +14,7 @@ import { EngineError } from '../engine/engine-error.mts'
 import { defaultSandboxLayout, type SandboxLayout } from '../engine/sandbox-layout.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { fanOut } from '../fan-out.mts'
+import { buildNetworkCheck } from './build-network-check.mts'
 import { checkSandboxImage } from './check-sandbox-image.mts'
 import type { DeployOptions } from './deployment.mts'
 
@@ -72,11 +66,6 @@ export interface SandboxImagesOptions {
 	readonly baseDigest?: (image: string, abortSignal: AbortSignal) => Promise<BaseImageDigest>
 	/** The clock. Default: the system's. */
 	readonly now?: () => Date
-	/**
-	 * Whether a build step may reach a destination, through the build proxy that is a build's only
-	 * way out. Default: the internet, and nothing on this machine or its local networks.
-	 */
-	readonly checkDestination?: CheckDestination
 	/** Where the engine puts things inside a sandbox, which a built image's user has to be able to write. Default: the engine's default layout. */
 	readonly layout?: SandboxLayout
 }
@@ -119,7 +108,6 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	const build = options.build ?? ((buildOptions) => backend.buildImage(buildOptions))
 	const lookUpDigest = options.baseDigest ?? baseImageDigest
 	const now = options.now ?? (() => new Date())
-	const checkDestination = options.checkDestination ?? internetOnly
 	const layout = options.layout ?? defaultSandboxLayout
 	const changes = fanOut<undefined>()
 	const builds = path.join(options.folder, buildsFolder)
@@ -176,7 +164,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 				await mkdir(contextFolder, { recursive: true })
 				// Its socket's folder is short, right in the system's temporary folder: Unix socket paths are.
 				const proxyFolder = await mkdtemp(path.join(tmpdir(), proxyFolderPrefix))
-				const proxy = await startBuildProxy({ folder: proxyFolder, check: checkDestination, log, abortSignal })
+				const proxy = await startBuildProxy({ folder: proxyFolder, check: buildNetworkCheck(sandbox.network), log, abortSignal })
 				try {
 					// A tool that ignores the abort doesn't hold up a shutdown: it's left to finish on its own.
 					await abortable(

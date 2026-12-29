@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
@@ -274,6 +275,31 @@ describe('sandboxImages', () => {
 		expect(await answers(sockets[0]?.socket ?? '')).toBe(false)
 	})
 
+	test("refuses a build what the sandbox's network doesn't allow, and logs it", async ({ abortSignal }) => {
+		// Arrange
+		const lines: string[] = []
+		const statuses: number[] = []
+		const images = sandboxImages({
+			layout: hostSandboxLayout,
+			backend: hostBackend(await temporaryDirectory()),
+			folder: await temporaryDirectory(),
+			log: (line) => lines.push(line),
+			build: async ({ archive, proxy }) => {
+				statuses.push(await connectStatus(proxy.address, 'localhost:9'))
+				await writeFile(archive, '')
+			},
+			baseDigest: () => Promise.resolve({ success: true, digest: pinnedDigest }),
+		})
+		const folder = await dockerfileApp(hello)
+
+		// Act
+		await withPackedApp(folder, async (tarball) => images.prepare(tarball, await manifestOf(folder), {}, abortSignal), abortSignal)
+
+		// Assert
+		expect(statuses).toEqual([403])
+		expect(lines).toContain("Refused localhost:9: the sandbox's dockerfile has no network, so a build reaches nothing.")
+	})
+
 	test("builds with the backend's own builder", async ({ abortSignal }) => {
 		// Arrange
 		const backend = hostBackend(await temporaryDirectory())
@@ -447,5 +473,19 @@ function answers(socket: string): Promise<boolean> {
 	connection.once('error', () => {
 		resolve(false)
 	})
+	return promise
+}
+
+/** The status a `CONNECT` to `target` gets from the proxy at `address`, `host:port`. */
+function connectStatus(address: string, target: string): Promise<number> {
+	const [host, port] = address.split(':')
+	const { promise, resolve, reject } = Promise.withResolvers<number>()
+	const connecting = httpRequest({ host, port: Number(port), method: 'CONNECT', path: target })
+	connecting.once('connect', (response, socket) => {
+		socket.destroy()
+		resolve(response.statusCode ?? 0)
+	})
+	connecting.once('error', reject)
+	connecting.end()
 	return promise
 }

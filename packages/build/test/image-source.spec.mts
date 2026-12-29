@@ -20,6 +20,7 @@ const sandboxDescription: DockerfileSandboxDescription = {
 	cpus: 2,
 	memoryMb: 2048,
 	registries: [],
+	network: [],
 }
 
 const description: WorkflowsDescription = {

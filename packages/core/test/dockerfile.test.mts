@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { allow, allowDebian, deny } from '../src/app/build-network.mts'
 import { dockerfile } from '../src/app/dockerfile.mts'
 
 describe('dockerfile', () => {
@@ -15,12 +16,17 @@ describe('dockerfile', () => {
 			cpus: 2,
 			memoryMb: 2048,
 			registries: [],
+			network: [
+				{ kind: 'allow', hosts: ['deb.debian.org', 'security.debian.org'] },
+				{ kind: 'allow', hosts: ['archive.ubuntu.com', 'security.ubuntu.com', 'ports.ubuntu.com'] },
+				{ kind: 'allow', hosts: ['dl-cdn.alpinelinux.org'] },
+			],
 		})
 	})
 
 	test('takes a context and resources of its own, as paths with / between folders', () => {
 		// Arrange
-		const options = { path: './sandbox\\Dockerfile', context: '.', cpus: 4, memoryMb: 4096 }
+		const options = { path: './sandbox\\Dockerfile', context: '.', cpus: 4, memoryMb: 4096, network: [] }
 
 		// Act
 		const sandbox = dockerfile(options)
@@ -31,6 +37,7 @@ describe('dockerfile', () => {
 			cpus: 4,
 			memoryMb: 4096,
 			registries: [],
+			network: [],
 		})
 	})
 
@@ -43,5 +50,44 @@ describe('dockerfile', () => {
 
 		// Assert
 		for (const refusal of refusals) expect(refusal).toThrow(/has to be in the app's folder/)
+	})
+
+	test('takes the network rules it is given, in their order', () => {
+		// Arrange
+		const network = [allowDebian(), allow('*.example.org', 'mirror.example.com'), deny('legacy.example.org')]
+
+		// Act
+		const sandbox = dockerfile({ path: 'Dockerfile', network })
+
+		// Assert
+		expect(sandbox.network).toEqual([
+			{ kind: 'allow', hosts: ['deb.debian.org', 'security.debian.org'] },
+			{ kind: 'allow', hosts: ['*.example.org', 'mirror.example.com'] },
+			{ kind: 'deny', hosts: ['legacy.example.org'] },
+		])
+	})
+})
+
+describe('allow and deny', () => {
+	test('refuse what is not a host pattern', () => {
+		// Arrange
+		const patterns = ['Example.org', 'https://example.org', '*.org', 'exa mple.org', '10.0.0.1', '10.0.0.1/8', '*example.org', '']
+
+		// Act
+		const refusals = patterns.map((pattern) => () => allow(pattern))
+
+		// Assert
+		for (const refusal of refusals) expect(refusal).toThrow(/^allow: /)
+	})
+
+	test('refuse a rule with no host', () => {
+		// Arrange
+		const hosts: string[] = []
+
+		// Act
+		const making = () => deny(...hosts)
+
+		// Assert
+		expect(making).toThrow("deny names no host: give it one or more, such as deny('deb.debian.org').")
 	})
 })
