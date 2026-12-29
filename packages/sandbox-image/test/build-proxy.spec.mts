@@ -21,6 +21,12 @@ const settleTime = duration.of('500ms')
 /** How long a slow client waits before it reads: long enough for the other end to send all and close. */
 const slowClientPause = duration.of('500ms')
 
+/** How long a slow client waits between two reads. */
+const slowReadPause = duration.of('1ms')
+
+/** How long a slow client may take for a whole download. */
+const slowDownloadLimit = duration.of('10s')
+
 /** A port nothing is expected to listen on, for a target the check refuses anyway. */
 const discardPort = 9
 
@@ -363,7 +369,7 @@ describe('startBuildProxy', () => {
 		expect(received).toEqual(slowDownloadLengths)
 	})
 
-	test('gives a slow client all of it, also when it still sends after the other end closed', async ({ abortSignal }) => {
+	test('gives a slow client the whole download, also when it still sends after the other end closed', async ({ abortSignal }) => {
 		// Arrange
 		const { port } = await rawServer((socket) => socket.resume().end(Buffer.alloc(largeDownloadLength)))
 		const proxy = await testProxy({ abortSignal })
@@ -377,13 +383,14 @@ describe('startBuildProxy', () => {
 				for await (const chunk of client as AsyncIterable<Buffer>) {
 					received += chunk.length
 					client.write('.')
-					await setTimeout(1)
+					await setTimeout(slowReadPause.to('ms'))
 				}
 			})(),
-			duration.of('10s'),
+			slowDownloadLimit,
 		)
 
 		// Assert
+		// The proxy's own answer, which opens the tunnel, comes before it.
 		expect(received).toBeGreaterThan(largeDownloadLength)
 	})
 

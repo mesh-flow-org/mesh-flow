@@ -3,8 +3,8 @@ import { z } from 'zod'
 /** A label of a host name: letters, digits and hyphens, not starting or ending with a hyphen. */
 const hostLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 
-/** A label that is only digits, as the last one of an IPv4 address is. */
-const numericLabel = /^\d+$/
+/** A label that is a number, decimal or hexadecimal, as the last one of an IPv4 address is. */
+const numericLabel = /^(?:\d+|0x[0-9a-f]*)$/
 
 /** What a pattern starts with to match every subdomain of the name after it. */
 const anySubdomain = '*.'
@@ -18,18 +18,19 @@ const rootDot = /\.$/
 /**
  * Why `pattern` isn't a host pattern, or `undefined` when it is one: a host name in lower case,
  * such as `deb.debian.org`, or `*.` and one, such as `*.example.org`, which matches every
- * subdomain of `example.org` but not `example.org` itself, so name a domain of your own there, not
- * one such as `*.github.io` that anyone has a subdomain of. Addresses aren't patterns: a build
+ * subdomain of `example.org` but not `example.org` itself. Addresses aren't patterns: a build
  * reaches hosts by name.
  */
 export function hostPatternProblem(pattern: string): string | undefined {
+	const spelled = pattern.toLowerCase().replace(rootDot, '')
+	if (spelled === pattern || problemAsSpelled(spelled) !== undefined) return problemAsSpelled(pattern)
+	const mistake = pattern === pattern.toLowerCase() ? 'ends in a dot' : 'is in upper case'
+	return `${JSON.stringify(pattern)} ${mistake}: write it as ${spelled}.`
+}
+
+/** Why `pattern` isn't a host pattern as it's written, without a look at how it could be. */
+function problemAsSpelled(pattern: string): string | undefined {
 	const name = pattern.startsWith(anySubdomain) ? pattern.slice(anySubdomain.length) : pattern
-	if (pattern !== pattern.toLowerCase() && hostPatternProblem(pattern.toLowerCase()) === undefined) {
-		return `${JSON.stringify(pattern)} is in upper case: write it as ${pattern.toLowerCase()}.`
-	}
-	if (rootDot.test(pattern) && hostPatternProblem(pattern.replace(rootDot, '')) === undefined) {
-		return `${JSON.stringify(pattern)} ends in a dot: write it as ${pattern.replace(rootDot, '')}.`
-	}
 	if (!isHostName(name)) {
 		return `${JSON.stringify(pattern)} isn't a host pattern: write a host name in lower case, such as deb.debian.org, or *. and one, such as *.example.org.`
 	}
@@ -72,7 +73,7 @@ function isHostName(name: string): boolean {
 	return name.length > 0 && name.length <= maximumHostLength && name.split('.').every((label) => hostLabel.test(label))
 }
 
-/** Whether `name` ends in a label of digits only, as an IPv4 address does. */
+/** Whether `name` ends in a number, as an IPv4 address does: no top-level domain is one. */
 function looksLikeAddress(name: string): boolean {
 	return numericLabel.test(name.split('.').at(-1) ?? '')
 }

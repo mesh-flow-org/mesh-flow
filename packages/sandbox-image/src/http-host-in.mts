@@ -15,9 +15,6 @@ const partialRequestLine = /^[A-Z]*(?: \S*(?: \S*)?)?\r?$/
 /** The port a `Host` header may end with. */
 const portSuffix = /:\d+$/
 
-/** Text without spaces and control characters, as a host is, so it can go in a line of a log. */
-const hostText = /^[\x21-\x7e]+$/
-
 /**
  * The `Host` header of the plain HTTP request that `bytes` start with. A request that has only
  * partly arrived, even within its request line, needs more bytes, since TCP may split it anywhere.
@@ -37,7 +34,7 @@ export function httpHostIn(bytes: Buffer): HostNameReading {
 			.slice(separator + 1)
 			.trim()
 			.replace(portSuffix, '')
-		return hostText.test(name) ? { name } : { none: true }
+		return { name }
 	}
 	return { none: true }
 }
