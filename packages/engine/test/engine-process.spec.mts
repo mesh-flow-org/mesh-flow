@@ -1,11 +1,15 @@
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
+import type { SandboxBackend } from '@mesh-flow/sandbox'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
+import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import { controlClient } from '../src/control/control-client.mts'
 import { controlSocketPath } from '../src/control/control-socket.mts'
 import { serveEngine } from '../src/serve/serve-engine.mts'
 import { closeDeadlines } from './support/close-deadlines.mts'
+import { deferred } from './support/deferred.mts'
+import { dockerfileApp, firstSourceHash, pinnedDigest } from './support/dockerfile-app.mts'
 import { exitOf, startEngineProcess } from './support/engine-process.mts'
 import { hostBackend, hostSandboxLayout, isAlive, pidsOf } from './support/host-backend.mts'
 import { deployThroughApi, runtimeScript, userRun } from './support/test-app.mts'
@@ -19,11 +23,11 @@ mailbox.send({ type: 'succeeded' })
 `)
 
 /** Serves an engine on the host backend in this process, closed when the test ends. */
-async function serveHere(home: string) {
+async function serveHere(home: string, backend: SandboxBackend = hostBackend(path.join(home, 'sandboxes'))) {
 	const served = await serveEngine({
 		keychain: false,
 		home,
-		backend: hostBackend(path.join(home, 'sandboxes')),
+		backend,
 		layout: hostSandboxLayout,
 		abortSignal,
 	})
@@ -90,6 +94,42 @@ describe.skipIf(process.platform !== 'linux')('the engine as a process', () => {
 		await vi.waitFor(() => {
 			expect(served.engine.get(run.id).status).toBe('succeeded')
 		}, duration.of('20s').to('ms'))
+	})
+
+	test('pauses running runs when it closes while an image import never settles', async () => {
+		// Arrange
+		const home = await temporaryDirectory()
+		const importing = deferred<undefined>()
+		const closed = deferred<undefined>()
+		const backend = hostBackend(path.join(home, 'sandboxes'))
+		const served = await serveHere(home, {
+			...backend,
+			// As the real backends: only their close stops an import, and a removal waits for it.
+			importImage: async () => {
+				importing.resolve(undefined)
+				await closed.promise
+				throw new Error('The backend is closed.')
+			},
+			removeImage: async () => {
+				await closed.promise
+			},
+			close: async (closeAbortSignal) => {
+				await backend.close(closeAbortSignal)
+				closed.resolve(undefined)
+			},
+		})
+		const run = await startWaitingRun(home)
+		const folder = await dockerfileApp({ ask }, firstSourceHash, `FROM node:26-slim@${pinnedDigest}\nRUN echo ready\n`)
+		const deploying = withPackedApp(folder, (tarball) => served.deployment.deploy(tarball, abortSignal), abortSignal)
+		deploying.catch(() => undefined)
+		await importing.promise
+
+		// Act
+		await served.close(closeDeadlines())
+
+		// Assert
+		expect(served.engine.get(run.id).status).toBe('paused')
+		await expect(deploying).rejects.toThrow()
 	})
 
 	test('refuses to start a second engine on the same home', async () => {

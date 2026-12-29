@@ -17,9 +17,13 @@ export const secondSourceHash = 'b'.repeat(64)
 
 /**
  * A test app with `workflows` whose sandbox is built from a Dockerfile, as `mesh-flow build` packs
- * one, with `hash` as the hash of what the image is built from.
+ * one, with `hash` as the hash of what the image is built from, and `dockerfile` as its text.
  */
-export async function dockerfileApp(workflows: Record<string, string>, hash = firstSourceHash): Promise<string> {
+export async function dockerfileApp(
+	workflows: Record<string, string>,
+	hash = firstSourceHash,
+	dockerfile = 'FROM node:26-slim\nRUN echo ready\n',
+): Promise<string> {
 	const folder = await builtApp(workflows)
 	const manifestFile = path.join(folder, appManifestFile)
 	const manifest = AppManifest.parse(JSON.parse(await readFile(manifestFile, 'utf8')))
@@ -29,7 +33,7 @@ export async function dockerfileApp(workflows: Record<string, string>, hash = fi
 	}
 	await writeFile(manifestFile, JSON.stringify({ ...manifest, description, imageSource: { hash } }))
 	await mkdir(path.join(folder, path.dirname(appImageDockerfile)), { recursive: true })
-	await writeFile(path.join(folder, appImageDockerfile), 'FROM node:26-slim\nRUN echo ready\n')
+	await writeFile(path.join(folder, appImageDockerfile), dockerfile)
 	return folder
 }
 
