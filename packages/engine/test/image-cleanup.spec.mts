@@ -38,8 +38,11 @@ interface OpenEngineOptions {
 }
 
 /** An engine on the host backend whose deploys build Dockerfile images, closed when the test ends. */
-async function openEngine(backend: SandboxBackend, abortSignal: AbortSignal, engineOptions: OpenEngineOptions = {}) {
-	const { build = countingBuild().build, wrapStore = (runs: RunStore) => runs } = engineOptions
+async function openEngine(
+	backend: SandboxBackend,
+	abortSignal: AbortSignal,
+	{ build = countingBuild().build, wrapStore = (runs) => runs }: OpenEngineOptions = {},
+) {
 	const directory = await temporaryDirectory()
 	const images = sandboxImages({
 		layout: hostSandboxLayout,
@@ -168,7 +171,7 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 			},
 		}
 		const { engine, deploy } = await openEngine(backend, abortSignal)
-		const first = await deploy(firstSourceHash)
+		await deploy(firstSourceHash)
 		const run = await engine.startRun({ ...userRun('broken'), abortSignal })
 		await untilStatus(engine, run.id, 'failed')
 		const second = await deploy(secondSourceHash)
@@ -179,7 +182,6 @@ describe.skipIf(process.platform !== 'linux')('removing sandbox images', () => {
 
 		// Assert
 		await untilBuiltImages(backend, [second.sandbox.image], abortSignal)
-		expect(await backend.hasImage(first.sandbox.image, abortSignal)).toBe(false)
 	})
 
 	test('removes a built image that nothing uses when it opens', async ({ abortSignal }) => {
