@@ -137,12 +137,13 @@ describe('microsandbox backend, on a fake SDK', () => {
 
 		// Act
 		controller.abort(new Error('Not building any more.'))
-		await expect(settlesWithin(building, promptly)).rejects.toThrow('Not building any more.')
+		const outcome: unknown = await settlesWithin(building, promptly).catch((error: unknown) => error)
 		await sleep(oneMacrotask.to('ms'))
 		const removedWhilePulling = sdk.Image.remove.mock.calls.length
 		sdk.state.resolveCreate(vm)
 
 		// Assert
+		expect(outcome).toMatchObject({ message: 'Not building any more.' })
 		expect(removedWhilePulling).toBe(0)
 		await vi.waitFor(() => {
 			expect(sdk.Image.remove).toHaveBeenCalledWith(`node:26-slim@${baseDigest}`)

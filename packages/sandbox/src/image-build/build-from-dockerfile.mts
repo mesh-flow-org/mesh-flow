@@ -15,7 +15,7 @@ import { buildContextMount, buildOutputMount, forwarderMount, proxySocketMount }
 import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
 import { copyIntoFolder, copyOntoPath, copyScript } from './copy-script.mts'
-import { endProcessesScript } from './end-processes-script.mts'
+import { afterRunScript } from './after-run-script.mts'
 import { platformArguments } from './platform-arguments.mts'
 import { workdirScript } from './workdir-script.mts'
 
@@ -126,40 +126,39 @@ function variablesOf(state: BuildState): Record<string, string> {
 /** Runs `step`, and gives the state it leaves for the steps after it. */
 async function applyStep(state: BuildState, step: DockerfileStep, context: StepContext): Promise<BuildState> {
 	const { sandbox, log, abortSignal } = context
-	const run = (command: readonly string[], { user, network }: { readonly user: BuildUser; readonly network: boolean }) =>
-		sandbox.run({ command, environment: variablesOf(state), workingDirectory: state.workingDirectory, ...user, network }, abortSignal)
+	const run = (command: readonly string[], options: Pick<BuildCommand, 'workingDirectory' | 'network' | keyof BuildUser>) =>
+		sandbox.run({ command, environment: variablesOf(state), ...options }, abortSignal)
+	// In the root folder: a RUN may have removed the working directory, and no command starts in one that's gone.
+	const runOwn = (command: readonly string[]) => run(command, { workingDirectory: '/', ...rootUser, network: false })
 	const expand = (text: string) => expandDockerfileValue(text, variablesOf(state))
 	switch (step.kind) {
 		case 'run': {
 			const command = typeof step.command === 'string' ? [...shell, step.command] : step.command
-			const { output } = await run(command, { user: state.user ?? rootUser, network: true })
+			const { output } = await run(command, {
+				workingDirectory: state.workingDirectory,
+				...(state.user ?? rootUser),
+				network: true,
+			})
 			for (const line of output.trimEnd().split('\n')) if (line !== '') log(line)
-			await run([...shell, endProcessesScript], { user: rootUser, network: false })
+			await runOwn([...shell, afterRunScript, scriptName, state.workingDirectory])
 			return state
 		}
 		case 'copy': {
 			const destination = path.posix.resolve(state.workingDirectory, step.destination)
 			const sources = await copySources(step.sources, context)
 			const intoFolder = sources.length > 1 || step.destination.endsWith('/')
-			await run([...shell, copyScript, scriptName, intoFolder ? copyIntoFolder : copyOntoPath, destination, ...sources], {
-				user: rootUser,
-				network: false,
-			})
+			await runOwn([...shell, copyScript, scriptName, intoFolder ? copyIntoFolder : copyOntoPath, destination, ...sources])
 			return state
 		}
 		case 'workdir': {
 			const nextWorkingDirectory = path.posix.resolve(state.workingDirectory, expand(step.path))
-			// From where it is now: the new one may not be there yet.
 			const { userId, groupId } = state.user ?? rootUser
-			await run([...shell, workdirScript, scriptName, nextWorkingDirectory, String(userId), String(groupId)], {
-				user: rootUser,
-				network: false,
-			})
+			await runOwn([...shell, workdirScript, scriptName, nextWorkingDirectory, String(userId), String(groupId)])
 			return { ...state, workingDirectory: nextWorkingDirectory }
 		}
 		case 'user': {
 			const text = expand(step.user)
-			const user = await resolveUser(text, (command) => run(command, { user: rootUser, network: false }), abortSignal)
+			const user = await resolveUser(text, runOwn, abortSignal)
 			return { ...state, user: { text, ...user } }
 		}
 		case 'env': {

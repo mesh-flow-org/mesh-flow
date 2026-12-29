@@ -12,9 +12,9 @@ const copiedOwner = `${String(rootUser.userId)}:${String(rootUser.groupId)}`
 
 /**
  * Copies files from the build context as `COPY` does: a folder's contents into the destination, a
- * file onto the destination, or into it when that is a folder, ends in `/`, or gets several files. Takes {@link copyIntoFolder} or {@link copyOntoPath}, the destination, then the
- * sources as paths in the build context: a pattern is matched on the host before, as Docker matches
- * it.
+ * file onto the destination, or into it when that is a folder, ends in `/`, or gets several files.
+ * Takes {@link copyIntoFolder} or {@link copyOntoPath}, the destination, then the sources as paths in
+ * the build context: a pattern is matched on the host before, as Docker matches it.
  *
  * What it copies keeps its mode and times, and is owned by root, also a file that was there before,
  * which is replaced: another name of that file keeps what it had. A folder that was there keeps its
@@ -46,7 +46,10 @@ for relative in "$@"; do
 	else
 		mkdir -p "$(dirname "$destination")"
 		target=$destination
-		if [ -L "$target" ]; then target=$(readlink -f "$target"); fi
+		if [ -L "$target" ] && ! target=$(readlink -f "$destination"); then
+			echo "COPY $relative can't copy onto $destination, a link that leads nowhere." >&2
+			exit 1
+		fi
 	fi
 	if [ -d "$target" ] && [ ! -L "$target" ]; then
 		echo "COPY $relative can't copy a file onto $target, a folder." >&2

@@ -22,6 +22,14 @@ describe('expandDockerfileValue', () => {
 		expect(expanded).toEqual(['$NAME', 'world and $NAME', 'a b', 'a\\b', "it's", 'say "hi"'])
 	})
 
+	test('takes letters of any alphabet in a name, and leaves out a backslash at the very end', () => {
+		// Act
+		const expanded = ['$é', 'a\\'].map((value) => expandDockerfileValue(value, { é: 'accent' }))
+
+		// Assert
+		expect(expanded).toEqual(['accent', 'a'])
+	})
+
 	test('takes a default for a variable that is not set or empty, and an alternative for one that is', () => {
 		// Arrange
 		const variables = { SET: 'yes', EMPTY: '' }

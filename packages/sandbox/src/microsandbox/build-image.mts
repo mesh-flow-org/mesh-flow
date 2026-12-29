@@ -95,14 +95,15 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 	} finally {
 		// The SDK goes on with a pull and a start after an abort, so there is something to remove only
 		// once that's over. The build's caller doesn't wait for it, and a close goes on without it.
-		await settled(abortable(starting, lifetime.closing))
+		await Promise.allSettled([abortable(starting, lifetime.closing)])
 		lifetime.untrack(name)
 		await lifetime.keep(removeSandboxAndSnapshots(name)).catch((error: unknown) => {
 			build.log(`Removing the build VM ${name} failed: ${messageOf(error)}`)
 		})
 		if (pulledByBuild) {
 			await removeImageIfThere(base, lifetime, lifetime.closing).catch((error: unknown) => {
-				build.log(`Removing the base image ${base} failed: ${messageOf(error)}`)
+				// Once the backend closes, the removal goes on and the close waits for it.
+				if (!lifetime.closing.aborted) build.log(`Removing the base image ${base} failed: ${messageOf(error)}`)
 			})
 		}
 		await rm(outputFolder, { recursive: true, force: true })
@@ -123,9 +124,4 @@ async function removeLeftOverBuilds(lifetime: BackendLifetime, log: (line: strin
 			log(`Removing the build VM ${name}, which is over, failed: ${messageOf(error)}`)
 		})
 	}
-}
-
-/** Waits until `work` is over, however it ends. */
-async function settled(work: Promise<unknown>): Promise<void> {
-	await Promise.allSettled([work])
 }

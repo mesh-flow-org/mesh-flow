@@ -49,7 +49,7 @@ export interface DockerfileOptions {
  *
  * The Dockerfile is for installing software, and keeps to what every sandbox backend builds the
  * same: one `FROM`, then `RUN`, `COPY`, `WORKDIR`, `USER`, `ENV` and `ARG`, without flags or
- * heredocs. It gets no build arguments and no secrets. Its `RUN` steps reach only the hosts
+ * heredocs. It's passed no build arguments and no secrets. Its `RUN` steps reach only the hosts
  * `build.network` allows, through the engine's build proxy. The sandbox itself has no network, as
  * with `image`: package managers restore through the gateway from the registries listed here.
  *
