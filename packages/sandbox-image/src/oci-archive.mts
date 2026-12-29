@@ -11,10 +11,17 @@ import { digestPrefix, ociArchitecture, ociMediaTypes, ociOperatingSystem } from
 
 const execFileAsync = promisify(execFile)
 
+/** The version of the OCI image spec's manifests and index this writes. */
+const ociSchemaVersion = 2
+
+/** The version of the OCI image layout this writes, in its `oci-layout` file. */
+const ociLayoutVersion = '1.0.0'
+
 /** What {@link writeOciArchive} packs: a root filesystem and what a process in it starts with. */
 export type OciArchiveOptions = ImageStart & {
 	/** The archive to write: a tar of an OCI image layout. */
 	readonly archive: string
+	/** Stops the packing; nothing is left of the archive or its layout. */
 	readonly abortSignal: AbortSignal
 } & (
 		| {
@@ -35,7 +42,8 @@ export type OciArchiveOptions = ImageStart & {
 export async function writeOciArchive(options: OciArchiveOptions): Promise<void> {
 	const { abortSignal } = options
 	const layout = await mkdtemp(`${options.archive}.layout-`)
-	const partial = `${options.archive}.partial`
+	// In the layout folder, so two packings of one archive never write the same file.
+	const partial = path.join(layout, 'archive.tar')
 	try {
 		const blobs = path.join(layout, 'blobs', 'sha256')
 		await mkdir(blobs, { recursive: true })
@@ -54,16 +62,16 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 			rootfs: { type: 'layers', diff_ids: [layer.digest] },
 		})
 		const manifest = await writeJsonBlob(blobs, {
-			schemaVersion: 2,
+			schemaVersion: ociSchemaVersion,
 			mediaType: ociMediaTypes.manifest,
 			config: { mediaType: ociMediaTypes.config, ...config },
 			layers: [{ mediaType: ociMediaTypes.layer, ...layer }],
 		})
-		await writeFile(path.join(layout, 'oci-layout'), JSON.stringify({ imageLayoutVersion: '1.0.0' }))
+		await writeFile(path.join(layout, 'oci-layout'), JSON.stringify({ imageLayoutVersion: ociLayoutVersion }))
 		await writeFile(
 			path.join(layout, 'index.json'),
 			JSON.stringify({
-				schemaVersion: 2,
+				schemaVersion: ociSchemaVersion,
 				mediaType: ociMediaTypes.index,
 				manifests: [{ mediaType: ociMediaTypes.manifest, ...manifest, platform }],
 			}),
@@ -72,7 +80,6 @@ export async function writeOciArchive(options: OciArchiveOptions): Promise<void>
 		await rename(partial, options.archive)
 	} finally {
 		await rm(layout, { recursive: true, force: true })
-		await rm(partial, { force: true })
 	}
 }
 
