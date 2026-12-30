@@ -252,10 +252,11 @@ await mailbox.answer('never', abortSignal)
 		const userSignsIn = engine.waitForSignIn({ connector: 'cloud', site: dropped }, abortSignal)
 		approve()
 		await userSignsIn
-		const afterwards = engine.waitForSignIn({ connector: 'cloud', site: dropped }, abortSignal)
 
 		// Assert
 		await untilStatus(engine, id, 'succeeded')
-		await expect(afterwards).rejects.toThrow('no connector cloud that signs in to')
+		await expect(engine.waitForSignIn({ connector: 'cloud', site: dropped }, abortSignal)).rejects.toThrow(
+			'no connector cloud that signs in to',
+		)
 	})
 })
