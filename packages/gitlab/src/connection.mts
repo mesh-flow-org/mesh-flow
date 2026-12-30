@@ -555,7 +555,7 @@ export interface ConnectOptions {
  *
  * @example
  * ```ts
- * // utils/gitlab/hosts.mts
+ * // artifactories/gitlab-hosts.mts
  * import { gitlab } from '@mesh-flow/gitlab'
  *
  * export const companyGitlab = gitlab.connect('https://gitlab.example.com', {
