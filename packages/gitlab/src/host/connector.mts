@@ -1,4 +1,4 @@
-import { connectorHost, missingCredentials, type ConnectorHost, type CredentialStore, type HostTool } from '@mesh-flow/gateway'
+import { connectorHost, missingCredentials, type ConnectorHost, type HostTool } from '@mesh-flow/gateway'
 import { gitlabComUrl, gitlabConnector } from '../site.mts'
 import { gitlabApi, type GitlabApiOptions } from './api.mts'
 import { deviceSignIn } from './device-sign-in.mts'
@@ -8,15 +8,13 @@ import { mergeRequestHostTools } from './merge-request-tools.mts'
 import { pipelineHostTools } from './pipeline-tools.mts'
 import { searchHostTools } from './search-tools.mts'
 import { readOauthSession } from './oauth-session.mts'
-import { gitlabComClientId, siteAccess, tokenCredentialOf } from './site.mts'
+import { publicClientIdOf, siteAccess, tokenCredentialOf } from './site.mts'
 
-/** What the GitLab host tools run on. */
-export interface GitlabHostOptions extends GitlabApiOptions, GitRemoteOptions {
-	/** The connector's own credentials, where a renewed sign-in session is kept. Without them, a session that ran out can't be renewed. */
-	readonly credentials?: CredentialStore
-	/** The client ID gitlab.com signs in with when the app doesn't declare one. Default: mesh-flow's own app on gitlab.com. */
-	readonly gitlabComClientId?: string | undefined
-}
+/**
+ * What the GitLab host tools run on: `credentials` keeps a renewed sign-in session, and
+ * `gitlabComClientId` is the client ID gitlab.com signs in with when the app doesn't declare one.
+ */
+export interface GitlabHostOptions extends GitlabApiOptions, GitRemoteOptions {}
 
 /**
  * The host halves of every GitLab tool: the API calls and the git fetches and pushes, each on the
@@ -44,9 +42,14 @@ export interface GitlabHostOptions extends GitlabApiOptions, GitRemoteOptions {
  * ```
  */
 export function gitlabHostTools(options: GitlabHostOptions): HostTool[] {
-	const readSite = siteAccess(options)
-	const api = gitlabApi(options, readSite)
-	return [...searchHostTools(api), ...mergeRequestHostTools(api), ...pipelineHostTools(api), ...gitHostTools(gitRemotes(options, readSite))]
+	const readSiteAccess = siteAccess(options)
+	const api = gitlabApi(options, readSiteAccess)
+	return [
+		...searchHostTools(api),
+		...mergeRequestHostTools(api),
+		...pipelineHostTools(api),
+		...gitHostTools(gitRemotes(options, readSiteAccess)),
+	]
 }
 
 /** What {@link gitlabConnectorHost} works with, for a test against a fake GitLab. */
@@ -59,10 +62,25 @@ export interface GitlabConnectorOptions extends GitlabApiOptions, Pick<GitlabHos
  * The GitLab connector's host half: {@link gitlabHostTools} on the connector's own directory and
  * credentials, the device sign-in to each GitLab the app connects to with a client ID, and whether
  * its session holds. A GitLab without a client ID takes a token instead, which the settings check
- * asks for. `options` is for a test against a fake GitLab; the engine loads {@link connector}.
+ * asks for. The engine loads {@link connector}.
+ *
+ * @param options - For a test against a fake GitLab: `fetch` and `remoteUrl` point at fakes, `now`
+ * sets the clock, `gitlabComClientId` the client ID gitlab.com signs in with.
+ * @returns The connector's host half, for the engine or a gateway of your own.
+ *
+ * @example A test against a fake GitLab
+ * ```ts
+ * import { gitlabConnectorHost } from '@mesh-flow/gitlab/host'
+ *
+ * const fixedNow = new Date('2026-12-30T12:00:00.000Z')
+ * const host = gitlabConnectorHost({
+ * 	fetch: fakeGitlab,
+ * 	now: () => fixedNow,
+ * })
+ * ```
  */
 export function gitlabConnectorHost(options: GitlabConnectorOptions = {}): ConnectorHost {
-	const publicClientId = Object.hasOwn(options, 'gitlabComClientId') ? options.gitlabComClientId : gitlabComClientId
+	const publicClientId = publicClientIdOf(options)
 	const now = options.now ?? (() => new Date())
 	const publicSite = { url: gitlabComUrl, ...(publicClientId === undefined ? {} : { clientId: publicClientId }) }
 	return connectorHost(
@@ -72,7 +90,7 @@ export function gitlabConnectorHost(options: GitlabConnectorOptions = {}): Conne
 			sites: [publicSite],
 			signIn: (context) => deviceSignIn(context, options),
 			session: async ({ credentials }, abortSignal, site) => {
-				const session = site === undefined ? undefined : await readOauthSession(credentials, site.url, abortSignal)
+				const session = site === undefined ? undefined : await readOauthSession(credentials, site, abortSignal)
 				if (session === undefined) return { status: 'sign-in-needed' }
 				// A refresh token renews the session without the user, for as long as GitLab keeps it.
 				if (session.refreshToken !== undefined) return { status: 'signed-in' }

@@ -24,6 +24,22 @@ const refusedPatterns: readonly RegExp[] = [
 	/you are not allowed to (?:push|download)/i,
 ]
 
+/** What git and GitLab write when a remote refuses the login itself, as on a 401, rather than its access. */
+const loginRefusedPatterns: readonly RegExp[] = [
+	/could not read (?:username|password)/i,
+	/authentication failed/i,
+	/the requested url returned error: 401/i,
+	/http basic: access denied/i,
+]
+
+/**
+ * Whether a failed git call failed because the remote refused the login itself, such as a token or
+ * a session that ended, rather than what it may reach.
+ */
+export function loginRefused(result: GitResult): boolean {
+	return !result.ok && loginRefusedPatterns.some((pattern) => pattern.test(result.stderr))
+}
+
 /**
  * Whether a failed git call failed because the remote refused the login or the repository: a
  * wrong token, a token without the access, a wrong repository path, or a wrong address.

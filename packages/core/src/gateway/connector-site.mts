@@ -23,8 +23,7 @@ export interface ConnectorSiteOptions {
  * @param url - The site's URL, such as `https://gitlab.example.com`.
  * @returns The site, its URL with the host in lower case and without a slash at the end.
  * @throws When `url` isn't an https URL of a site (or http on this machine), such as one with a
- * password or a query in it,
- * or when the site was declared with another client ID already.
+ * password or a query in it, or when the site was declared with another client ID already.
  *
  * @example
  * ```ts

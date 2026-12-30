@@ -1,6 +1,5 @@
 import path from 'node:path'
-import type { Duration } from '@mesh-flow/duration'
-import { duration } from '@mesh-flow/duration'
+import { duration, type Duration } from '@mesh-flow/duration'
 import { keyFile, openCredentialStore, type CredentialStore, type SignInPrompt } from '@mesh-flow/gateway'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, vi } from 'vitest'
@@ -87,7 +86,62 @@ describe('deviceSignIn', () => {
 		expect(shown).toEqual([{ url: started.verification_uri_complete, code: 'ABCD-EFGH', expiresAt: new Date('2026-12-30T12:05:00.000Z') }])
 		expect(waits.map((time) => time.to('s'))).toEqual([5, 5, 10])
 		expect(fetch.mock.calls[0]?.[1]?.body).toBe(`client_id=${clientId}&scope=api`)
-		expect(JSON.parse(kept ?? '{}')).toEqual({ accessToken: 'access-1', refreshToken: 'refresh-1', expiresAt: '2026-12-30T14:00:00.000Z' })
+		expect(JSON.parse(kept ?? '{}')).toEqual({
+			accessToken: 'access-1',
+			refreshToken: 'refresh-1',
+			expiresAt: '2026-12-30T14:00:00.000Z',
+			clientId,
+		})
+	})
+
+	test('looks again when GitLab could not answer a look, as the code still holds', async ({ abortSignal }) => {
+		// Arrange
+		const credentials = await emptyStore()
+		const { fetch } = gitlabAnswering(
+			Response.json({ message: 'Service Unavailable' }, { status: 503 }),
+			Response.json({ access_token: 'access-1', expires_in: 7200 }),
+		)
+
+		// Act
+		await deviceSignIn(
+			{ site: { url: site, clientId }, credentials, show: () => undefined, abortSignal },
+			{ fetch, now: () => now, wait: () => Promise.resolve() },
+		)
+		const kept = await credentials.get(sessionCredentialOf(site), abortSignal)
+
+		// Assert
+		expect(JSON.parse(kept ?? '{}')).toMatchObject({ accessToken: 'access-1' })
+	})
+
+	test('says the sign-in ran out when GitLab says its code expired', async ({ abortSignal }) => {
+		// Arrange
+		const { fetch } = gitlabAnswering(Response.json({ error: 'expired_token' }, { status: 400 }))
+
+		// Act
+		const signingIn = deviceSignIn(
+			{ site: { url: site, clientId }, credentials: await emptyStore(), show: () => undefined, abortSignal },
+			{ fetch, now: () => now, wait: () => Promise.resolve() },
+		)
+
+		// Assert
+		await expect(signingIn).rejects.toThrow(`The sign-in to GitLab at ${site} ran out before it was approved.`)
+	})
+
+	test('stops looking once the code ran out by the clock, without asking GitLab again', async ({ abortSignal }) => {
+		// Arrange
+		const { fetch } = gitlabAnswering()
+		const afterTheCode = duration.of('10m').after(now)
+		const clock = vi.fn<() => Date>().mockReturnValueOnce(now).mockReturnValue(afterTheCode)
+
+		// Act
+		const signingIn = deviceSignIn(
+			{ site: { url: site, clientId }, credentials: await emptyStore(), show: () => undefined, abortSignal },
+			{ fetch, now: clock, wait: () => Promise.resolve() },
+		)
+
+		// Assert
+		await expect(signingIn).rejects.toThrow('ran out before it was approved')
+		expect(fetch).toHaveBeenCalledOnce()
 	})
 
 	test('says so when the user denied the sign-in', async ({ abortSignal }) => {

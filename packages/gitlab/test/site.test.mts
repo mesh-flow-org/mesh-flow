@@ -1,6 +1,13 @@
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { keyFile, openCredentialStore, signInOf, type CredentialStore, type HostToolContext } from '@mesh-flow/gateway'
+import {
+	HostToolTransientError,
+	keyFile,
+	openCredentialStore,
+	signInOf,
+	type CredentialStore,
+	type HostToolContext,
+} from '@mesh-flow/gateway'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, vi } from 'vitest'
 import { sessionCredentialOf, type OauthSession } from '../src/host/oauth-session.mts'
@@ -43,10 +50,20 @@ function contextOf(credentials: CredentialStore, abortSignal: AbortSignal): Host
 	}
 }
 
-/** The session `credentials` keep for `site`, as JSON. */
-function keptSession(session: OauthSession): string {
+/** A session of {@link signInSite} that runs out at `expiresAt`, as the credential store keeps it. */
+function keptSession(expiresAt: string): string {
+	const session: OauthSession = { accessToken: 'access-0', refreshToken: 'refresh-0', expiresAt, clientId }
 	return JSON.stringify(session)
 }
+
+/** A time before {@link now}, when a session ran out. */
+const before = '2026-12-30T11:00:00.000Z'
+
+/** A time in the minute after {@link now}, so a session that runs out then is renewed. */
+const soon = '2026-12-30T12:00:30.000Z'
+
+/** A time well after {@link now}, so a session that runs out then isn't renewed yet. */
+const later = '2026-12-30T13:00:00.000Z'
 
 /** A token endpoint that answers each renewal with the next tokens, counting them. */
 function renewingGitlab() {
@@ -109,9 +126,8 @@ describe('siteAccess', () => {
 
 	test('uses the session of the sign-in for a site with a client ID, and never its token', async ({ abortSignal }) => {
 		// Arrange
-		const session = { accessToken: 'access-0', refreshToken: 'refresh-0', expiresAt: '2026-12-30T13:00:00.000Z' }
 		const credentials = await storeWith(
-			{ [sessionCredentialOf(signInSite)]: keptSession(session), [tokenCredentialOf(signInSite)]: 'glpat-3' },
+			{ [sessionCredentialOf(signInSite)]: keptSession(later), [tokenCredentialOf(signInSite)]: 'glpat-3' },
 			abortSignal,
 		)
 		const { fetch } = renewingGitlab()
@@ -140,8 +156,7 @@ describe('siteAccess', () => {
 
 	test('renews a session about to run out once for calls at the same time, and keeps the new one', async ({ abortSignal }) => {
 		// Arrange
-		const session = { accessToken: 'access-0', refreshToken: 'refresh-0', expiresAt: '2026-12-30T12:00:30.000Z' }
-		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(session) }, abortSignal)
+		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(soon) }, abortSignal)
 		const { fetch } = renewingGitlab()
 		const read = siteAccess({ credentials, fetch, now: () => now })
 		const context = contextOf(credentials, abortSignal)
@@ -154,21 +169,24 @@ describe('siteAccess', () => {
 		expect(sites.map(({ token }) => token)).toEqual(['access-1', 'access-1'])
 		expect(fetch).toHaveBeenCalledOnce()
 		expect(fetch.mock.calls[0]?.[1]?.body).toBe(`grant_type=refresh_token&refresh_token=refresh-0&client_id=${clientId}`)
-		expect(JSON.parse(kept ?? '{}')).toEqual({ accessToken: 'access-1', refreshToken: 'refresh-1', expiresAt: '2026-12-30T14:00:00.000Z' })
+		expect(JSON.parse(kept ?? '{}')).toEqual({
+			accessToken: 'access-1',
+			refreshToken: 'refresh-1',
+			expiresAt: '2026-12-30T14:00:00.000Z',
+			clientId,
+		})
 	})
 
-	test('asks for a sign-in once GitLab refuses to renew the session', async ({ abortSignal }) => {
+	test('asks for a sign-in once GitLab refuses to renew the session, and no other renewal kept one', async ({ abortSignal }) => {
 		// Arrange
-		const session = { accessToken: 'access-0', refreshToken: 'refresh-0', expiresAt: '2026-12-30T11:00:00.000Z' }
-		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(session) }, abortSignal)
+		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(before) }, abortSignal)
 		const fetch = vi.fn<typeof globalThis.fetch>(() =>
 			Promise.resolve(Response.json({ error: 'invalid_grant', error_description: 'The refresh token is revoked.' }, { status: 400 })),
 		)
 
 		// Act
-		const error: unknown = await siteAccess({ credentials, fetch, now: () => now })(contextOf(credentials, abortSignal), signInSite).catch(
-			(caught: unknown) => caught,
-		)
+		const read = siteAccess({ credentials, fetch, now: () => now, otherRenewalWithin: duration.of('100ms') })
+		const error: unknown = await read(contextOf(credentials, abortSignal), signInSite).catch((caught: unknown) => caught)
 
 		// Assert
 		expect(signInOf(error)).toEqual({ connector: 'gitlab', site: signInSite })
@@ -177,8 +195,7 @@ describe('siteAccess', () => {
 
 	test('stops waiting for a renewal GitLab never answers once the call aborts', async ({ abortSignal }) => {
 		// Arrange
-		const session = { accessToken: 'access-0', refreshToken: 'refresh-0', expiresAt: '2026-12-30T11:00:00.000Z' }
-		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(session) }, abortSignal)
+		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(before) }, abortSignal)
 		const fetch = vi.fn<typeof globalThis.fetch>(() => neverSettles())
 		const call = new AbortController()
 
@@ -191,6 +208,114 @@ describe('siteAccess', () => {
 
 		// Assert
 		await expect(settlesWithin(reading, promptly)).rejects.toThrow('The run stopped.')
+	})
+
+	test('asks for a sign-in when the session kept is of another client ID, such as before the app changed it', async ({ abortSignal }) => {
+		// Arrange
+		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(later) }, abortSignal)
+		const context = { ...contextOf(credentials, abortSignal), sites: [{ connector: 'gitlab', url: signInSite, clientId: 'another-app' }] }
+
+		// Act
+		const error: unknown = await siteAccess({ credentials })(context, signInSite).catch((caught: unknown) => caught)
+
+		// Assert
+		expect(signInOf(error)).toEqual({ connector: 'gitlab', site: signInSite })
+	})
+
+	test('takes the session another process renewed meanwhile when GitLab refuses the spent refresh token', async ({ abortSignal }) => {
+		// Arrange
+		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(soon) }, abortSignal)
+		const spent = new Set<string>()
+		let renewals = 0
+		const fetch = vi.fn<typeof globalThis.fetch>((_input, init) => {
+			const refreshToken = new URLSearchParams(typeof init?.body === 'string' ? init.body : '').get('refresh_token') ?? ''
+			if (spent.has(refreshToken)) return Promise.resolve(Response.json({ error: 'invalid_grant' }, { status: 400 }))
+			spent.add(refreshToken)
+			renewals++
+			return Promise.resolve(
+				Response.json({ access_token: `access-${String(renewals)}`, refresh_token: `refresh-${String(renewals)}`, expires_in: 7200 }),
+			)
+		})
+		const processes = [siteAccess({ credentials, fetch, now: () => now }), siteAccess({ credentials, fetch, now: () => now })]
+		const context = contextOf(credentials, abortSignal)
+
+		// Act
+		const sites = await Promise.all(processes.map((read) => read(context, signInSite)))
+		const kept = await credentials.get(sessionCredentialOf(signInSite), abortSignal)
+
+		// Assert
+		expect(sites.map(({ token }) => token)).toEqual(['access-1', 'access-1'])
+		expect(fetch).toHaveBeenCalledTimes(2)
+		expect(JSON.parse(kept ?? '{}')).toMatchObject({ accessToken: 'access-1', refreshToken: 'refresh-1' })
+	})
+
+	test.for([
+		['rate limits it', 429],
+		['is unavailable', 503],
+		['timed out', 408],
+	] as const)(
+		'lets a call try again later, rather than ask for a sign-in, when GitLab %s on a renewal',
+		async ([_why, status], { abortSignal }) => {
+			// Arrange
+			const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(before) }, abortSignal)
+			const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(Response.json({ message: 'Try again later.' }, { status })))
+
+			// Act
+			const error: unknown = await siteAccess({ credentials, fetch, now: () => now })(
+				contextOf(credentials, abortSignal),
+				signInSite,
+			).catch((caught: unknown) => caught)
+
+			// Assert
+			expect(error).toBeInstanceOf(HostToolTransientError)
+			expect(signInOf(error)).toBeUndefined()
+		},
+	)
+
+	test('keeps the renewed session when the call that started the renewal stopped waiting for it', async ({ abortSignal }) => {
+		// Arrange
+		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(before) }, abortSignal)
+		const { promise: answered, resolve: answer } = Promise.withResolvers<Response>()
+		const fetch = vi.fn<typeof globalThis.fetch>(() => answered)
+		const call = new AbortController()
+		const reading = siteAccess({ credentials, fetch, now: () => now })(contextOf(credentials, call.signal), signInSite)
+		reading.catch(() => undefined)
+		await vi.waitFor(() => {
+			expect(fetch).toHaveBeenCalled()
+		})
+
+		// Act
+		call.abort(new Error('The run stopped.'))
+		answer(Response.json({ access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 7200 }))
+		await expect(reading).rejects.toThrow('The run stopped.')
+
+		// Assert
+		await vi.waitFor(async () => {
+			expect(JSON.parse((await credentials.get(sessionCredentialOf(signInSite), abortSignal)) ?? '{}')).toMatchObject({
+				accessToken: 'access-1',
+			})
+		})
+	})
+
+	test('gives up on a renewal GitLab never answers after its time limit, whoever waits', async ({ abortSignal }) => {
+		// Arrange
+		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(before) }, abortSignal)
+		// As fetch does: it answers nothing, until its signal aborts.
+		const fetch = vi.fn<typeof globalThis.fetch>(
+			(_input, init) =>
+				new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener('abort', () => {
+						reject(new Error('The renewal was stopped.'))
+					})
+				}),
+		)
+		const renewWithin = duration.of('50ms')
+
+		// Act
+		const reading = siteAccess({ credentials, fetch, now: () => now, renewWithin })(contextOf(credentials, abortSignal), signInSite)
+
+		// Assert
+		await expect(settlesWithin(reading, promptly)).rejects.toThrow("didn't answer the renewal")
 	})
 })
 

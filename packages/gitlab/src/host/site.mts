@@ -1,9 +1,9 @@
-import { duration } from '@mesh-flow/duration'
-import { declaredSite, HostToolTransientError, SignInNeededError, type CredentialStore, type HostToolContext } from '@mesh-flow/gateway'
+import { duration, type Duration } from '@mesh-flow/duration'
+import { declaredSite, type CredentialStore, type HostToolContext } from '@mesh-flow/gateway'
 import { gitlabComUrl, gitlabConnector, siteKey } from '../site.mts'
-import { describedError, formRequest, TokenError } from './device-sign-in.mts'
-import { readOauthSession, sessionCredentialOf, sessionOf, TokenAnswer, type OauthSession } from './oauth-session.mts'
-import { untilAborted } from './until-aborted.mts'
+import { readOauthSession } from './oauth-session.mts'
+import { sessionRenewal, type RenewSession } from './session-renewal.mts'
+import { signInAgainError } from './sign-in-again-error.mts'
 
 /**
  * The name of a GitLab's token in the gateway's credential store, one per site, such as
@@ -20,8 +20,16 @@ export function tokenCredentialOf(site: string): string {
  */
 export const gitlabComClientId: string | undefined = undefined
 
+/**
+ * The client ID gitlab.com signs in with for `options`: the one they give, also when that is none,
+ * or else {@link gitlabComClientId}.
+ */
+export function publicClientIdOf(options: { readonly gitlabComClientId?: string | undefined }): string | undefined {
+	return Object.hasOwn(options, 'gitlabComClientId') ? options.gitlabComClientId : gitlabComClientId
+}
+
 /** A GitLab a call reaches, and the token it reaches it with. */
-export interface Site {
+export interface SiteAccess {
 	/** The GitLab's URL, without a slash at the end, such as `https://gitlab.com`. */
 	readonly url: string
 	readonly token: string
@@ -30,7 +38,7 @@ export interface Site {
 }
 
 /** Reads the site a call names and the token to reach it with: see {@link siteAccess}. */
-export type ReadSite = (context: HostToolContext, url: string) => Promise<Site>
+export type ReadSiteAccess = (context: HostToolContext, url: string) => Promise<SiteAccess>
 
 /** What {@link siteAccess} works with. */
 export interface SiteAccessOptions {
@@ -45,13 +53,14 @@ export interface SiteAccessOptions {
 	readonly gitlabComClientId?: string | undefined
 	/** The time now. Default: the clock. */
 	readonly now?: () => Date
+	/** How long a renewal may take, whoever waits for it. Default: 30 seconds. */
+	readonly renewWithin?: Duration
+	/** How long a refused renewal looks for the session another one keeps meanwhile. Default: 5 seconds. */
+	readonly otherRenewalWithin?: Duration
 }
 
 /** How long before its end an access token is renewed, so a call doesn't start with one that runs out on the way. */
 const renewAhead = duration.of('1m')
-
-/** How long a renewal may take, whoever waits for it. */
-const renewWithin = duration.of('30s')
 
 /**
  * The GitLab a call names, once it is one the run's app declares, or gitlab.com, which
@@ -81,65 +90,21 @@ export function clientIdOf(
  * GitLab ended it, the call throws a `SignInNeededError`, and the run waits for the user to sign in
  * again. A site without a client ID uses the token set for it.
  */
-export function siteAccess(options: SiteAccessOptions = {}): ReadSite {
-	const send = options.fetch ?? fetch
+export function siteAccess(options: SiteAccessOptions = {}): ReadSiteAccess {
 	const now = options.now ?? (() => new Date())
-	const publicClientId = Object.hasOwn(options, 'gitlabComClientId') ? options.gitlabComClientId : gitlabComClientId
-	/** The renewal under way per site: GitLab hands out a new refresh token with each, so two at once would end each other. */
-	const renewing = new Map<string, Promise<OauthSession>>()
-
-	/**
-	 * The renewed session of `site`, from the renewal under way or a new one. A renewal runs to its
-	 * end, within {@link renewWithin}, whoever stops waiting for it: one stopped half way may have
-	 * spent the refresh token without keeping the new one.
-	 */
-	const renewed = async (site: string, clientId: string, refreshToken: string, abortSignal: AbortSignal): Promise<OauthSession> => {
-		let renewal = renewing.get(site)
-		if (renewal === undefined) {
-			renewal = renew(site, clientId, refreshToken, renewWithin.toAbortSignal()).finally(() => {
-				renewing.delete(site)
-			})
-			renewal.catch(() => undefined)
-			renewing.set(site, renewal)
-		}
-		return untilAborted(renewal, abortSignal)
-	}
-
-	const renew = async (site: string, clientId: string, refreshToken: string, abortSignal: AbortSignal): Promise<OauthSession> => {
-		const credentials = options.credentials
-		if (credentials === undefined) throw signInAgain(site, 'The GitLab session ran out')
-		let response: Response
-		try {
-			response = await formRequest(
-				send,
-				`${site}/oauth/token`,
-				{ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId },
-				abortSignal,
-			)
-		} catch (error) {
-			abortSignal.throwIfAborted()
-			throw new HostToolTransientError(`GitLab at ${site} didn't answer the renewal of its session.`, { cause: error })
-		}
-		const answer: unknown = await response.json().catch(() => undefined)
-		if (response.ok) {
-			const session = sessionOf(TokenAnswer.parse(answer), now())
-			await credentials.set(sessionCredentialOf(site), JSON.stringify(session), abortSignal)
-			return session
-		}
-		if (response.status >= 500)
-			throw new HostToolTransientError(`GitLab at ${site} answered ${String(response.status)} to the renewal of its session.`)
-		const refused = TokenError.safeParse(answer)
-		throw signInAgain(site, `GitLab ended the session${refused.success ? ` (${describedError(refused.data)})` : ''}`)
-	}
+	const publicClientId = publicClientIdOf(options)
+	const renewed: RenewSession | undefined =
+		options.credentials === undefined ? undefined : sessionRenewal({ ...options, credentials: options.credentials })
 
 	const signedInToken = async (context: HostToolContext, site: string, clientId: string): Promise<string> => {
 		const credentials = options.credentials ?? context.credentials
-		const session = await readOauthSession(credentials, site, context.abortSignal)
-		if (session === undefined) throw signInAgain(site, 'There is no GitLab session')
+		const session = await readOauthSession(credentials, { url: site, clientId }, context.abortSignal)
+		if (session === undefined) throw signInAgainError(site, 'There is no GitLab session')
 		const freshUntil = session.expiresAt === undefined ? undefined : renewAhead.before(new Date(session.expiresAt))
 		if (freshUntil === undefined || now() < freshUntil) return session.accessToken
-		if (session.refreshToken === undefined) throw signInAgain(site, 'The GitLab session ran out')
-		return (await renewed(site, clientId, session.refreshToken, context.abortSignal)).accessToken
+		const { refreshToken } = session
+		if (refreshToken === undefined || renewed === undefined) throw signInAgainError(site, 'The GitLab session ran out')
+		return (await renewed(site, { ...session, refreshToken }, context.abortSignal)).accessToken
 	}
 
 	return async (context, url) => {
@@ -154,12 +119,4 @@ export function siteAccess(options: SiteAccessOptions = {}): ReadSite {
 			)
 		return { url: site, token, signedIn: false }
 	}
-}
-
-/** The error that makes the run wait for the user to sign in to `site` again, saying `why`. */
-export function signInAgain(site: string, why: string): SignInNeededError {
-	return new SignInNeededError(gitlabConnector, {
-		message: `${why} at ${site}. Sign in: \`mesh-flow login ${gitlabConnector} ${site}\`.`,
-		site,
-	})
 }

@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { oneAtATime, type HostToolContext } from '@mesh-flow/gateway'
-import { commandFailed, gitClient, remoteRefused, type GitClient, type GitCommand } from '@mesh-flow/git'
+import { commandFailed, gitClient, loginRefused, remoteRefused, type GitClient, type GitCommand } from '@mesh-flow/git'
 import { withScratchFile } from '../scratch-file.mts'
 
 /** Where the host clones live and how it reaches the code host over git. */
@@ -20,6 +20,12 @@ export interface GitRemoteOptions {
 	readonly credentialEnvironment: (context: HostToolContext) => Promise<Readonly<Record<string, string>>>
 	/** The code host's name in an error, such as `GitLab`. Default: `the code host`. */
 	readonly codeHostName?: string
+	/**
+	 * The error for a login the code host refused, when the connector has a better one than that the
+	 * token is wrong, such as that the user has to sign in again. Default: none, so the refusal says
+	 * what to check.
+	 */
+	readonly loginRefusedError?: (context: HostToolContext) => Promise<Error | undefined>
 }
 
 /** A repository's clone on the host, kept between calls, that pushes and fetches with the credential. */
@@ -62,11 +68,18 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 	 * path or the address is wrong. Git's error stays in the message, since the code host may say
 	 * more, such as that the branch is protected.
 	 */
-	async function runAgainstRemote(command: GitCommand, repository: string, operation: 'fetch' | 'push'): Promise<void> {
+	async function runAgainstRemote(
+		command: GitCommand,
+		repository: string,
+		operation: 'fetch' | 'push',
+		context: HostToolContext,
+	): Promise<void> {
 		const result = await command.run()
 		if (result.ok) return
 		const failure = commandFailed(command.commandArguments, result)
 		if (!remoteRefused(result)) throw failure
+		const instead = loginRefused(result) ? await options.loginRefusedError?.(context) : undefined
+		if (instead !== undefined) throw instead
 		const access = operation === 'fetch' ? 'read' : 'push to'
 		throw new Error(
 			`${capitalized(codeHostName)} refused access to ${repository} with the token. Check that the token can ${access} it, ` +
@@ -77,8 +90,8 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 	}
 
 	/** Makes the clone's branches equal to the remote's. */
-	function mirror(git: GitClient, repository: string): Promise<void> {
-		return runAgainstRemote(git.fetch(origin, [mirrorRefspec], { prune: true, progress: true }), repository, 'fetch')
+	function mirror(git: GitClient, repository: string, context: HostToolContext): Promise<void> {
+		return runAgainstRemote(git.fetch(origin, [mirrorRefspec], { prune: true, progress: true }), repository, 'fetch', context)
 	}
 
 	function cloneOf(repository: string): string {
@@ -142,7 +155,7 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 	return Object.freeze<GitRemote>({
 		fetchBundle: (repository, branch, context) =>
 			withClone(repository, context, async (git) => {
-				await mirror(git, repository)
+				await mirror(git, repository, context)
 				await git.remoteSetHead(origin)
 				const defaultBranch = await git.defaultBranch(origin)
 				const exists = branch !== defaultBranch && (await git.hasLocalBranch(branch))
@@ -156,14 +169,19 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 		pushBundle: (repository, branch, bundle, context) =>
 			withClone(repository, context, async (git) => {
 				// The bundle holds only what the sandbox's checkout had not pushed yet, so the clone needs the rest first.
-				await mirror(git, repository)
+				await mirror(git, repository, context)
 				const head = await withScratchFile('push.bundle', async (file) => {
 					await writeFile(file, bundle)
 					const expected = await bundleHead(git, file, branch)
 					await git.fetch(file, [`+refs/heads/${branch}:refs/heads/${branch}`], { quiet: true })
 					return expected
 				})
-				await runAgainstRemote(git.push(origin, [`refs/heads/${branch}:refs/heads/${branch}`], { quiet: true }), repository, 'push')
+				await runAgainstRemote(
+					git.push(origin, [`refs/heads/${branch}:refs/heads/${branch}`], { quiet: true }),
+					repository,
+					'push',
+					context,
+				)
 				const pushed = (await git.revParse(`refs/heads/${branch}`)).stdout.trim()
 				if (pushed !== head) throw new Error(`Pushing ${branch} of ${repository} left it at ${pushed}, not at the bundle's ${head}.`)
 				return pushed

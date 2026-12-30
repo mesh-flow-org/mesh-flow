@@ -1,6 +1,8 @@
 import { duration, sleep, type Duration } from '@mesh-flow/duration'
-import type { ConnectorSignInContext } from '@mesh-flow/gateway'
+import { unavailable, type ConnectorSignInContext } from '@mesh-flow/gateway'
 import { z } from 'zod'
+import { requestTimeout } from './gitlab-statuses.mts'
+import { describedError, failureOf, formRequest, oauthScope, TokenError } from './oauth-request.mts'
 import { sessionCredentialOf, sessionOf, TokenAnswer } from './oauth-session.mts'
 import { untilAborted } from './until-aborted.mts'
 
@@ -14,17 +16,14 @@ export interface DeviceSignInOptions {
 	readonly wait?: (time: Duration, abortSignal: AbortSignal) => Promise<void>
 }
 
-/** The scope the connector asks for: the REST API, which takes in reading and writing the repositories over git. */
-export const oauthScope = 'api'
-
 /** The grant a device code is traded in with, as RFC 8628 names it. */
 const deviceCodeGrant = 'urn:ietf:params:oauth:grant-type:device_code'
 
-/** When GitLab doesn't say how often to look, in seconds: RFC 8628's default. */
-const defaultIntervalSeconds = 5
+/** How often to look when GitLab doesn't say: RFC 8628's default. */
+const defaultInterval = duration.of('5s')
 
-/** How many seconds longer to wait between looks after GitLab says to slow down: RFC 8628's step. */
-const slowDownStepSeconds = 5
+/** How much longer to wait between looks after GitLab says to slow down: RFC 8628's step. */
+const slowDownStep = duration.of('5s')
 
 /** What GitLab answers when a device sign-in starts. */
 const DeviceAuthorization = z.object({
@@ -37,9 +36,6 @@ const DeviceAuthorization = z.object({
 	/** In seconds. */
 	interval: z.number().int().positive().optional(),
 })
-
-/** What GitLab's token endpoint answers while the user hasn't approved yet, or when it won't hand out tokens. */
-export const TokenError = z.object({ error: z.string(), error_description: z.string().optional() })
 
 /**
  * Signs the user in to the GitLab at `context.site` with OAuth's device flow, which GitLab has
@@ -64,20 +60,23 @@ export async function deviceSignIn(context: ConnectorSignInContext, options: Dev
 	const authorization = DeviceAuthorization.parse(await started.json())
 	const expiresAt = duration({ seconds: authorization.expires_in }).after(now())
 	show({ url: authorization.verification_uri_complete ?? authorization.verification_uri, code: authorization.user_code, expiresAt })
-	let intervalSeconds = authorization.interval ?? defaultIntervalSeconds
+	let interval = authorization.interval === undefined ? defaultInterval : duration({ seconds: authorization.interval })
+	const ranOut = () => new Error(`The sign-in to GitLab at ${url} ran out before it was approved. Sign in again.`)
 	for (;;) {
 		// Settles once the sign-in stops, also when a wait of its own doesn't.
-		await untilAborted(wait(duration({ seconds: intervalSeconds }), abortSignal), abortSignal)
-		if (now() >= expiresAt) throw new Error(`The sign-in to GitLab at ${url} ran out before it was approved. Sign in again.`)
-		const asked = await formRequest(
+		await untilAborted(wait(interval, abortSignal), abortSignal)
+		if (now() >= expiresAt) throw ranOut()
+		const asked = await lookForApproval(
 			send,
-			`${url}/oauth/token`,
+			url,
 			{ grant_type: deviceCodeGrant, device_code: authorization.device_code, client_id: clientId },
 			abortSignal,
 		)
+		// GitLab couldn't answer just now: the code still holds, so look again, as RFC 8628 has it.
+		if (asked === undefined) continue
 		const answer: unknown = await asked.json().catch(() => undefined)
 		if (asked.ok) {
-			const session = sessionOf(TokenAnswer.parse(answer), now())
+			const session = sessionOf(TokenAnswer.parse(answer), now(), clientId)
 			await credentials.set(sessionCredentialOf(url), JSON.stringify(session), abortSignal)
 			return
 		}
@@ -85,10 +84,10 @@ export async function deviceSignIn(context: ConnectorSignInContext, options: Dev
 		const error = refused.success ? refused.data.error : undefined
 		if (error === 'authorization_pending') continue
 		if (error === 'slow_down') {
-			intervalSeconds += slowDownStepSeconds
+			interval = duration({ seconds: interval.to('s') + slowDownStep.to('s') })
 			continue
 		}
-		if (error === 'expired_token') throw new Error(`The sign-in to GitLab at ${url} ran out before it was approved. Sign in again.`)
+		if (error === 'expired_token') throw ranOut()
 		if (error === 'access_denied') throw new Error(`The sign-in to GitLab at ${url} was denied.`)
 		throw new Error(
 			`GitLab at ${url} answered ${String(asked.status)} to the sign-in: ${refused.success ? describedError(refused.data) : 'no reason given'}`,
@@ -96,38 +95,26 @@ export async function deviceSignIn(context: ConnectorSignInContext, options: Dev
 	}
 }
 
-/** A POST of `fields` as a form, as OAuth's endpoints take them. */
-export function formRequest(
+/**
+ * Asks GitLab's token endpoint whether the user approved: its answer, or nothing when GitLab
+ * couldn't answer just now, such as a dropped connection or a 503.
+ */
+async function lookForApproval(
 	send: typeof fetch,
 	url: string,
 	fields: Readonly<Record<string, string>>,
 	abortSignal: AbortSignal,
-): Promise<Response> {
-	return send(url, {
-		method: 'POST',
-		headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-		body: new URLSearchParams(fields).toString(),
-		signal: abortSignal,
-	})
-}
-
-/** What an OAuth error says: its code, and its description when there is one. */
-export function describedError({ error, error_description: description }: z.infer<typeof TokenError>): string {
-	return description === undefined ? error : `${error}: ${description}`
-}
-
-/** The most of a failure's body that goes into its error. */
-const maxFailureTextCharacters = 200
-
-/** What a failed answer said, briefly. */
-async function failureOf(response: Response): Promise<string> {
-	const text = await response.text()
-	let parsed: unknown
+): Promise<Response | undefined> {
+	let response: Response
 	try {
-		parsed = JSON.parse(text)
+		response = await formRequest(send, `${url}/oauth/token`, fields, abortSignal)
 	} catch {
-		// Not JSON, such as a proxy's error page: the text says what there is to say.
+		abortSignal.throwIfAborted()
+		return undefined
 	}
-	const refused = TokenError.safeParse(parsed)
-	return refused.success ? describedError(refused.data) : `${String(response.status)} ${text.slice(0, maxFailureTextCharacters)}`
+	if (unavailable(response.status) || response.status === requestTimeout) {
+		await response.body?.cancel()
+		return undefined
+	}
+	return response
 }

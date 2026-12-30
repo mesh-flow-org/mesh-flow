@@ -10,6 +10,15 @@ import { sessionCredentialOf } from '../src/host/oauth-session.mts'
 /** A GitLab the tests' app connects to with a client ID, so it signs in. */
 const site = 'https://gitlab.example.org'
 
+/** The client ID the app connects to {@link site} with. */
+const clientId = 'team-app'
+
+/** The access token of a session the tests keep. */
+const accessToken = 'access-1'
+
+/** The refresh token of a session the tests keep. */
+const refreshToken = 'refresh-1'
+
 /** The time the tests' clock says it is. */
 const now = new Date('2026-12-30T12:00:00.000Z')
 
@@ -39,33 +48,35 @@ describe('the GitLab sign-in', () => {
 
 	test('says whether each site is signed in, by the session kept for it', async ({ abortSignal }) => {
 		// Arrange
+		const [renewingSite, lastingSite, endedSite, unknownSite] = [
+			'https://renews.example.org',
+			'https://lasts.example.org',
+			'https://ended.example.org',
+			'https://none.example.org',
+		]
+		const ranOut = '2026-12-30T11:00:00.000Z'
+		const lastsUntil = '2026-12-30T13:00:00.000Z'
 		const credentials = await storeWith(
 			{
-				[sessionCredentialOf('https://renews.example.org')]: JSON.stringify({
-					accessToken: 'a',
-					refreshToken: 'r',
-					expiresAt: '2026-12-30T11:00:00.000Z',
-				}),
-				[sessionCredentialOf('https://lasts.example.org')]: JSON.stringify({ accessToken: 'a', expiresAt: '2026-12-30T13:00:00.000Z' }),
-				[sessionCredentialOf('https://ended.example.org')]: JSON.stringify({ accessToken: 'a', expiresAt: '2026-12-30T11:00:00.000Z' }),
+				[sessionCredentialOf(renewingSite)]: JSON.stringify({ accessToken, refreshToken, expiresAt: ranOut, clientId }),
+				[sessionCredentialOf(lastingSite)]: JSON.stringify({ accessToken, expiresAt: lastsUntil, clientId }),
+				[sessionCredentialOf(endedSite)]: JSON.stringify({ accessToken, expiresAt: ranOut, clientId }),
 			},
 			abortSignal,
 		)
 		const { session } = gitlabConnectorHost({ now: () => now })
+		if (session === undefined) throw new Error('The connector has no session check.')
 		const options = { directory: await temporaryDirectory(), credentials }
 
 		// Act
-		if (session === undefined) throw new Error('The connector has no session check.')
 		const sessions = await Promise.all(
-			['https://renews.example.org', 'https://lasts.example.org', 'https://ended.example.org', 'https://none.example.org'].map((url) =>
-				session(options, abortSignal, { url, clientId: 'team-app' }),
-			),
+			[renewingSite, lastingSite, endedSite, unknownSite].map((url) => session(options, abortSignal, { url, clientId })),
 		)
 
 		// Assert
 		expect(sessions).toEqual([
 			{ status: 'signed-in' },
-			{ status: 'signed-in', expiresAt: new Date('2026-12-30T13:00:00.000Z') },
+			{ status: 'signed-in', expiresAt: new Date(lastsUntil) },
 			{ status: 'sign-in-needed' },
 			{ status: 'sign-in-needed' },
 		])
@@ -73,12 +84,12 @@ describe('the GitLab sign-in', () => {
 
 	test('asks for a sign-in when GitLab no longer takes the session of a call', async ({ abortSignal }) => {
 		// Arrange
-		const credentials = await storeWith({ [sessionCredentialOf(site)]: JSON.stringify({ accessToken: 'revoked' }) }, abortSignal)
+		const credentials = await storeWith({ [sessionCredentialOf(site)]: JSON.stringify({ accessToken: 'revoked', clientId }) }, abortSignal)
 		const context: HostToolContext = {
 			abortSignal,
 			runId: 'run-1',
 			credentials,
-			sites: [{ connector: 'gitlab', url: site, clientId: 'team-app' }],
+			sites: [{ connector: 'gitlab', url: site, clientId }],
 			log: () => undefined,
 		}
 

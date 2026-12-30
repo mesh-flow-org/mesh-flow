@@ -53,11 +53,10 @@ describe('connectorSite', () => {
 
 		// Act
 		const again = connectorSite('forge', 'https://forge.example.com/', { clientId: 'team-app' })
-		const other = declareWithoutClientId
 
 		// Assert
 		expect(site).toEqual({ connector: 'forge', url: 'https://forge.example.com', clientId: 'team-app' })
 		expect(again).toEqual(site)
-		expect(other).toThrow('with client ID team-app and with no client ID')
+		expect(declareWithoutClientId).toThrow('with client ID team-app and with no client ID')
 	})
 })
