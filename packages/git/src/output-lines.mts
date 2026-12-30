@@ -58,8 +58,8 @@ export function outputLines(output: (line: string) => void): OutputLines {
 	}
 	/**
 	 * Holds `line` as the newest report until its interval is over, and `waitAtLeast` in any case. A
-	 * report that comes while one is held takes its place, and keeps its time: reports that come
-	 * faster than the wait still get out.
+	 * report that comes while one is held takes its place and goes out when the held one would have,
+	 * so reports that come faster than the wait still get out.
 	 */
 	const holdProgress = (line: string, waitAtLeast: Duration) => {
 		if (held !== undefined) {
@@ -91,8 +91,8 @@ export function outputLines(output: (line: string) => void): OutputLines {
 				const line = pending.slice(0, found.index)
 				pending = pending.slice(found.index + found[0].length)
 				if (found[0] !== '\r') {
-					// A line after a report, such as git's `..., done.`, takes its place.
-					forgetHeld()
+					// A line after a report, such as git's `..., done.`, takes its place; an empty one doesn't.
+					if (line.trim() !== '') forgetHeld()
 					handOn(line)
 					continue
 				}

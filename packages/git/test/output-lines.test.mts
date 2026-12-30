@@ -72,7 +72,7 @@ describe('outputLines', () => {
 		}
 
 		// Assert
-		// 100 reports 20 ms apart take 2 s: the first gets out after its line break wait, then one a second.
+		// 100 reports 20 ms apart take 2 s: the first gets out after its line break wait, at 3%, and the next a second later, at 53%.
 		expect(seen).toEqual(['Receiving objects: 3%', 'Receiving objects: 53%'])
 	})
 
@@ -83,6 +83,19 @@ describe('outputLines', () => {
 		// Act
 		lines.write('Receiving objects:  10%\r')
 		lines.write('\r')
+		vi.advanceTimersByTime(progressEvery.to('ms'))
+
+		// Assert
+		expect(seen).toEqual(['Receiving objects:  10%'])
+	})
+
+	test('keeps a held report when an empty line comes after it', () => {
+		// Arrange
+		const { seen, lines } = followed()
+
+		// Act
+		lines.write('Receiving objects:  10%\r')
+		lines.write('\r\n')
 		vi.advanceTimersByTime(progressEvery.to('ms'))
 
 		// Assert

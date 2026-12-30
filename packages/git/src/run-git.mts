@@ -103,13 +103,14 @@ function follow(subprocess: { readonly stdout: Readable | null; readonly stderr:
 		stream?.on('data', (chunk: Uint8Array) => {
 			lines.write(decoder.decode(chunk, { stream: true }))
 		})
-		stream?.on('end', () => {
+		const finish = () => {
 			lines.write(decoder.decode())
 			lines.end()
-		})
-		// A stream that closes or fails without an end hands on what it held at once, not after the call ended.
-		stream?.on('close', lines.end)
-		stream?.on('error', lines.end)
+		}
+		// A stream that closes or fails without an `end` still hands on what it holds at once.
+		stream?.on('end', finish)
+		stream?.on('close', finish)
+		stream?.on('error', finish)
 	}
 }
 

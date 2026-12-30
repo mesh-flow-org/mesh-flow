@@ -329,8 +329,8 @@ export class Engine {
 	 * The last {@link outputTailLines} lines the run's runtime wrote to its stdout and stderr in the
 	 * sandbox, such as a workflow's `console.log`, read from the sandbox now. Only the sandbox of a
 	 * run that's starting or running is read: a paused one would have to be resumed, and one that's
-	 * gone took its output along. A sandbox that doesn't answer within {@link outputAnswerWithin}, such as
-	 * one that hangs, is an answer too, so whoever asks again isn't held up.
+	 * gone took its output along. A sandbox that doesn't answer within {@link outputAnswerWithin},
+	 * such as one that hangs, is an answer too, so whoever asks again isn't held up.
 	 */
 	async output(id: string, abortSignal: AbortSignal): Promise<RuntimeOutput> {
 		const record = this.get(id)
