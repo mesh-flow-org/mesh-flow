@@ -2,7 +2,7 @@ import { watchReview } from '@mesh-flow/code-repository'
 import type { ToolContext } from '@mesh-flow/core'
 import type { Duration } from '@mesh-flow/duration'
 import { stubs } from '../stubs.mts'
-import type { MergeRequestReference, ReviewItem } from '../tools/merge-request-tools.mts'
+import { mergeRequestWhere, type MergeRequestReference, type ReviewItem } from '../tools/merge-request-tools.mts'
 import type { JobFailure } from '../tools/pipeline-tools.mts'
 import { mergeRequestOf, type MergeRequest } from './merge-request.mts'
 
@@ -52,7 +52,7 @@ export async function review(
 	options: ReviewOptions = {},
 	context?: ToolContext,
 ): Promise<ReviewOutcome> {
-	const where = { site: on.site, repository: on.repository, number: on.number }
+	const where = mergeRequestWhere(on)
 	const { pipelineFailed } = handlers
 	const { state, request } = await watchReview<MergeRequest, ReviewItem, JobFailure>(
 		{

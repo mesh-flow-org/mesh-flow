@@ -68,7 +68,7 @@ const git = gitClient({
 await git.fetch('origin', ['+refs/heads/*:refs/heads/*'], { prune: true, progress: true })
 ```
 
-The header travels as `GIT_CONFIG_*` environment, so it's neither in a process list nor in `.git/config`, and the credential helper is off. Git never asks anyone for a login either: every command runs without a terminal prompt, without `GIT_ASKPASS`, `SSH_ASKPASS` or `core.askPass` (an editor's terminal sets one, and nobody answers it for the engine), and without the user's credential helpers, such as Git Credential Manager. A refused login fails the command at once, and `refusedLogin(result)` says whether that is why a `run()` failed. Only the host does this: a sandbox never holds a credential ([design section 7](../../docs/design.md#7-credentials-and-the-gateway)).
+The header travels as `GIT_CONFIG_*` environment, so it's neither in a process list nor in `.git/config`, and the credential helper is off. Only the host does this: a sandbox never holds a credential ([design section 7](../../docs/design.md#7-credentials-and-the-gateway)).
 
 ### Git never asks for a login
 

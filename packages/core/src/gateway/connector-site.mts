@@ -10,14 +10,19 @@ const declared = new Map<string, ConnectorSite>()
  * site: the engine asks for its credential or sign-in, and a run's gateway reaches only the sites
  * its app lists.
  *
+ * @param connector - The connector the site is of, such as `gitlab`.
+ * @param url - The site's URL, such as `https://gitlab.example.com`.
+ * @returns The site, its URL with the host in lower case and without a slash at the end.
+ * @throws When `url` isn't an https URL of a site (or http on this machine), such as one with a
+ * password or a query in it.
+ *
+ * @example
  * ```ts
  * export function connect(url: string): Connection {
  * 	const site = connectorSite('gitlab', url)
  * 	return connectionTo(site.url)
  * }
  * ```
- *
- * @throws When `url` isn't an http(s) URL of a site, such as one with a password or a query in it.
  */
 export function connectorSite(connector: string, url: string): ConnectorSite {
 	const site = ConnectorSite.parse({ connector, url })
