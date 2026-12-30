@@ -1,4 +1,4 @@
-import { TriggerReference } from '@mesh-flow/protocol'
+import { SiteUrl, TriggerReference } from '@mesh-flow/protocol'
 import { Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { z } from 'zod'
@@ -37,6 +37,9 @@ export interface ControlApiOptions {
 /** The body of `POST /runs/:run/answers/:request`. */
 export const AnswerBody = z.object({ value: z.unknown() }).refine((body) => 'value' in body, { message: 'An answer needs a value.' })
 
+/** What `POST /sign-ins/:connector` takes: for a connector with a session per site, which site. */
+export const SignInBody = z.object({ site: SiteUrl.optional() })
+
 /** The `after` of `GET /runs/:run/log`: how many lines of the log were read already. None means from the start. */
 export const LogCursor = z.coerce.number().int().nonnegative().default(0)
 
@@ -61,7 +64,7 @@ export const engineErrorStatus: Record<EngineErrorCode, ContentfulStatusCode> = 
  * | `GET /runs/:run/output` | the end of what the runtime wrote to its stdout and stderr, read from the sandbox while it runs: `{ sandbox: 'running', text }`, `{ sandbox: 'not-running' }`, or `{ sandbox: 'not-answering', within }` when the sandbox didn't answer in time |
  * | `POST /runs/:run/answers/:request` | answers an input request: `{ value }` |
  * | `POST /runs/:run/stop`, `/resume`, `/restart` | as the engine's methods of those names |
- * | `GET /events` | server-sent events: `run` with `{ id }` after each change to a run, `sign-in` with `{ connector }` after each change to a sign-in, `session` with `{ connector }` after its session may have changed, `building` with `{}` when a deploy starts or ends building a sandbox image, and a `heartbeat` every `streamHeartbeat` |
+ * | `GET /events` | server-sent events: `run` with `{ id }` after each change to a run, `sign-in` with `{ connector, site? }` after each change to a sign-in, `session` with `{ connector }` after its session may have changed, `building` with `{}` when a deploy starts or ends building a sandbox image, and a `heartbeat` every `streamHeartbeat` |
  * | `GET /connectors` | the connectors the engine loaded, whether each signs in, and its session where the connector can tell |
  * | `GET /sign-ins` | the sign-ins under way, with where to sign in |
  * | `POST /sign-ins/:connector` | waits until the user signed in to the connector, joining the sign-in runs wait for |
@@ -112,7 +115,8 @@ export function controlApi(engine: Engine, { deployment, afterDeploy = () => und
 	api.get('/sign-ins', (context) => context.json(engine.signIns()))
 	api.post('/sign-ins/:connector', async (context) => {
 		const connector = context.req.param('connector')
-		await engine.waitForSignIn(connector, context.req.raw.signal)
+		const { site } = SignInBody.parse(await context.req.json())
+		await engine.waitForSignIn({ connector, ...(site === undefined ? {} : { site }) }, context.req.raw.signal)
 		return context.json({ signedIn: connector })
 	})
 

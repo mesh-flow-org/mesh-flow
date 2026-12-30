@@ -11,7 +11,7 @@ import { z } from 'zod'
 export const RunRequest = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('input'), id: z.string(), question: z.string(), fields: z.record(z.string(), z.unknown()) }),
 	z.object({ kind: z.literal('wake'), id: z.string(), at: z.string() }),
-	z.object({ kind: z.literal('login'), id: z.string(), connector: z.string() }),
+	z.object({ kind: z.literal('login'), id: z.string(), connector: z.string(), site: z.string().optional() }),
 ])
 export type RunRequest = z.infer<typeof RunRequest>
 

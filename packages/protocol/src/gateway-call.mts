@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ConnectorName } from './connector-name.mts'
+import { SiteUrl } from './connector-site.mts'
 import { CompatibleModel, ModelConfiguration } from './model-provider.mts'
 import { PackageRequest } from './package-registry.mts'
 import { RequestId } from './request-id.mts'
@@ -124,6 +125,8 @@ export const CallAnswer = z.object({
 			 * sign in. The tool did nothing, so the runtime asks for a `login` and calls again.
 			 */
 			signInTo: ConnectorName.optional(),
+			/** With `signInTo`: the site of the connector to sign in to, for a connector with a session per site. */
+			signInSite: SiteUrl.optional(),
 		}),
 	]),
 })

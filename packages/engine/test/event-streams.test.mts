@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { engineEventStream } from '../src/control/engine-event-stream.mts'
 import { streamQueueLimit } from '../src/control/event-stream.mts'
 import { runEventStream } from '../src/control/run-event-stream.mts'
+import type { SignInTarget } from '../src/engine/sign-in-state.mts'
 import type { RunId } from '../src/runs/run-id.mts'
 import type { RunRecord } from '../src/runs/run-record.mts'
 
@@ -88,7 +89,7 @@ function runEvent(id: string): RuntimeEvent {
 /** A run that a test changes, with the stream route over it. */
 function followedRun() {
 	const changes = listeners<RunId>()
-	const signIns = listeners<string>()
+	const signIns = listeners<SignInTarget>()
 	const builds = listeners<undefined>()
 	let record: RunRecord | undefined = runRecord('running')
 	const events: RuntimeEvent[] = [runEvent('a')]
@@ -127,7 +128,7 @@ describe('engineEventStream', () => {
 	test("says it is ready, then which run, sign-in or connector's session changed, or an image build, with a heartbeat between", async () => {
 		// Arrange
 		const runs = listeners<RunId>()
-		const signIns = listeners<string>()
+		const signIns = listeners<SignInTarget>()
 		const sessions = listeners<string>()
 		const builds = listeners<undefined>()
 		const app = new Hono().get(
@@ -148,7 +149,7 @@ describe('engineEventStream', () => {
 		// Act
 		const [ready] = await readEvents(reader, 1)
 		runs.call(runId)
-		signIns.call('cloud')
+		signIns.call({ connector: 'cloud' })
 		sessions.call('cloud')
 		builds.call(undefined)
 		const later = await readAllUntil(reader, (text) => text.includes('event: heartbeat'))
@@ -165,7 +166,7 @@ describe('engineEventStream', () => {
 	test('stops listening when the reader goes away', async () => {
 		// Arrange
 		const runs = listeners<RunId>()
-		const signIns = listeners<string>()
+		const signIns = listeners<SignInTarget>()
 		const sessions = listeners<string>()
 		const app = new Hono().get(
 			'/events',
@@ -258,7 +259,7 @@ describe('runEventStream', () => {
 		await readEvents(reader, 2)
 
 		// Act
-		run.signIns.call('cloud')
+		run.signIns.call({ connector: 'cloud' })
 		const sent = await readEvents(reader, 1)
 		await reader.cancel()
 
@@ -314,14 +315,14 @@ describe('eventStream', () => {
 	test('ends the stream of a reader that is connected but never reads, rather than queueing without end', async () => {
 		// Arrange
 		const runs = listeners<RunId>()
-		const signIns = listeners<string>()
+		const signIns = listeners<SignInTarget>()
 		const app = new Hono().get(
 			'/events',
 			engineEventStream(
 				{
 					onRunChange: runs.onChange,
 					onSignInChange: signIns.onChange,
-					onSessionChange: signIns.onChange,
+					onSessionChange: () => undefined,
 					onBuildingChange: () => undefined,
 				},
 				duration.of('1h'),

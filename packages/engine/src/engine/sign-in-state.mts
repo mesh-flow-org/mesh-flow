@@ -10,9 +10,17 @@ export function shownSignInPrompt(prompt: SignInPrompt): ShownSignInPrompt {
 	return { url: prompt.url, code: prompt.code, expiresAt: prompt.expiresAt.toISOString() }
 }
 
+/** What the user signs in to: a connector, and for a connector with a session per site, which site. */
+export interface SignInTarget {
+	readonly connector: string
+	readonly site?: string | undefined
+}
+
 /** A sign-in under way, as `mesh-flow show` and `mesh-flow login` show it. */
 export const SignInState = z.object({
 	connector: z.string(),
+	/** The site of the connector, for a connector with a session per site. */
+	site: z.string().optional(),
 	/** Where to sign in, once the service handed out a code. */
 	prompt: ShownSignInPrompt.optional(),
 	/** Why the last try failed, when it did. Another one follows. */

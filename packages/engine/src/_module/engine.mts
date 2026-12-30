@@ -7,8 +7,16 @@
  */
 export { openDeployment, type Deployment, type DeploymentVersion } from '../app/deployment.mts'
 export { controlClient, ControlError, DeployedApp, DeployOutcome, type ControlClient, type RunAction } from '../control/control-client.mts'
-export { AnswerBody, controlApi, engineErrorStatus, LogCursor, StartRunBody, type ControlApiOptions } from '../control/control-api.mts'
-export { ShownConnector, ShownSession } from '../control/shown-connector.mts'
+export {
+	AnswerBody,
+	controlApi,
+	SignInBody,
+	engineErrorStatus,
+	LogCursor,
+	StartRunBody,
+	type ControlApiOptions,
+} from '../control/control-api.mts'
+export { ShownConnector, ShownSession, ShownSite } from '../control/shown-connector.mts'
 export {
 	connectorSettingsFileName,
 	ConnectorSetting,
@@ -24,7 +32,7 @@ export { runEventStream, type RunEventSource } from '../control/run-event-stream
 export { Engine, type CloseDeadlines, type EngineOptions, type StartRunOptions } from '../engine/engine.mts'
 export { EngineError, type EngineErrorCode } from '../engine/engine-error.mts'
 export { defaultSandboxLayout, type SandboxLayout } from '../engine/sandbox-layout.mts'
-export { SignInState } from '../engine/sign-in-state.mts'
+export { SignInState, type SignInTarget } from '../engine/sign-in-state.mts'
 export { RunId } from '../runs/run-id.mts'
 export { RunLogLine, RunLogPage } from '../runs/run-log.mts'
 export { RunApp, RunRecord, RunStatus } from '../runs/run-record.mts'

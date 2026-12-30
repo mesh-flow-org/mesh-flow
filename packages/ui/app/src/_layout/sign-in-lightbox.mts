@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { read } from '../_shared/api.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
-import { SignInState, type SignInPrompt } from '../_shared/settings.mts'
+import { signInKey, signInName, SignInState, type SignInPrompt } from '../_shared/settings.mts'
 import { isWebAddress, signInPromptLine } from '../_shared/sign-in-prompt.mts'
 import { closeUnusedSignInWindow, hasSignInWindow, onSignInWindowPrepared, openSignInWindow } from '../_shared/sign-in-window.mts'
 import { showLightbox } from './lightbox.mts'
@@ -11,9 +11,9 @@ import { showLightbox } from './lightbox.mts'
 /** A sign-in that handed out a code: where to go and what to enter. */
 type PromptedSignIn = SignInState & { readonly prompt: SignInPrompt }
 
-/** Tells one handed-out code from another: a new code for the same connector is a new prompt. */
-function promptKey({ connector, prompt }: PromptedSignIn): string {
-	return `${connector}\n${prompt.code}`
+/** Tells one handed-out code from another: a new code for the same sign-in is a new prompt. */
+function promptKey(signIn: PromptedSignIn): string {
+	return `${signInKey(signIn)}\n${signIn.prompt.code}`
 }
 
 /** Whether the sign-in handed out a code to enter. */
@@ -32,13 +32,14 @@ function isPrompted(signIn: SignInState): signIn is PromptedSignIn {
 export const SignInLightbox = component({
 	name: 'sign-in-lightbox',
 	onMount({ element, signal: abortSignal }) {
-		/** The codes whose box was closed by hand, by connector. */
+		/** The codes whose box was closed by hand, by sign-in. */
 		const closedByHand = new Map<string, Set<string>>()
-		const isClosedByHand = (signIn: PromptedSignIn) => closedByHand.get(signIn.connector)?.has(signIn.prompt.code) === true
+		const isClosedByHand = (signIn: PromptedSignIn) => closedByHand.get(signInKey(signIn))?.has(signIn.prompt.code) === true
 		let shown: { readonly key: string; readonly untilOver: AbortController } | undefined
 
 		const show = async (signIn: PromptedSignIn) => {
 			const key = promptKey(signIn)
+			const windowKey = signInKey(signIn)
 			const untilOver = new AbortController()
 			const thisOne = { key, untilOver }
 			shown = thisOne
@@ -55,20 +56,20 @@ export const SignInLightbox = component({
 				textContent: 'Open the sign-in page',
 				on: {
 					click() {
-						const isOpen = openSignInWindow(signIn.connector, signIn.prompt, untilOverAbortSignal)
+						const isOpen = openSignInWindow(windowKey, signIn.prompt, untilOverAbortSignal)
 						blocked.hidden = isOpen
 					},
 				},
 			})
 			// A window a click on Sign in opened shows this sign-in's page at once, or closes when there is none to show.
 			if (hasWebAddress) {
-				if (hasSignInWindow(signIn.connector)) openSignInWindow(signIn.connector, signIn.prompt, untilOverAbortSignal)
+				if (hasSignInWindow(windowKey)) openSignInWindow(windowKey, signIn.prompt, untilOverAbortSignal)
 			} else {
-				closeUnusedSignInWindow(signIn.connector)
+				closeUnusedSignInWindow(windowKey)
 			}
 			await showLightbox(
 				{
-					heading: `Sign in to ${signIn.connector}`,
+					heading: `Sign in to ${signInName(signIn)}`,
 					children: [
 						optional(
 							hasWebAddress,
@@ -91,9 +92,9 @@ export const SignInLightbox = component({
 				untilOverAbortSignal,
 			)
 			if (!untilOver.signal.aborted) {
-				const codes = closedByHand.get(signIn.connector) ?? new Set<string>()
+				const codes = closedByHand.get(windowKey) ?? new Set<string>()
 				codes.add(signIn.prompt.code)
-				closedByHand.set(signIn.connector, codes)
+				closedByHand.set(windowKey, codes)
 			}
 			// A box that is over already made way for the next one, which may be shown by now.
 			if (shown === thisOne) shown = undefined
@@ -116,8 +117,8 @@ export const SignInLightbox = component({
 
 		const refresh = refresher(check, abortSignal)
 		// Sign in clicked again asks to see the box again, even for a code whose box was closed by hand.
-		onSignInWindowPrepared((connector) => {
-			closedByHand.delete(connector)
+		onSignInWindowPrepared((key) => {
+			closedByHand.delete(key)
 			refresh()
 		}, abortSignal)
 		onChange((change) => {

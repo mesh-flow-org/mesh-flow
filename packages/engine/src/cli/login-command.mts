@@ -1,11 +1,13 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { duration } from '@mesh-flow/duration'
 import type { CredentialStore } from '@mesh-flow/gateway'
+import { SiteUrl } from '@mesh-flow/protocol'
 import type { Command } from 'commander'
 import type { LoadedConnector } from '../connectors/load-connectors.mts'
 import { ControlError, type ControlClient } from '../control/control-client.mts'
 import { signInFailedLine, signInPromptMessage } from '../engine/sign-in-lines.mts'
-import { shownSignInPrompt } from '../engine/sign-in-state.mts'
+import { shownSignInPrompt, type SignInTarget } from '../engine/sign-in-state.mts'
+import { signInName } from '../engine/sign-ins.mts'
 
 /** How long `mesh-flow login` waits for the approval: longer than a device code lasts. */
 const loginTimeout = duration.of('15m')
@@ -32,8 +34,9 @@ export interface LoginCommandOptions {
 }
 
 /**
- * `mesh-flow login <connector>`: signs in to the service of a connector the user added, such as
- * `aws`, and keeps the session in the gateway's credential store, so runs don't have to ask. When an
+ * `mesh-flow login <connector> [site]`: signs in to the service of a connector the user added, such
+ * as `aws`, or to one site of a connector with a session per site, such as one GitLab, and keeps the
+ * session in the gateway's credential store, so runs don't have to ask. When an
  * engine serves, it joins the engine's sign-in, so runs waiting for one share its code and go on.
  * Waits until the user approves in the browser; Ctrl+C stops waiting.
  */
@@ -47,7 +50,10 @@ export function addLoginCommand(program: Command, options: LoginCommandOptions):
 		.command('login')
 		.description("Signs in to a connector's service, such as aws, and keeps the session on this machine.")
 		.argument('<connector>', 'the connector, by name, such as aws')
-		.action(async (name: string) => {
+		.argument('[site]', 'for a connector with a session per site, which one, such as https://gitlab.example.com')
+		.action(async (connector: string, site: string | undefined) => {
+			const target: SignInTarget = { connector, ...(site === undefined ? {} : { site: siteOf(site) }) }
+			const what = signInName(target)
 			const stop = new AbortController()
 			const interrupt = () => {
 				stop.abort(new Error('Stopped waiting for the sign-in.'))
@@ -55,9 +61,9 @@ export function addLoginCommand(program: Command, options: LoginCommandOptions):
 			process.once('SIGINT', interrupt)
 			try {
 				const abortSignal = AbortSignal.any([stop.signal, loginTimeout.toAbortSignal()])
-				const joined = await signInThroughEngine(options.engine(), name, log, abortSignal)
-				if (!joined) await signInHere(options, name, log, abortSignal)
-				log(`Signed in to ${name}.`)
+				const joined = await signInThroughEngine(options.engine(), target, log, abortSignal)
+				if (!joined) await signInHere(options, target, log, abortSignal)
+				log(`Signed in to ${what}.`)
 			} finally {
 				process.off('SIGINT', interrupt)
 			}
@@ -77,21 +83,24 @@ const notFoundStatus = 404
  */
 async function signInThroughEngine(
 	engine: EngineSignIns,
-	name: string,
+	target: SignInTarget,
 	log: (line: string) => void,
 	abortSignal: AbortSignal,
 ): Promise<boolean> {
+	const what = signInName(target)
 	try {
 		await engine.signIns(abortSignal)
 	} catch (error) {
 		if (error instanceof ControlError && error.status === undefined) return false
 		throw error
 	}
-	const signedIn = engine.waitForSignIn(name, abortSignal).then(
+	const signedIn = engine.waitForSignIn(target, abortSignal).then(
 		() => true,
 		(error: unknown) => {
 			if (!(error instanceof ControlError) || error.status !== notFoundStatus) throw error
-			log(`The engine that serves doesn't sign in to ${name}; signing in here. Restart it to load the connector.`)
+			log(
+				`The engine that serves doesn't sign in to ${what}; signing in here. Restart it to load the connector, or deploy the app that declares the site.`,
+			)
 			return false
 		},
 	)
@@ -104,13 +113,15 @@ async function signInThroughEngine(
 		looked.catch(() => undefined)
 		const settled = await Promise.race([signedIn, looked])
 		if (settled !== notYet) return settled
-		const signIn = (await engine.signIns(abortSignal)).find((candidate) => candidate.connector === name)
+		const signIn = (await engine.signIns(abortSignal)).find(
+			(candidate) => candidate.connector === target.connector && candidate.site === target.site,
+		)
 		const prompt = signIn?.prompt
 		if (prompt !== undefined && prompt.code !== shownCode) {
 			shownCode = prompt.code
-			log(signInPromptMessage(name, prompt))
+			log(signInPromptMessage(what, prompt))
 		}
-		if (signIn?.error !== undefined && signIn.error !== shownError) log(signInFailedLine(name, signIn.error))
+		if (signIn?.error !== undefined && signIn.error !== shownError) log(signInFailedLine(what, signIn.error))
 		shownError = signIn?.error
 	}
 }
@@ -118,10 +129,11 @@ async function signInThroughEngine(
 /** Signs in with the connector's own sign-in, in this process, when no engine serves. */
 async function signInHere(
 	options: LoginCommandOptions,
-	name: string,
+	target: SignInTarget,
 	log: (line: string) => void,
 	abortSignal: AbortSignal,
 ): Promise<void> {
+	const name = target.connector
 	const credentials = await options.credentials(abortSignal)
 	const connectors = await options.connectors(credentials, abortSignal)
 	const connector = connectors.find((candidate) => candidate.name === name)
@@ -132,8 +144,16 @@ async function signInHere(
 	if (connector.signIn === undefined) throw new Error(`Connector ${name} has nothing to sign in to.`)
 	await connector.signIn({
 		show: (prompt) => {
-			log(signInPromptMessage(name, shownSignInPrompt(prompt)))
+			log(signInPromptMessage(signInName(target), shownSignInPrompt(prompt)))
 		},
 		abortSignal,
+		...(target.site === undefined ? {} : { site: target.site }),
 	})
+}
+
+/** The site the user typed, as connectors and the engine name it, or why it isn't one. */
+function siteOf(typed: string): string {
+	const parsed = SiteUrl.safeParse(typed)
+	if (!parsed.success) throw new Error(`${typed} isn't a site: give its address, such as https://gitlab.example.com.`)
+	return parsed.data
 }

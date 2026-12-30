@@ -62,6 +62,6 @@ export {
 	type MissingSettingsOptions,
 	type ToolDefinition,
 } from '../tools/host-tool.mts'
-export { loginCommand, SignInNeededError, signInOf } from '../tools/sign-in-needed.mts'
+export { loginCommand, SignInNeededError, signInOf, type SignInNeededOptions, type SignInTarget } from '../tools/sign-in-needed.mts'
 export { replaceFile, type ReplaceFileOptions } from '../files/replace-file.mts'
 export { untilAborted } from '../until-aborted.mts'

@@ -92,6 +92,39 @@ describe('mesh-flow login', () => {
 		expect(login).not.toHaveBeenCalled()
 	})
 
+	test("joins the engine's sign-in to one site of a connector, and only shows that site's code", async () => {
+		// Arrange
+		const site = 'https://forge.example.com'
+		const otherSite: SignInState = {
+			connector: 'forge',
+			site: 'https://forge.example.org',
+			prompt: { ...prompt, code: 'WXYZ', expiresAt: prompt.expiresAt.toISOString() },
+		}
+		const shown: SignInState = { connector: 'forge', site, prompt: { ...prompt, expiresAt: prompt.expiresAt.toISOString() } }
+		const { promise: approved, resolve: approve } = Promise.withResolvers<undefined>()
+		const signIns = vi.fn(() => Promise.resolve([otherSite, shown]))
+		const waitForSignIn = vi.fn<EngineSignIns['waitForSignIn']>(() => approved)
+		const engine: EngineSignIns = { signIns, waitForSignIn }
+		const { program, lines } = await loginProgram(() => [], engine)
+
+		// Act
+		const loggingIn = program.parseAsync(['login', 'forge', `${site}/`], { from: 'user' })
+		await vi.waitFor(
+			() => {
+				expect(signIns.mock.calls.length).toBeGreaterThan(2)
+			},
+			{ timeout: waitForPolls.to('ms') },
+		)
+		approve(undefined)
+		await loggingIn
+
+		// Assert
+		expect(waitForSignIn.mock.calls[0]?.[0]).toEqual({ connector: 'forge', site })
+		expect(lines.filter((line) => line.includes(prompt.code))).toHaveLength(1)
+		expect(lines.some((line) => line.includes('WXYZ'))).toBe(false)
+		expect(lines.at(-1)).toBe(`Signed in to forge at ${site}.`)
+	})
+
 	test("shows why the engine's sign-in failed, once for each new reason", async () => {
 		// Arrange
 		const failed: SignInState = { connector: 'cloud', error: 'The AWS settings are missing.' }

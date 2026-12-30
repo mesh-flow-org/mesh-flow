@@ -4,7 +4,7 @@ import { Table } from '../_layout/table.mts'
 import { read, type Answer } from '../_shared/api.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
-import { SignInState } from '../_shared/settings.mts'
+import { signInName, SignInState } from '../_shared/settings.mts'
 import { signInLink } from '../_shared/sign-in-prompt.mts'
 import styles from './settings.css'
 
@@ -22,11 +22,12 @@ export const SignInsUnderWay = component({
 			return signInLink(element, prompt.url)
 		}
 
-		const signInRow = ({ connector, prompt, error }: SignInState) =>
-			element('tr', {
+		const signInRow = (signIn: SignInState) => {
+			const { prompt, error } = signIn
+			return element('tr', {
 				children: [
 					element('td', {
-						textContent: connector,
+						textContent: signInName(signIn),
 					}),
 					element('td', {
 						children: signInAt(prompt),
@@ -47,6 +48,7 @@ export const SignInsUnderWay = component({
 					}),
 				],
 			})
+		}
 
 		const signInsView = (underWay: Answer<SignInState[]>) => {
 			if (!underWay.ok || underWay.value.length === 0)

@@ -2,6 +2,7 @@ import type { Duration } from '@mesh-flow/duration'
 import type { RuntimeEvent } from '@mesh-flow/protocol'
 import type { Context } from 'hono'
 import { EngineError } from '../engine/engine-error.mts'
+import type { SignInTarget } from '../engine/sign-in-state.mts'
 import type { RunId } from '../runs/run-id.mts'
 import type { RunRecord } from '../runs/run-record.mts'
 import { eventStream, streamHeartbeat } from './event-stream.mts'
@@ -12,7 +13,7 @@ export interface RunEventSource {
 	readonly find: (id: string) => RunRecord | undefined
 	readonly events: (id: string) => Promise<RuntimeEvent[]>
 	readonly onRunChange: (listener: (run: RunId) => void, abortSignal: AbortSignal) => void
-	readonly onSignInChange: (listener: (connector: string) => void, abortSignal: AbortSignal) => void
+	readonly onSignInChange: (listener: (target: SignInTarget) => void, abortSignal: AbortSignal) => void
 	/** Calls `listener` when a deploy starts or ends building a sandbox image, until `abortSignal` aborts. */
 	readonly onBuildingChange: (listener: () => void, abortSignal: AbortSignal) => void
 }
@@ -21,7 +22,7 @@ export interface RunEventSource {
  * `GET /runs/:run/events` asked for as `text/event-stream`: one run as it goes, so its view needs
  * no other stream. `run` with the record first, and again after each change to it; `run-event` with
  * each event the runtime sent, numbered from 1 as the stream's id, so a reader that connects again
- * with `Last-Event-ID` gets only the events after it; `sign-in` with `{ connector }` after each
+ * with `Last-Event-ID` gets only the events after it; `sign-in` with `{ connector, site? }` after each
  * change to a sign-in, which the run may wait on; `building` with `{}` when a deploy starts or ends
  * building a sandbox image, when the run can't start or continue; and a `heartbeat` every
  * `streamHeartbeat`. The stream ends when the run is removed.
@@ -69,8 +70,8 @@ export function runEventStream(source: RunEventSource, heartbeat: Duration = str
 			source.onRunChange((changed) => {
 				if (changed === id) void check()
 			}, closed)
-			source.onSignInChange((connector) => {
-				void send({ event: 'sign-in', data: { connector } })
+			source.onSignInChange((target) => {
+				void send({ event: 'sign-in', data: target })
 			}, closed)
 			source.onBuildingChange(() => {
 				void send({ event: 'building', data: {} })

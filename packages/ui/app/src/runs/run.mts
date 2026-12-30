@@ -273,8 +273,8 @@ export const RunPage = component<RunPageOptions>({
 					draw()
 				},
 				'sign-in': (data) => {
-					const sent = z.object({ connector: z.string() }).safeParse(data)
-					announce(sent.success ? { kind: 'sign-in', connector: sent.data.connector } : { kind: 'all' })
+					const sent = z.object({ connector: z.string(), site: z.string().optional() }).safeParse(data)
+					announce(sent.success ? { kind: 'sign-in', connector: sent.data.connector, site: sent.data.site } : { kind: 'all' })
 				},
 				building: () => {
 					announce({ kind: 'building' })

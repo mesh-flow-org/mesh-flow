@@ -323,6 +323,20 @@ const listBuckets = (credentials: CredentialStore) =>
 export const connector = connectorHost('cloud', ({ credentials }) => [listBuckets(credentials)])
 ```
 
+A connector with a session per site, such as one per GitLab an app connects to, names the site the run has to sign in to. The engine then runs `signIn` with that `site` in its context, keeps one sign-in per site, and asks `session` once per site, with the site as its third argument. A site has to be one the run's app declares, or one of the connector's own `sites`:
+
+```ts
+import { declaredSite, hostTool, SignInNeededError } from '@mesh-flow/gateway'
+import { projectsDefinition, projectsOf } from './tools/projects.mts'
+
+const listProjects = hostTool(projectsDefinition, async (input, context) => {
+	const site = declaredSite(context, 'forge', input.site)
+	const session = await context.credentials.get(`forge/${new URL(site).host}/session`, context.abortSignal)
+	if (session === undefined) throw new SignInNeededError('forge', undefined, { site })
+	return projectsOf(site, session, context.abortSignal)
+})
+```
+
 ## Endpoints and tokens
 
 ```ts

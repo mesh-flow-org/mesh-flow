@@ -11,14 +11,23 @@ export const ShownSession = z.discriminatedUnion('status', [
 ])
 export type ShownSession = z.infer<typeof ShownSession>
 
+/** A site of a connector with a session per site, such as one GitLab, with its session where the connector can tell. */
+export const ShownSite = z.object({
+	url: z.string(),
+	session: ShownSession.optional(),
+})
+export type ShownSite = z.infer<typeof ShownSite>
+
 /**
  * A connector the engine loaded, as the control API shows it: its name, its package, whether it
- * signs in, and its session, for a connector that signs in and can tell.
+ * signs in, and its session, for a connector that signs in and can tell. A connector with sites,
+ * its own or ones the deployed app declares, has a session per site in `sites` instead.
  */
 export const ShownConnector = z.object({
 	name: z.string(),
 	package: z.string(),
 	signsIn: z.boolean(),
 	session: ShownSession.optional(),
+	sites: z.array(ShownSite).optional(),
 })
 export type ShownConnector = z.infer<typeof ShownConnector>

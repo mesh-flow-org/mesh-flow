@@ -42,6 +42,42 @@ describe('connectorSessionsOf', () => {
 		])
 	})
 
+	test('lists a session per site for a connector with sites, its own and those the app declares', async ({ abortSignal }) => {
+		// Arrange
+		const asked: (string | undefined)[] = []
+		const forge: SessionConnector = {
+			...signingIn('forge', (_abortSignal, site) => {
+				asked.push(site)
+				return Promise.resolve({ status: site === 'https://forge.example.com' ? 'signed-in' : 'sign-in-needed' })
+			}),
+			sites: ['https://forge.example.com'],
+		}
+		const sessions = connectorSessionsOf([forge, signingIn('cloud', () => Promise.resolve({ status: 'signed-in' }))])
+		const declared = [
+			{ connector: 'forge', url: 'https://forge.example.org' },
+			{ connector: 'forge', url: 'https://forge.example.com' },
+			{ connector: 'tracker', url: 'https://tracker.example.com' },
+		]
+
+		// Act
+		const listed = await sessions.list(abortSignal, declared)
+
+		// Assert
+		expect(listed).toEqual([
+			{
+				name: 'forge',
+				package: '@team/forge',
+				signsIn: true,
+				sites: [
+					{ url: 'https://forge.example.com', session: { status: 'signed-in' } },
+					{ url: 'https://forge.example.org', session: { status: 'sign-in-needed' } },
+				],
+			},
+			{ name: 'cloud', package: '@team/cloud', signsIn: true, session: { status: 'signed-in' } },
+		])
+		expect(asked).toEqual(['https://forge.example.com', 'https://forge.example.org'])
+	})
+
 	test("says why a connector couldn't tell, and lists the others", async ({ abortSignal }) => {
 		// Arrange
 		const sessions = connectorSessionsOf(

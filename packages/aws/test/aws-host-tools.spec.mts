@@ -42,7 +42,7 @@ describe('AWS host tools', () => {
 
 		// Assert
 		const error: unknown = await checking?.catch((caught: unknown) => caught)
-		expect(signInOf(error)).toBe('aws')
+		expect(signInOf(error)).toEqual({ connector: 'aws' })
 	})
 
 	test('checkSession answers once there is a session', async () => {

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ConnectorName } from './connector-name.mts'
+import { SiteUrl } from './connector-site.mts'
 import { RequestId } from './request-id.mts'
 
 /**
@@ -28,12 +29,15 @@ export type WakeRequest = z.infer<typeof WakeRequest>
 /**
  * The runtime waits until the user signed in to a connector's service again, because a host tool
  * answered that it needs a session. The engine runs the connector's sign-in, shows where to sign
- * in, and answers once the user approved; the runtime then calls the tool again.
+ * in, and answers once the user approved; the runtime then calls the tool again. With `site`, the
+ * sign-in is to that site of the connector, such as one GitLab of several: each has a session of
+ * its own.
  */
 export const LoginRequest = z.object({
 	kind: z.literal('login'),
 	id: RequestId,
 	connector: ConnectorName,
+	site: SiteUrl.optional(),
 })
 export type LoginRequest = z.infer<typeof LoginRequest>
 

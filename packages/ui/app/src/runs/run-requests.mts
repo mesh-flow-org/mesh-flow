@@ -6,7 +6,7 @@ import { read, send } from '../_shared/api.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { answerSchemaOf, RunRecord, runPath, type RunRequest } from '../_shared/runs.mts'
-import { SignInState } from '../_shared/settings.mts'
+import { isSignInTo, signInName, SignInState } from '../_shared/settings.mts'
 import { shownTime } from '../_shared/shown-time.mts'
 import { signInPromptLine } from '../_shared/sign-in-prompt.mts'
 import { ConnectorsRoute } from '../settings/_routes.mts'
@@ -57,7 +57,7 @@ export const RunRequestView = component<RunRequestOptions>({
 		append(
 			element('p', {
 				children: [
-					`Sign in to ${request.connector}. The run goes on once you did. `,
+					`Sign in to ${signInName(request)}. The run goes on once you did. `,
 					create(Link, {
 						href: href.for(ConnectorsRoute),
 						children: 'All sign-ins',
@@ -68,7 +68,7 @@ export const RunRequestView = component<RunRequestOptions>({
 		)
 		const showPrompt = async () => {
 			const signIns = await read('/engine/sign-ins', z.array(SignInState), abortSignal)
-			const state = signIns.ok ? signIns.value.find(({ connector }) => connector === request.connector) : undefined
+			const state = signIns.ok ? signIns.value.find(isSignInTo(request)) : undefined
 			if (state?.prompt === undefined) return
 			where.replaceChildren(...signInPromptLine(element, state.prompt))
 		}

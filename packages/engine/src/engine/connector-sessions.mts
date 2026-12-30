@@ -1,14 +1,18 @@
 import { duration, type Duration } from '@mesh-flow/duration'
 import type { ConnectorSession } from '@mesh-flow/gateway'
+import type { ConnectorSite } from '@mesh-flow/protocol'
 import { abortable } from '@mesh-flow/sandbox'
 import type { LoadedConnector } from '../connectors/load-connectors.mts'
-import type { ShownConnector, ShownSession } from '../control/shown-connector.mts'
+import type { ShownConnector, ShownSession, ShownSite } from '../control/shown-connector.mts'
 import { messageOf } from '../errors.mts'
 
 /** The connectors the engine loaded, with their sessions, for views such as the UI's connectors page. */
 export interface ConnectorSessions {
-	/** Each connector, with its session where the connector can tell, asked of every connector at once. */
-	readonly list: (abortSignal: AbortSignal) => Promise<ShownConnector[]>
+	/**
+	 * Each connector, with its session where the connector can tell, asked of every connector at
+	 * once. A connector with sites, its own or ones in `declared`, has a session per site.
+	 */
+	readonly list: (abortSignal: AbortSignal, declared?: readonly ConnectorSite[]) => Promise<ShownConnector[]>
 	/**
 	 * Calls `listener` with a connector's name each time its session may have changed, until
 	 * `abortSignal` aborts: a sign-in finished, or its work found the session over.
@@ -17,7 +21,7 @@ export interface ConnectorSessions {
 }
 
 /** What {@link connectorSessionsOf} shows of a loaded connector. */
-export type SessionConnector = Pick<LoadedConnector, 'name' | 'package' | 'signIn' | 'session' | 'onSessionChange'>
+export type SessionConnector = Pick<LoadedConnector, 'name' | 'package' | 'signIn' | 'session' | 'sites' | 'onSessionChange'>
 
 /**
  * How long a connector may take to say whether it is signed in, unless told otherwise: it may ask
@@ -49,15 +53,28 @@ export function connectorSessionsOf(
 		}
 	}
 
-	const shown = async ({ name, package: from, signIn, session }: SessionConnector, abortSignal: AbortSignal): Promise<ShownConnector> => ({
-		name,
-		package: from,
-		signsIn: signIn !== undefined,
-		...(signIn === undefined || session === undefined ? {} : { session: await shownSession(name, session, abortSignal) }),
+	const shownSite = async ({ name, signIn, session }: SessionConnector, url: string, abortSignal: AbortSignal): Promise<ShownSite> => ({
+		url,
+		...(signIn === undefined || session === undefined
+			? {}
+			: { session: await shownSession(`${name} at ${url}`, (checkAbortSignal) => session(checkAbortSignal, url), abortSignal) }),
 	})
 
+	const shown = async (
+		connector: SessionConnector,
+		declared: readonly ConnectorSite[],
+		abortSignal: AbortSignal,
+	): Promise<ShownConnector> => {
+		const { name, package: from, signIn, session } = connector
+		const listed = { name, package: from, signsIn: signIn !== undefined }
+		const sites = sitesOf(connector, declared)
+		if (sites.length > 0) return { ...listed, sites: await Promise.all(sites.map((url) => shownSite(connector, url, abortSignal))) }
+		if (signIn === undefined || session === undefined) return listed
+		return { ...listed, session: await shownSession(name, session, abortSignal) }
+	}
+
 	return Object.freeze<ConnectorSessions>({
-		list: (abortSignal) => Promise.all(connectors.map((connector) => shown(connector, abortSignal))),
+		list: (abortSignal, declared = []) => Promise.all(connectors.map((connector) => shown(connector, declared, abortSignal))),
 		onChange: (listener, abortSignal) => {
 			for (const { name, onSessionChange } of connectors)
 				onSessionChange?.(() => {
@@ -65,4 +82,9 @@ export function connectorSessionsOf(
 				}, abortSignal)
 		},
 	})
+}
+
+/** The sites of `connector`: its own, then those `declared` for it, each once. */
+function sitesOf({ name, sites = [] }: SessionConnector, declared: readonly ConnectorSite[]): string[] {
+	return [...new Set([...sites, ...declared.flatMap(({ connector, url }) => (connector === name ? [url] : []))])]
 }

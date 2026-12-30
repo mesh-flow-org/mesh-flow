@@ -633,6 +633,42 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(signedOut).toContain('Sign-in needed')
 	})
 
+	test('shows a row per site of a connector with sites, and signs in to the site whose button was clicked', async ({ browser }) => {
+		// Arrange
+		const companySite = 'https://forge.example.com'
+		const otherSite = 'https://forge.example.org'
+		const { page, url, engine } = await openUi(browser, {
+			connectors: [
+				{
+					name: 'forge',
+					package: '@team/forge',
+					signsIn: true,
+					sites: [
+						{ url: companySite, session: { status: 'signed-in' } },
+						{ url: otherSite, session: { status: 'sign-in-needed' } },
+					],
+				},
+			],
+		})
+		const otherRow = page.getByRole('row', { name: new RegExp(otherSite.replaceAll('.', '\\.')) })
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL('/settings/connectors/', url).href)
+		await otherRow.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
+		const companyRow = await page.getByRole('row', { name: new RegExp(companySite.replaceAll('.', '\\.')) }).textContent()
+		await otherRow.getByRole('button', { name: 'Sign in', exact: true }).click()
+		engine.setSignIns([{ connector: 'forge', site: otherSite, prompt: awsPrompt }])
+		const heading = page.getByRole('heading', { name: `Sign in to forge at ${otherSite}` })
+		await heading.waitFor()
+		engine.setSignIns([])
+		await page.getByText(`Signed in to forge at ${otherSite}.`).waitFor()
+
+		// Assert
+		expect(companyRow).toContain('Signed in')
+		expect(await heading.count()).toBe(0)
+	})
+
 	test.for([
 		{ shown: 'the overview', at: '/' },
 		{ shown: "a run's page", at: `/runs/${standInRunId(1)}/` },

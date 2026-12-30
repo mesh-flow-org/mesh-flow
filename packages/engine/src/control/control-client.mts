@@ -4,7 +4,7 @@ import { MissingSetting } from '@mesh-flow/gateway'
 import { AppManifest, RuntimeEvent, type TriggerReference } from '@mesh-flow/protocol'
 import { z } from 'zod'
 import type { DeployOptions } from '../app/deployment.mts'
-import { SignInState } from '../engine/sign-in-state.mts'
+import { SignInState, type SignInTarget } from '../engine/sign-in-state.mts'
 import { hasErrorCode } from '../errors.mts'
 import { RunLogPage } from '../runs/run-log.mts'
 import { RunRecord } from '../runs/run-record.mts'
@@ -75,8 +75,8 @@ export interface ControlClient {
 	connectors(abortSignal: AbortSignal): Promise<ShownConnector[]>
 	/** The sign-ins under way, with where to sign in. */
 	signIns(abortSignal: AbortSignal): Promise<SignInState[]>
-	/** Waits until the user signed in to `connector`, joining the sign-in runs wait for. */
-	waitForSignIn(connector: string, abortSignal: AbortSignal): Promise<void>
+	/** Waits until the user signed in to `target`, joining the sign-in runs wait for. */
+	waitForSignIn(target: SignInTarget, abortSignal: AbortSignal): Promise<void>
 	/** The deployed app's current version, or nothing before the first deploy. */
 	app(abortSignal: AbortSignal): Promise<DeployedApp | undefined>
 	/** The settings the app's current version still needs before it can run. Empty when it can. */
@@ -127,8 +127,9 @@ export function controlClient(socketPath: string): ControlClient {
 			openStream(socketPath, `${runPath(run)}/events`, runStreamHeaders(lastEventId), abortSignal),
 		connectors: (abortSignal) => call(socketPath, z.array(ShownConnector), 'GET', '/connectors', undefined, abortSignal),
 		signIns: (abortSignal) => call(socketPath, z.array(SignInState), 'GET', '/sign-ins', undefined, abortSignal),
-		waitForSignIn: async (connector, abortSignal) => {
-			await call(socketPath, z.object({ signedIn: z.string() }), 'POST', `/sign-ins/${encodeURIComponent(connector)}`, {}, abortSignal)
+		waitForSignIn: async ({ connector, site }, abortSignal) => {
+			const body = site === undefined ? {} : { site }
+			await call(socketPath, z.object({ signedIn: z.string() }), 'POST', `/sign-ins/${encodeURIComponent(connector)}`, body, abortSignal)
 		},
 		app: async (abortSignal) => (await call(socketPath, DeployedApp.nullable(), 'GET', '/app', undefined, abortSignal)) ?? undefined,
 		missingSettings: (abortSignal) => call(socketPath, z.array(MissingSetting), 'GET', '/app/missing', undefined, abortSignal),
