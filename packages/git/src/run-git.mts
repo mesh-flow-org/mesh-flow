@@ -39,6 +39,29 @@ const forceKillAfter = duration.of('2s')
 const maxOutputBytes = 16 * 1024 * 1024
 
 /**
+ * Inherited variables that make git ask a program for a user name or password, such as the one
+ * an editor's terminal sets so git asks in the editor. Nobody answers it for the engine, so git
+ * would wait forever. Left out of git's environment, whatever their case on Windows.
+ */
+const askingVariables = new Set(['GIT_ASKPASS', 'SSH_ASKPASS'])
+
+/**
+ * What every git call runs with, so git never asks anyone for anything: no terminal prompt, no
+ * Git Credential Manager window. A refused login fails the call at once instead.
+ */
+const neverAskEnvironment = {
+	GIT_TERMINAL_PROMPT: '0',
+	GCM_INTERACTIVE: 'never',
+}
+
+/**
+ * Config before every command, for the same reason: an empty `core.askPass` also stops git from
+ * falling back to `SSH_ASKPASS`, and an empty `credential.helper` drops every helper the user's
+ * config has, such as Git Credential Manager. Credentials come from the caller's `environment`.
+ */
+const neverAskConfig = ['-c', 'core.askPass=', '-c', 'credential.helper=']
+
+/**
  * Runs `git <args>`: the one place that spawns git. A non-zero exit comes back as `ok: false`,
  * so callers branch on it; everything else (git missing, a stop) rejects. Git runs in a process
  * group of its own, which is what a stop goes to: killing git alone leaves `git-remote-https`
@@ -47,9 +70,10 @@ const maxOutputBytes = 16 * 1024 * 1024
 export async function runGit(commandArguments: readonly string[], options: RunGitOptions): Promise<GitResult> {
 	const { abortSignal } = options
 	abortSignal.throwIfAborted()
-	const subprocess = execa('git', commandArguments, {
+	const subprocess = execa('git', [...neverAskConfig, ...commandArguments], {
 		cwd: options.workingDirectory,
-		env: { GIT_TERMINAL_PROMPT: '0', ...options.environment },
+		env: { ...inheritedEnvironment(), ...neverAskEnvironment, ...options.environment },
+		extendEnv: false,
 		stdin: 'ignore',
 		maxBuffer: maxOutputBytes,
 		reject: false,
@@ -92,6 +116,11 @@ export async function runGit(commandArguments: readonly string[], options: RunGi
 	} finally {
 		abortSignal.removeEventListener('abort', stop)
 	}
+}
+
+/** The engine's environment without the variables that make git ask a program for a login. */
+function inheritedEnvironment(): Record<string, string | undefined> {
+	return Object.fromEntries(Object.entries(process.env).filter(([name]) => !askingVariables.has(name.toUpperCase())))
 }
 
 /** Hands what git writes to `output`, a line at a time, one splitter per stream so their lines don't mix. */

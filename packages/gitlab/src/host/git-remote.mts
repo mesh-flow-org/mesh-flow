@@ -15,6 +15,7 @@ export interface GitRemoteOptions {
 export function gitRemote(options: GitRemoteOptions): GitRemote {
 	return sharedGitRemote({
 		directory: options.directory,
+		codeHost: 'GitLab',
 		remoteUrl: options.remoteUrl ?? (async (project, context) => `${(await readSite(context)).url}/${project}.git`),
 		// The path's segments were checked by `ProjectPath`: none is `.` or `..`. GitLab ignores case in
 		// paths, so `Team/Api` and `team/api` share one clone, and one call at a time.

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
@@ -236,7 +236,50 @@ describe('gitRemote', () => {
 		// Assert
 		expect(seen[0]).toBe(`Basic ${Buffer.from(`x-access-token:${testToken}`).toString('base64')}`)
 	})
+
+	test("fails a fetch whose login GitHub refuses at once, saying what to check, also in an editor's terminal", async () => {
+		// Arrange
+		const editorAsks = path.join(await temporaryDirectory(), 'askpass.sh')
+		await writeFile(editorAsks, '#!/bin/sh\nsleep 60\n')
+		await chmod(editorAsks, 0o755)
+		vi.stubEnv('GIT_ASKPASS', editorAsks)
+		onTestFinished(() => {
+			vi.unstubAllEnvs()
+		})
+		const server = await refusingServer()
+		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${server}/team/app.git` })
+
+		// Act
+		const fetching = host.fetchBundle('team/app', 'fix/1', context())
+
+		// Assert
+		await expect(settlesWithin(fetching, reachesRemoteWithin)).rejects.toThrow(
+			"Logging in to GitHub for team/app was refused. Check the address of GitHub, that team/app is the repository's path there, and that the token can read it.",
+		)
+	})
 })
+
+/** An HTTP server that answers every request with a 401 that asks for Basic credentials. */
+async function refusingServer(): Promise<string> {
+	const server: Server = createServer((_request, response) => {
+		response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="test"' }).end()
+	})
+	await new Promise<void>((resolve) => {
+		server.listen(0, '127.0.0.1', resolve)
+	})
+	onTestFinished(
+		() =>
+			new Promise<void>((resolve) => {
+				server.close(() => {
+					resolve()
+				})
+				server.closeAllConnections()
+			}),
+	)
+	const address = server.address()
+	if (address === null || typeof address === 'string') throw new Error('No port.')
+	return `http://127.0.0.1:${String(address.port)}`
+}
 
 /** An HTTP server that takes every request and never answers it, reporting the `Authorization` header it saw. */
 async function hangingServer(onRequest: (authorization: string) => void = () => undefined): Promise<string> {

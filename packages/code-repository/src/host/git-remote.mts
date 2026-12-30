@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { oneAtATime, type HostToolContext } from '@mesh-flow/gateway'
-import { gitClient, type GitClient } from '@mesh-flow/git'
+import { commandFailed, gitClient, refusedLogin, type GitClient, type GitCommand } from '@mesh-flow/git'
 import { withScratchFile } from '../scratch-file.mts'
 
 /** Where the host clones live and how it reaches the code host over git. */
@@ -18,6 +18,8 @@ export interface GitRemoteOptions {
 	readonly cloneSegments: (repository: string) => readonly string[]
 	/** Git's environment for a call, which carries the credential, such as `basicAuthHeaderEnvironment`. */
 	readonly credentialEnvironment: (context: HostToolContext) => Promise<Readonly<Record<string, string>>>
+	/** The code host's name in an error, such as `GitLab`. Default: `the code host`. */
+	readonly codeHost?: string
 }
 
 /** A repository's clone on the host, kept between calls, that pushes and fetches with the credential. */
@@ -49,6 +51,28 @@ const logWaitingAfter = duration.of('1s')
 
 /** Clones on the host for every repository, under `options.directory`. */
 export function gitRemote(options: GitRemoteOptions): GitRemote {
+	const codeHost = options.codeHost ?? 'the code host'
+
+	/**
+	 * Runs a fetch or push with the remote. A refused login says what to check: git's own
+	 * "could not read Username" doesn't tell anyone that the address, path or token is wrong.
+	 */
+	async function withRemote(command: GitCommand, repository: string, access: 'read' | 'push to'): Promise<void> {
+		const result = await command.run()
+		if (result.ok) return
+		if (!refusedLogin(result)) throw commandFailed(command.commandArguments, result)
+		throw new Error(
+			`Logging in to ${codeHost} for ${repository} was refused. Check the address of ${codeHost}, that ${repository} ` +
+				`is the repository's path there, and that the token can ${access} it.`,
+			{ cause: commandFailed(command.commandArguments, result) },
+		)
+	}
+
+	/** Makes the clone's branches equal to the remote's. */
+	function mirror(git: GitClient, repository: string): Promise<void> {
+		return withRemote(git.fetch(origin, [mirrorRefspec], { prune: true, progress: true }), repository, 'read')
+	}
+
 	function cloneOf(repository: string): string {
 		const segments = [...options.cloneSegments(repository)]
 		const last = segments.pop()
@@ -110,7 +134,7 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 	return Object.freeze<GitRemote>({
 		fetchBundle: (repository, branch, context) =>
 			withClone(repository, context, async (git) => {
-				await mirror(git)
+				await mirror(git, repository)
 				await git.remoteSetHead(origin)
 				const defaultBranch = await git.defaultBranch(origin)
 				const exists = branch !== defaultBranch && (await git.hasLocalBranch(branch))
@@ -124,24 +148,19 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 		pushBundle: (repository, branch, bundle, context) =>
 			withClone(repository, context, async (git) => {
 				// The bundle holds only what the sandbox's checkout had not pushed yet, so the clone needs the rest first.
-				await mirror(git)
+				await mirror(git, repository)
 				const head = await withScratchFile('push.bundle', async (file) => {
 					await writeFile(file, bundle)
 					const expected = await bundleHead(git, file, branch)
 					await git.fetch(file, [`+refs/heads/${branch}:refs/heads/${branch}`], { quiet: true })
 					return expected
 				})
-				await git.push(origin, [`refs/heads/${branch}:refs/heads/${branch}`], { quiet: true })
+				await withRemote(git.push(origin, [`refs/heads/${branch}:refs/heads/${branch}`], { quiet: true }), repository, 'push to')
 				const pushed = (await git.revParse(`refs/heads/${branch}`)).stdout.trim()
 				if (pushed !== head) throw new Error(`Pushing ${branch} of ${repository} left it at ${pushed}, not at the bundle's ${head}.`)
 				return pushed
 			}),
 	})
-}
-
-/** Makes the clone's branches equal to the remote's. */
-async function mirror(git: GitClient): Promise<void> {
-	await git.fetch(origin, [mirrorRefspec], { prune: true, progress: true })
 }
 
 /** The commit a bundle says `branch` is at. */

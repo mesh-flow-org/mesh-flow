@@ -1,8 +1,8 @@
 /**
  * The environment that makes git send a Basic authorization header to HTTPS remotes. Through
  * `GIT_CONFIG_*`, so the credential is neither in the arguments nor in `.git/config`, and with
- * the credential helper off, so git never asks for or stores anything else. `runGit` sets
- * `GIT_TERMINAL_PROMPT=0` for every command, so a refused header fails instead of prompting.
+ * the credential helper off, so git never asks for or stores anything else. `runGit` turns off
+ * every way git has to ask for a login, so a refused header fails the call instead of waiting.
  */
 export function basicAuthHeaderEnvironment(username: string, token: string): Record<string, string> {
 	const authorization = Buffer.from(`${username}:${token}`).toString('base64')
