@@ -196,6 +196,27 @@ describe('attemptsOf', () => {
 		])
 	})
 
+	test('puts the note of a restart in the attempt it started', () => {
+		// Arrange
+		const restartedTwice: RunEvent[] = [
+			event('a1-1', 'workflow', undefined, { workflow: 'fix-issue' }),
+			event('restart-1', 'run-restarted', undefined),
+			event('b2-1', 'workflow', undefined, { workflow: 'fix-issue' }),
+			event('b2-2', 'input', 'b2-1', { question: 'Merge it?' }),
+			event('restart-2', 'run-restarted', undefined),
+		]
+
+		// Act
+		const attempts = attemptsOf(restartedTwice, 'starting')
+
+		// Assert
+		expect(attempts.map(({ id, steps }) => [id, steps.map(({ title }) => title)])).toEqual([
+			['a1', []],
+			['b2', ['run-restarted', 'Merge it?']],
+			['restart-2', ['run-restarted']],
+		])
+	})
+
 	test.each(['restartable', 'failed', 'succeeded'] as const)('shows the open steps of a %s run as interrupted', (status) => {
 		// Act
 		const attempts = attemptsOf(restarted, status)

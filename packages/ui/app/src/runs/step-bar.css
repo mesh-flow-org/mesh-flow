@@ -3,15 +3,18 @@
 	margin-bottom: var(--space-s);
 }
 
-.bar > summary {
+.heading {
 	display: flex;
 	gap: var(--space-s);
 	padding: var(--space-xs) var(--space-s);
 	background: var(--color-fill);
+}
+
+summary.heading {
 	cursor: pointer;
 }
 
-.bar.failed > summary {
+.bar.failed > .heading {
 	border-left: 4px solid var(--color-fg);
 }
 
@@ -47,6 +50,10 @@
 .chip > summary {
 	padding: 0 var(--space-s);
 	cursor: pointer;
+}
+
+.chip.plain {
+	padding: 0 var(--space-s);
 }
 
 .chip[open] {

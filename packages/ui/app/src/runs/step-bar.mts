@@ -67,18 +67,27 @@ export const StepBar = component<StepBarOptions>({
 		}
 
 		const chip = (call: Call, id: string) => {
-			const genericChip = () =>
-				remembered(
+			const genericChip = () => {
+				const label = `${call.title} · ${statusLabel(call.status)}`
+				const details = callDetails(call).filter((shownDetail) => shownDetail !== undefined)
+				// With nothing to open, a chip is only its label.
+				if (details.length === 0)
+					return element('span', {
+						classes: [styles.chip, styles.plain],
+						textContent: label,
+					})
+				return remembered(
 					id,
 					false,
 					[styles.chip],
 					[
 						element('summary', {
-							textContent: `${call.title} · ${statusLabel(call.status)}`,
+							textContent: label,
 						}),
-						...callDetails(call),
+						...details,
 					],
 				)
+			}
 			const shown = views.viewOf(id, call)
 			if (shown === undefined) return genericChip()
 			const view = create(CaptionedView, {
@@ -120,30 +129,41 @@ export const StepBar = component<StepBarOptions>({
 
 		// A poll's bar is a wait to the reader, whatever it looked at.
 		const shownKind = choice(step.kind === 'poll', 'wait', step.kind)
-		const genericBar = () =>
-			remembered(
-				step.id,
-				latest || step.status === 'failed',
-				[styles.bar, cssClass(step.status === 'failed', styles.failed)],
-				[
-					element('summary', {
-						children: [
-							element('span', {
-								classes: styles.title,
-								textContent: step.title,
-							}),
-							element('span', {
-								classes: styles.meta,
-								textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
-							}),
-						],
-					}),
-					element('div', {
-						classes: styles.body,
-						children: [...callDetails(step.call), ...step.stream.map(streamItem), ...innerBars()],
-					}),
-				],
-			)
+		const genericBar = () => {
+			const barClasses = [styles.bar, cssClass(step.status === 'failed', styles.failed)]
+			const heading = () => [
+				element('span', {
+					classes: styles.title,
+					textContent: step.title,
+				}),
+				element('span', {
+					classes: styles.meta,
+					textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
+				}),
+			]
+			const body = [...callDetails(step.call), ...step.stream.map(streamItem), ...innerBars()].filter((bodyPart) => bodyPart !== undefined)
+			// With nothing to open, such as a note, a bar is only its heading.
+			if (body.length === 0)
+				return element('div', {
+					classes: barClasses,
+					children: [
+						element('div', {
+							classes: styles.heading,
+							children: heading(),
+						}),
+					],
+				})
+			return remembered(step.id, latest || step.status === 'failed', barClasses, [
+				element('summary', {
+					classes: styles.heading,
+					children: heading(),
+				}),
+				element('div', {
+					classes: styles.body,
+					children: body,
+				}),
+			])
+		}
 
 		const shown = step.call === undefined ? undefined : views.viewOf(step.id, step.call)
 		if (shown === undefined) {

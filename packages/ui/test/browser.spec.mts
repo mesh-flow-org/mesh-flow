@@ -483,6 +483,37 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(generic).toBe(0)
 	})
 
+	test('shows a step with nothing to open as a plain bar, in the attempt a restart started', async ({ browser }) => {
+		// Arrange
+		const { page, url } = await openUi(browser, {
+			installed: [dice],
+			runs: [
+				{
+					status: 'succeeded',
+					events: [
+						{ id: '1-1', type: 'workflow', at: eventAt, workflow: 'dice' },
+						{ id: 'restart-1', type: 'run-restarted', at: eventAt },
+						{ id: '2-1', type: 'workflow', at: eventAt, workflow: 'dice' },
+						{ id: '2-2', type: 'tool-call', at: eventAt, tool: 'rollDie', from: 'code', input: { sides: 6 } },
+						{ id: '2-3', type: 'tool-call-succeeded', at: eventAt, parentId: '2-2', title: 'Called rollDie', result: 'A 4' },
+					],
+				},
+			],
+		})
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${standInRunId(1)}/`, url).href)
+		await page.getByText('run-restarted').waitFor()
+		await takeScreenshot(page, 'run-restarted-note')
+		const headings = await page.getByText(/^Attempt \d/).allTextContents()
+		const disclosures = await page.locator('details > summary').allTextContents()
+
+		// Assert
+		expect(headings).toEqual(['Attempt 1', 'Attempt 2, the current one'])
+		expect(disclosures).toEqual([expect.stringContaining('Called rollDie')])
+	})
+
 	test("loads the connectors' views again for the next run when they didn't load for the first", async ({ browser }) => {
 		// Arrange
 		const { page, url } = await openUi(browser, {

@@ -60,9 +60,25 @@ export interface Attempt {
 	readonly steps: readonly Step[]
 }
 
-/** The attempt an event belongs to: its id up to the first `-`, as the runtime numbers them. */
+/** The attempt an event's id names: its id up to the first `-`, as the runtime numbers them. */
 function attemptOf(event: RunEvent): string {
 	return event.id.split('-', 1)[0] ?? event.id
+}
+
+/**
+ * Each event with its attempt, in order. The engine's `run-restarted` note isn't the runtime's, so
+ * its id names no attempt: it opens the attempt that follows it, or one of its own until that sends
+ * anything.
+ */
+function withAttempts(events: readonly RunEvent[]): { readonly attempt: string; readonly event: RunEvent }[] {
+	return events
+		.toReversed()
+		.reduce<{ attempt: string; event: RunEvent }[]>((later, event) => {
+			const next = later.at(-1)?.attempt
+			const attempt = event.type === 'run-restarted' ? (next ?? event.id) : attemptOf(event)
+			return [...later, { attempt, event }]
+		}, [])
+		.toReversed()
 }
 
 /** Statuses in which none of a run's steps go on: it's over, or can only be restarted. */
@@ -75,14 +91,17 @@ const overStatuses: ReadonlySet<RunStatus> = new Set(['succeeded', 'failed', 'st
  * isn't over.
  */
 export function attemptsOf(events: readonly RunEvent[], status: RunStatus): Attempt[] {
-	const byAttempt = Map.groupBy(events, attemptOf)
-	const latest = events.at(-1)
-	const current = latest === undefined || status === 'starting' ? undefined : attemptOf(latest)
+	const tagged = withAttempts(events)
+	const byAttempt = Map.groupBy(tagged, ({ attempt }) => attempt)
+	const current = status === 'starting' ? undefined : tagged.at(-1)?.attempt
 	const over = overStatuses.has(status)
 	return [...byAttempt].map(([id, attemptEvents]) => ({
 		id,
 		current: id === current,
-		steps: stepsOf(attemptEvents, over || id !== current),
+		steps: stepsOf(
+			attemptEvents.map(({ event }) => event),
+			over || id !== current,
+		),
 	}))
 }
 
