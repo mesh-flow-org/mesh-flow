@@ -198,7 +198,8 @@ describe('gitClient', () => {
 
 		// Assert
 		expect(lines[0]).toBe('$ git init --quiet --bare')
-		expect(lines).toContain(`$ git fetch --progress ${origin.workingDirectory} '+refs/heads/*:refs/heads/*'`)
+		// Rendered as the client renders it, since a Windows path is quoted.
+		expect(lines).toContain(`$ ${rawGit.fetch(origin.workingDirectory, ['+refs/heads/*:refs/heads/*'], { progress: true })}`)
 		expect(lines.some((line) => line.includes('[new branch]'))).toBe(true)
 		await expect(missing).rejects.toThrow(/failed \(exit 128\): fatal: '.*nowhere' does not appear to be a git repository/)
 	})
