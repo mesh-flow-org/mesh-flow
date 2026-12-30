@@ -178,6 +178,31 @@ describe('gitClient', () => {
 		expect(await git.hasChanges('README.md')).toBe(false)
 	})
 
+	test("tells output each command and git's lines while it runs, and keeps progress out of an error", async () => {
+		// Arrange
+		const origin = await repository()
+		const directory = await temporaryDirectory()
+		const lines: string[] = []
+		const git = gitClient({
+			workingDirectory: directory,
+			abortSignal: new AbortController().signal,
+			output: (line) => {
+				lines.push(line)
+			},
+		})
+		await git.init({ bare: true, quiet: true })
+
+		// Act
+		await git.fetch(origin.workingDirectory, ['+refs/heads/*:refs/heads/*'], { progress: true })
+		const missing = git.fetch(path.join(directory, 'nowhere'), [], { progress: true })
+
+		// Assert
+		expect(lines[0]).toBe('$ git init --quiet --bare')
+		expect(lines).toContain(`$ git fetch --progress ${origin.workingDirectory} '+refs/heads/*:refs/heads/*'`)
+		expect(lines.some((line) => line.includes('[new branch]'))).toBe(true)
+		await expect(missing).rejects.toThrow(/failed \(exit 128\): fatal: '.*nowhere' does not appear to be a git repository/)
+	})
+
 	test('renders every command without a client', () => {
 		// Act
 		const line = rawGit.checkout('fix/8', { create: true, from: 'origin/main' })

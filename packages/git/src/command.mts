@@ -32,11 +32,14 @@ export interface GitCommandOptions extends RunGitOptions {
 
 /** A command over `commandArguments` that runs with `options` when used. */
 export function gitCommand(commandArguments: readonly string[], options: GitCommandOptions): GitCommand {
-	const run = () => runGit([...(options.prefix ?? []), ...commandArguments], options)
+	const run = () => {
+		options.output?.(`$ ${formatCommand(commandArguments)}`)
+		return runGit([...(options.prefix ?? []), ...commandArguments], options)
+	}
 	const succeed = async (): Promise<GitResult> => {
 		const result = await run()
 		if (!result.ok) {
-			const detail = result.stderr.trim() || result.stdout.trim()
+			const detail = withoutProgress(result.stderr) || result.stdout.trim()
 			throw new Error(
 				`\`${formatCommand(commandArguments)}\` failed (exit ${String(result.exitCode)})${detail === '' ? '' : `: ${detail}`}`,
 			)
@@ -57,4 +60,17 @@ export function gitCommand(commandArguments: readonly string[], options: GitComm
 		// oxlint-disable-next-line unicorn/no-thenable -- awaiting a command is how it runs; that is the point of it
 		then: (onFulfilled, onRejected) => succeed().then(onFulfilled, onRejected),
 	})
+}
+
+/**
+ * Git's output without the progress reports a `--progress` writes, which a terminal overwrites
+ * with each `\r`: only the last report of each line is kept.
+ */
+function withoutProgress(output: string): string {
+	return output
+		.split('\n')
+		.map((line) => line.split('\r').findLast((part) => part.trim() !== '') ?? '')
+		.filter((line) => line.trim() !== '')
+		.join('\n')
+		.trim()
 }

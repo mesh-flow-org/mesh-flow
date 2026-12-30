@@ -16,6 +16,12 @@ export interface GitClientOptions {
 	 * harmless.
 	 */
 	readonly abortSignal: AbortSignal
+	/**
+	 * Hears each command as it starts, as a `$ git ...` line without the `-c` config, and then what
+	 * git writes, line by line, such as a run's log. Credentials go in `environment`, so they never
+	 * show here.
+	 */
+	readonly output?: (line: string) => void
 }
 
 /** Each command of {@link commands}, as a {@link GitCommand} the client runs or renders. */
@@ -144,6 +150,7 @@ export function gitClient(options: GitClientOptions): GitClient {
 		abortSignal: options.abortSignal,
 		prefix: Object.entries({ ...platformConfig, ...options.gitConfig }).flatMap(([key, value]) => ['-c', `${key}=${value}`]),
 		environment: options.environment,
+		output: options.output,
 	}
 	const client = eachCommand((commandArguments) => gitCommand(commandArguments, commandOptions))
 
