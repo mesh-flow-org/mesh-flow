@@ -72,9 +72,9 @@ export function hostToolStub<Input extends z.ZodType, Output extends z.ZodType =
 				const loopEndpoint = scope?.loop?.endpoint
 				const endpoint = loopEndpoint?.tools?.has(name) === true ? loopEndpoint : gateway.run
 				// The input as given, not as parsed: the host checks it against the same schema. The call's
-				// event goes along, so the lines the host tool logs can be shown on the call's bar.
-				const event = scope?.eventId
-				const call: GatewayCall = event === undefined ? { type: 'tool', tool: name, input } : { type: 'tool', tool: name, input, event }
+				// event goes along, so the lines the host tool logs name the call.
+				const eventId = scope?.eventId
+				const call: GatewayCall = eventId === undefined ? { type: 'tool', tool: name, input } : { type: 'tool', tool: name, input, eventId }
 				const result = await gateway.call(endpoint, call, abortSignal)
 				const checked = await output.safeParseAsync(result)
 				if (!checked.success) throw new GatewayCallError(`${name} returned something else than it says:\n${z.prettifyError(checked.error)}`)

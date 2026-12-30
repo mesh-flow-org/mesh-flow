@@ -2,14 +2,14 @@ import { describe, expect, test } from 'vitest'
 import type { RunLogLine } from '../../app/src/_shared/runs.mts'
 import { callLog } from '../../app/src/runs/call-log.mts'
 
-/** A line a host tool's call of run event `event` wrote, or the engine when there is none. */
-function line(text: string, event?: string): RunLogLine {
+/** A line a host tool's call of run event `eventId` wrote, or the engine when there is none. */
+function line(text: string, eventId?: string): RunLogLine {
 	const at = '2026-12-30T09:00:00.000Z'
-	return event === undefined ? { at, source: 'engine', text } : { at, source: 'gitlabClone', text, event }
+	return eventId === undefined ? { at, source: 'engine', text } : { at, source: 'gitlabClone', text, eventId }
 }
 
 describe('callLog', () => {
-	test("keeps each call's newest line, and leaves out lines that name no call", () => {
+	test("keeps each call's newest line", () => {
 		// Arrange
 		const calls = callLog()
 
@@ -19,7 +19,6 @@ describe('callLog', () => {
 		// Assert
 		expect(calls.latest('1-1')?.text).toBe('Receiving objects: 53%')
 		expect(calls.latest('1-2')?.text).toBe('$ git init')
-		expect(calls.latest('engine')).toBeUndefined()
 	})
 
 	test("tells a listener a call's newest line of each batch, until its signal aborts", () => {

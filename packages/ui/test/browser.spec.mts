@@ -138,6 +138,9 @@ const dice = { name: '@mesh-flow/dice', ui: diceUi, peerDependencies: { '@rooted
 
 const eventAt = '2026-11-23T08:00:00.000Z'
 
+/** A host tool's call from code that hasn't ended: a clone that is still going. */
+const cloneCall = { id: '1-1', type: 'tool-call', at: eventAt, tool: 'gitlabClone', from: 'code', input: { repository: 'team/app' } }
+
 /** Where a box on the page ends, on the right. */
 function rightOf(box: { readonly x: number; readonly width: number } | null): number {
 	if (box === null) throw new Error("It isn't on the page")
@@ -923,12 +926,11 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await takeScreenshot(page, 'run-log')
 	})
 
-	test('shows the newest line a running call wrote to the log under its input, and nothing once the run stopped', async ({ browser }) => {
+	test('shows the newest line a running call wrote to the log under its input', async ({ browser }) => {
 		// Arrange
-		const clone = { id: '1-1', type: 'tool-call', at: eventAt, tool: 'gitlabClone', from: 'code', input: { repository: 'team/app' } }
-		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running', events: [clone] }] })
+		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running', events: [cloneCall] }] })
 		const run = standInRunId(1)
-		engine.writeLog(run, 'gitlabClone', '$ git fetch --progress --prune origin', clone.id)
+		engine.writeLog(run, 'gitlabClone', '$ git fetch --progress --prune origin', cloneCall.id)
 		const bar = page.locator('details', { hasText: 'gitlabClone' })
 		await page.goto(url)
 		await page.goto(new URL(`/runs/${run}/`, url).href)
@@ -936,21 +938,37 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 
 		// Act
 		engine.writeLog(run, 'engine', 'Paused the sandbox.')
-		engine.writeLog(run, 'gitlabClone', 'Receiving objects: 53%', clone.id)
+		engine.writeLog(run, 'gitlabClone', 'Receiving objects: 53%', cloneCall.id)
+
+		// Assert
 		await expect.poll(() => bar.textContent()).toContain('Receiving objects: 53%')
+		expect(await bar.textContent()).not.toContain('Paused the sandbox.')
 		await takeScreenshot(page, 'call-progress')
+	})
+
+	test("drops a call's status once the run stopped", async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running', events: [cloneCall] }] })
+		const run = standInRunId(1)
+		engine.writeLog(run, 'gitlabClone', 'Receiving objects: 53%', cloneCall.id)
+		const bar = page.locator('details', { hasText: 'gitlabClone' })
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${run}/`, url).href)
+		await expect.poll(() => bar.textContent()).toContain('Receiving objects: 53%')
+
+		// Act
 		engine.setStatus(run, 'stopped')
 
 		// Assert
 		await expect.poll(() => bar.textContent()).not.toContain('Receiving objects')
-		expect(await bar.textContent()).not.toContain('Paused the sandbox.')
 	})
 
 	test('keeps a running step open when later steps come, until someone closes it', async ({ browser }) => {
 		// Arrange
-		const clone = { id: '1-1', type: 'tool-call', at: eventAt, tool: 'gitlabClone', from: 'code', input: { repository: 'team/app' } }
 		const { page, url } = await openUi(browser, {
-			runs: [{ status: 'running', events: [clone, ...callEvents(2, 'rollDie', { sides: 6 }), ...callEvents(3, 'weighDie', { sides: 6 })] }],
+			runs: [
+				{ status: 'running', events: [cloneCall, ...callEvents(2, 'rollDie', { sides: 6 }), ...callEvents(3, 'weighDie', { sides: 6 })] },
+			],
 		})
 		const run = standInRunId(1)
 		const bar = page.locator('details', { hasText: 'gitlabClone' })
@@ -965,6 +983,24 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 
 		// Assert
 		expect(shownBeforeClosing).toBeNull()
+		await expect.poll(() => bar.getAttribute('open')).toBeNull()
+	})
+
+	test('closes a step that was open while it ran once the run stopped, as no one opened it', async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, {
+			runs: [{ status: 'running', events: [cloneCall, ...callEvents(2, 'rollDie', { sides: 6 })] }],
+		})
+		const run = standInRunId(1)
+		const bar = page.locator('details', { hasText: 'gitlabClone' })
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${run}/`, url).href)
+		await expect.poll(() => bar.getAttribute('open')).toBe('')
+
+		// Act
+		engine.setStatus(run, 'stopped')
+
+		// Assert
 		await expect.poll(() => bar.getAttribute('open')).toBeNull()
 	})
 

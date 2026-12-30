@@ -169,10 +169,10 @@ export interface StandInEngine {
 	/** Stores a credential as the command line would, which tells the UI nothing. */
 	readonly setCredential: (name: string, value: string) => Promise<void>
 	/**
-	 * Writes a line to run `id`'s log, as a host tool's call of run event `event` would, which tells
+	 * Writes a line to run `id`'s log, as a host tool's call of run event `eventId` would, which tells
 	 * the UI nothing: the pages ask.
 	 */
-	readonly writeLog: (id: string, source: string, text: string, event?: string) => void
+	readonly writeLog: (id: string, source: string, text: string, eventId?: string) => void
 }
 
 /** A sign-in under way, as the engine lists it. */
@@ -459,9 +459,9 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 			const gatewayHome = await openEngineGatewayHome(home, abortSignal, { keychain: false })
 			await gatewayHome.credentials.set(name, value, abortSignal)
 		},
-		writeLog: (id, source, text, callEvent) => {
+		writeLog: (id, source, text, eventId) => {
 			const at = new Date().toISOString()
-			found(id).log.push(callEvent === undefined ? { at, source, text } : { at, source, text, event: callEvent })
+			found(id).log.push(eventId === undefined ? { at, source, text } : { at, source, text, eventId })
 		},
 		setSignIns: (underWay) => {
 			const connectorsChanged = new Set([...signIns, ...underWay].map(({ connector }) => connector))

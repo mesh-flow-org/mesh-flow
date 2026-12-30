@@ -11,7 +11,6 @@ import {
 	type Gateway,
 	type GatewayOptions,
 	type HostTool,
-	type ToolLogLine,
 } from '@mesh-flow/gateway'
 import type { ModelProviderDescription } from '@mesh-flow/protocol'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
@@ -207,10 +206,10 @@ describe('gateway', () => {
 
 	test("sends the run event of a host tool's call, which the lines it logs name", async () => {
 		// Arrange
-		const logged: ToolLogLine[] = []
+		const logged: (string | undefined)[] = []
 		const { client } = await withGateway({
-			toolLog: (_loggedRunId, line) => {
-				logged.push(line)
+			toolLog: (_loggedRunId, _tool, _text, eventId) => {
+				logged.push(eventId)
 			},
 		})
 
@@ -221,7 +220,7 @@ describe('gateway', () => {
 		// Assert
 		const called = run.channel.events.find((event) => event.type === 'tool-call')
 		expect(called?.id).toBeDefined()
-		expect(logged.map(({ event }) => event)).toEqual([called?.id, called?.id])
+		expect(logged).toEqual([called?.id, called?.id])
 	})
 
 	test("rejects with the host's error when the host says no", async () => {

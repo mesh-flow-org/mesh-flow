@@ -1,6 +1,6 @@
 import { choice, component, cssClass, type CssClass } from '@rooted/components'
-import { shownTime } from '../_shared/shown-time.mts'
 import type { RunLogLine } from '../_shared/runs.mts'
+import { shownClockTime, shownTime } from '../_shared/shown-time.mts'
 import type { CallViews } from '../connector-views/call-views.mts'
 import { CaptionedView } from '../connector-views/captioned-view.mts'
 import type { CallLog } from './call-log.mts'
@@ -37,8 +37,9 @@ export interface StepBarOptions {
  * When a call's connector ships a view for it, that view shows instead of the bar, always in full,
  * with only the call's title and time above it.
  *
- * While a tool's call runs, its bar shows the newest line the call wrote to the run's log under its
- * input, such as git's progress on a clone, so a call that takes long shows what it's doing.
+ * While a tool's call from code runs, its bar shows the newest line the call wrote to the run's log
+ * under its input, such as git's progress on a clone, so a call that takes long shows what it's
+ * doing. An agent's calls, as chips, don't.
  */
 export const StepBar = component<StepBarOptions>({
 	name: 'step-bar',
@@ -54,24 +55,25 @@ export const StepBar = component<StepBarOptions>({
 						textContent: `${label}\n${typeof value === 'string' ? value : JSON.stringify(value, undefined, 2)}`,
 					})
 
-		const progress = () => {
+		// A running call from code says what it's doing, from the newest line it wrote to the run's log.
+		const statusOf = () => {
 			if (step.kind !== 'tool' || step.status !== 'running') return undefined
 			const line = element('pre', {
 				classes: styles.detail,
 			})
-			const show = (logged: RunLogLine | undefined) => {
+			const showLatest = (logged: RunLogLine | undefined) => {
 				line.hidden = logged === undefined
-				line.textContent = logged === undefined ? '' : `Status\n${new Date(logged.at).toLocaleTimeString()}  ${logged.text}`
+				line.textContent = logged === undefined ? '' : `Status\n${shownClockTime(logged.at)}  ${logged.text}`
 			}
-			show(callLog.latest(step.id))
-			callLog.onLine(step.id, show, abortSignal)
+			showLatest(callLog.latest(step.id))
+			callLog.onLine(step.id, showLatest, abortSignal)
 			return line
 		}
-		const progressLine = progress()
+		const statusLine = statusOf()
 
-		const callDetails = (call: Call | undefined) => {
+		const callDetails = (call: Call | undefined, status?: HTMLElement) => {
 			if (call === undefined) return []
-			return [detail('Input', call.input), progressLine, detail('Result', call.result), detail('Error', call.error)].filter(
+			return [detail('Input', call.input), status, detail('Result', call.result), detail('Error', call.error)].filter(
 				(shownDetail) => shownDetail !== undefined,
 			)
 		}
@@ -83,7 +85,8 @@ export const StepBar = component<StepBarOptions>({
 				children,
 				on: {
 					toggle() {
-						open.remember(id, details.open)
+						// A bar drawn open fires a toggle too: only a change from how it was drawn is someone's doing.
+						if (details.open !== open.isOpen(id, otherwise)) open.remember(id, details.open)
 					},
 				},
 			})
@@ -167,7 +170,7 @@ export const StepBar = component<StepBarOptions>({
 					textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
 				}),
 			]
-			const body = [...callDetails(step.call), ...step.stream.map(streamItem), ...innerBars()]
+			const body = [...callDetails(step.call, statusLine), ...step.stream.map(streamItem), ...innerBars()]
 			// With nothing to open, such as a note, a bar is only its heading.
 			if (body.length === 0)
 				return element('div', {
@@ -209,7 +212,7 @@ export const StepBar = component<StepBarOptions>({
 						},
 					},
 				}),
-				progressLine,
+				statusLine,
 				...innerBars(),
 			],
 		})

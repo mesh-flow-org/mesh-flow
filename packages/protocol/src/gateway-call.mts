@@ -18,8 +18,11 @@ const maxTokenLength = 128
 export const EndpointToken = z.string().regex(new RegExp(`^[\\w-]{${String(minTokenLength)},${String(maxTokenLength)}}$`))
 export type EndpointToken = z.infer<typeof EndpointToken>
 
+/** The longest run event id the gateway takes. */
+const maxRunEventIdLength = 64
+
 /** A run event's id, such as the `tool-call` event a host tool's call is made in: the attempt, a `-` and a count. */
-export const RunEventId = z.string().regex(/^[\w-]{1,64}$/)
+export const RunEventId = z.string().regex(new RegExp(`^[\\w-]{1,${String(maxRunEventIdLength)}}$`))
 export type RunEventId = z.infer<typeof RunEventId>
 
 /** Names a tool that runs on the host, as a model provider takes tool names. */
@@ -74,7 +77,7 @@ export type ResolvedModel = z.infer<typeof ResolvedModel>
  * - `package`: fetch a package or its metadata from a registry the app restores from. Only on the run's package endpoint, a `RunGrant`'s `packages`.
  */
 export const GatewayCall = z.discriminatedUnion('type', [
-	z.object({ type: z.literal('tool'), tool: ToolName, input: z.unknown(), event: RunEventId.optional() }),
+	z.object({ type: z.literal('tool'), tool: ToolName, input: z.unknown(), eventId: RunEventId.optional() }),
 	z.object({ type: z.literal('open'), tools: z.array(ToolName) }),
 	z.object({ type: z.literal('close'), endpoint: EndpointId }),
 	z.object({ type: z.literal('resolve-model'), models: ModelConfiguration }),

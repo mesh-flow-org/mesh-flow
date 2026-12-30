@@ -101,7 +101,7 @@ const answer = CallAnswer.parse((await mailbox.take('call-1', abortSignal)).valu
 
 | Call | Result |
 |---|---|
-| `{ type: 'tool', tool, input }` | what the host tool returned |
+| `{ type: 'tool', tool, input, eventId? }` | what the host tool returned. `eventId` is the run event of the call, which the lines the host tool logs name |
 | `{ type: 'open', tools }` | an `EndpointGrant` for a loop that takes only `tools`. Only on the run's endpoint |
 | `{ type: 'close', endpoint }` | nothing: the loop's endpoint is closed. Only on the run's endpoint |
 | `{ type: 'resolve-model', model }` | a `ResolvedModel`: the first of the user's providers that offers the model |

@@ -92,7 +92,7 @@ export const RunPage = component<RunPageOptions>({
 		append(heading, facts, logLink, buttons, status, input, steps, waiting, usage, tailButton)
 
 		let views = callViews(noToolViews)
-		const calls = callLog()
+		const callLines = callLog()
 		const opened = new Map<string, boolean>()
 		const open: OpenState = {
 			isOpen: (step, otherwise) => opened.get(step) ?? otherwise,
@@ -147,7 +147,7 @@ export const RunPage = component<RunPageOptions>({
 					latest: index === bars.length - 1,
 					open,
 					views,
-					callLog: calls,
+					callLog: callLines,
 				}),
 			)
 
@@ -245,16 +245,15 @@ export const RunPage = component<RunPageOptions>({
 			if (feed.fetched(started, { record: fetchedRecord.value, events: fetchedEvents.value })) draw()
 		}
 
-		// What host tools' calls write to the run's log, for the running calls' bars, while the run isn't over.
+		// What host tools' calls write to the run's log, for the running calls' bars: only while the run
+		// isn't over, since only then has it running calls, and once its record says so.
 		const readLog = runLogReader(id, abortSignal)
-		let logRead = false
 		poll(async () => {
 			const { record } = feed.snapshot()
-			if (logRead && record !== undefined && isFinished(record)) return
+			if (record === undefined || isFinished(record)) return
 			const answer = await readLog()
 			if (!answer.ok || abortSignal.aborted) return
-			logRead = true
-			calls.add(answer.value)
+			callLines.add(answer.value)
 		}, abortSignal)
 
 		const refreshRun = refresher(fetchRun, abortSignal)

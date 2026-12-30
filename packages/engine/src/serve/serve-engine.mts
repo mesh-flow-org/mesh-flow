@@ -110,8 +110,8 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 			credentials: gatewayHome.credentials,
 			tools: connectors.flatMap((connector) => connector.tools),
 			registries: Object.fromEntries(connectors.flatMap(({ name, registries }) => (registries === undefined ? [] : [[name, registries]]))),
-			toolLog: (runId, { tool, text, event }) => {
-				writeLog(runId, tool, text, event)
+			toolLog: (runId, tool, text, eventId) => {
+				writeLog(runId, { source: tool, text, eventId })
 			},
 		})
 		const images = sandboxImages({

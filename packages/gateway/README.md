@@ -206,7 +206,21 @@ export const mirror = hostTool(mirrorDefinition, async ({ project }, { log, abor
 })
 ```
 
-The gateway itself writes when each call was made and how it ended, after how long, so a call that hangs before it logs anything still shows. `openGateway({ toolLog })` is where all those lines go, each with its tool, and with the run event of its call when the runtime sent one (a stub in `@mesh-flow/core` does): the engine writes them to the run's log, and the UI shows a running call's newest line on its bar.
+The gateway itself writes when each call was made and how it ended, after how long, so a call that hangs before it logs anything still shows. `openGateway({ toolLog })` is where all those lines go, each with its tool, and with the run event of its call when the runtime sent one (a stub in `@mesh-flow/core` does): the engine writes them to the run's log, and the UI shows the newest line of a running call from code under its input.
+
+```ts
+import { openGateway, openGatewayHome } from '@mesh-flow/gateway'
+
+const abortSignal = AbortSignal.timeout(10_000)
+const { directory, credentials } = await openGatewayHome('/srv/mesh-flow/gateway', abortSignal)
+const gateway = openGateway({
+	home: directory,
+	credentials,
+	toolLog: (runId, tool, text, eventId) => {
+		console.log(`${runId} ${eventId ?? '-'} ${tool}: ${text}`)
+	},
+})
+```
 
 Calls that must not overlap, such as two replies to one review comment, go through `oneAtATime()`: calls with the same key run one after another, others side by side, and a call whose signal aborts while it waits is never run.
 

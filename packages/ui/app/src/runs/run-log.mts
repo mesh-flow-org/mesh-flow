@@ -3,6 +3,7 @@ import { href, Link } from '@rooted/router'
 import { read } from '../_shared/api.mts'
 import { poll } from '../_shared/poll.mts'
 import { runPath, RuntimeOutput, type RunLogLine } from '../_shared/runs.mts'
+import { shownClockTime } from '../_shared/shown-time.mts'
 import { RunRoute } from './_routes.mts'
 import { followBottom } from './follow-bottom.mts'
 import { runLogReader } from './run-log-reader.mts'
@@ -18,7 +19,7 @@ const outputBottomSlackPx = 24
 
 /** A line of the log as the page shows it: its time, who wrote it, and what. */
 function shownLine({ at, source, text }: RunLogLine): string {
-	return `${new Date(at).toLocaleTimeString()}  ${source}  ${text}\n`
+	return `${shownClockTime(at)}  ${source}  ${text}\n`
 }
 
 /**

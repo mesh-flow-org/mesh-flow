@@ -29,6 +29,7 @@ export {
 	ModelRequest,
 	ModelResponse,
 	ResolvedModel,
+	RunEventId,
 	RunGrant,
 	ToolName,
 } from '../gateway-call.mts'

@@ -10,7 +10,7 @@ import {
 import { neverSettles } from '@mesh-flow/test-support'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
-import { tokensPerPackageEndpoint, type GatewayOptions, type ToolLogLine } from '../src/gateway.mts'
+import { tokensPerPackageEndpoint, type GatewayOptions } from '../src/gateway.mts'
 import type { ResolveRegistryTarget } from '../src/packages/connector-registry.mts'
 import { fetchFromPublicRegistry, maxPackageBytes } from '../src/packages/fetch-from-public-registry.mts'
 import { storeProviderKey } from '../src/providers/provider-key.mts'
@@ -92,7 +92,7 @@ describe('openGateway', () => {
 		const logged: string[] = []
 		const { gateway } = await testGateway({
 			tools: [chatty, broken],
-			toolLog: (loggedRunId, { tool, text }) => {
+			toolLog: (loggedRunId, tool, text) => {
 				logged.push(`${loggedRunId} ${tool}: ${text}`)
 			},
 		})
@@ -124,11 +124,11 @@ describe('openGateway', () => {
 			context.log('Cloning team/app.')
 			return Promise.resolve({})
 		})
-		const logged: ToolLogLine[] = []
+		const logged: string[] = []
 		const { gateway } = await testGateway({
 			tools: [chatty],
-			toolLog: (_loggedRunId, line) => {
-				logged.push(line)
+			toolLog: (_loggedRunId, _tool, text, eventId) => {
+				logged.push(`${eventId ?? 'none'}: ${text}`)
 			},
 		})
 		const grant = await gateway.openRun(runId, { tools: ['chatty'] }, abortSignal)
@@ -137,15 +137,11 @@ describe('openGateway', () => {
 		await callGateway(
 			gateway,
 			runId,
-			callOf(grant.endpoint, tokenOf(grant, 0), { type: 'tool', tool: 'chatty', input: {}, event: 'attempt-7' }),
+			callOf(grant.endpoint, tokenOf(grant, 0), { type: 'tool', tool: 'chatty', input: {}, eventId: '1-7' }),
 		)
 
 		// Assert
-		expect(logged.map(({ event, text }) => `${event ?? 'none'}: ${text}`)).toEqual([
-			'attempt-7: Called.',
-			'attempt-7: Cloning team/app.',
-			expect.stringMatching(/^attempt-7: Answered after \w+\.$/),
-		])
+		expect(logged).toEqual(['1-7: Called.', '1-7: Cloning team/app.', expect.stringMatching(/^1-7: Answered after \w+\.$/)])
 	})
 
 	test('marks a failure the host tool says may pass as transient, and no other', async () => {

@@ -747,7 +747,7 @@ export class Engine {
 
 	/** Writes `message` to the run's log only, for someone following the run, such as which step of its start it's on. */
 	#writeRunLog(id: RunId, message: string): void {
-		this.#runLogWriter(id, engineLogSource, message)
+		this.#runLogWriter(id, { source: engineLogSource, text: message })
 	}
 
 	/** Makes `sandbox` the run's, with a channel to its mailbox. The only place an attempt gets them. */
