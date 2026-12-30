@@ -35,8 +35,7 @@ export function gitRemotes(options: GitRemoteOptions): GitRemotes {
 			cloneSegments: (project) => project.toLowerCase().split('/'),
 			// GitLab takes a token as the password of any user name; `oauth2` is the one its docs use.
 			credentialEnvironment: async (callContext) => basicAuthHeaderEnvironment('oauth2', (await readSite(callContext, site)).token),
-			codeHost: `GitLab at ${site}`,
-			addressSetting: 'the URL the connection was made with, such as in `gitlab.connect(url)`',
+			codeHostName: `GitLab at ${site}`,
 		})
 		remotes.set(site, remote)
 		return remote

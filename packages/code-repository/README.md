@@ -121,10 +121,13 @@ const remote = gitRemote({
 	remoteUrl: (project) => `https://gitlab.example.com/${project}.git`,
 	cloneSegments: (project) => project.split('/'),
 	credentialEnvironment: async (context) => basicAuthHeaderEnvironment('oauth2', await token(context)),
+	codeHostName: 'GitLab',
 })
 const tools = gitHostTools(remote, gitlabGitTools)
 const body = signed('Looks good.', context.runId, ['reply:note/12'])
 ```
+
+When the code host refuses the token or the repository, a fetch or push fails at once with an error that names the code host by `codeHostName` and says what to check: the token's access, the repository's path and the address.
 
 `replyToItem` and `showItemsBeingRead` answer review items and show them as being read, through the connector's `ReviewComments`: where its code host keeps replies, and how it reacts and posts. A reply can start with a `header`, such as a quote of the item where the code host has no threads; `withHeader` puts it above the reply, and replies are compared without it (`withoutHeader`), so an item edited since doesn't make the same answer a new reply.
 
