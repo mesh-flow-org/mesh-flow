@@ -19,7 +19,7 @@ It shares its checkouts, `describe`, `review`, `triage` and `reply` with the oth
 A GitLab's URL is config, in the workflow repository's code: connect to it once, in a module of your own, and import the connection where a workflow uses it. `gitlab.public` is gitlab.com, without a URL to write down.
 
 ```ts
-// artifactories/gitlab-hosts.mts
+// repositories/gitlab-hosts.mts
 import { gitlab } from '@mesh-flow/gitlab'
 
 export const companyGitlab = gitlab.connect('https://gitlab.example.com', {
@@ -64,7 +64,7 @@ The agents are the workflow repository's own; the package takes them as paramete
 // workflows/develop.mts
 import { jira, JiraIssueParameters } from '@mesh-flow/atlassian'
 import { succeed, verify, workflow, type Agent } from '@mesh-flow/core'
-import { companyGitlab } from '../artifactories/gitlab-hosts.mts'
+import { companyGitlab } from '../repositories/gitlab-hosts.mts'
 
 // The workflow repository's own agents: packages ship none.
 declare const developer: Agent
