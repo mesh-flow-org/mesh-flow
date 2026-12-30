@@ -1,7 +1,7 @@
 import { BranchName, Sha } from '@mesh-flow/code-repository'
 import { z } from 'zod'
 import { ProjectPath } from '../project-path.mts'
-import { GitlabSite } from '../site.mts'
+import { GitlabSiteUrl } from '../site.mts'
 
 /** A job of a pipeline that failed. */
 export const JobFailure = z.object({ name: z.string(), stage: z.string(), summary: z.string(), url: z.url().optional() })
@@ -22,7 +22,7 @@ export const pipelineOnCommit = {
 	name: 'gitlabPipeline',
 	description: 'Reads the latest pipeline of a commit on GitLab and its failed jobs',
 	input: z.object({
-		site: GitlabSite,
+		site: GitlabSiteUrl,
 		repository: ProjectPath,
 		sha: Sha,
 		ref: BranchName.optional(),
@@ -48,7 +48,7 @@ export type PublishedPackage = z.infer<typeof PublishedPackage>
 export const pipelinePackages = {
 	name: 'gitlabPipelinePackages',
 	description: "Lists the packages a pipeline published to a GitLab project's package registry",
-	input: z.object({ site: GitlabSite, repository: ProjectPath, pipeline: z.int().positive(), type: PackageType }),
+	input: z.object({ site: GitlabSiteUrl, repository: ProjectPath, pipeline: z.int().positive(), type: PackageType }),
 	output: z.object({
 		packages: z.array(PublishedPackage),
 		/** How many of the pipeline's packages GitLab is still processing, such as a NuGet package whose name and version it hasn't read yet. */

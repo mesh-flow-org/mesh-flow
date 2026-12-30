@@ -5,7 +5,7 @@ import { neverAnsweringProgram, refusingRemote } from '@mesh-flow/test-support/l
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { gitRemotes } from '../src/host/git-remote.mts'
 import { sessionCredentialOf } from '../src/host/oauth-session.mts'
-import { tokenCredentialOf } from '../src/host/site.mts'
+import { tokenCredentialOf } from '../src/host/site-access.mts'
 import { gitlabConnector } from '../src/site.mts'
 import { testToken } from './support/test-run.mts'
 

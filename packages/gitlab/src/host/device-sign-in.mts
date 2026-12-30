@@ -1,10 +1,9 @@
 import { duration, sleep, type Duration } from '@mesh-flow/duration'
-import { unavailable, type ConnectorSignInContext } from '@mesh-flow/gateway'
+import { unavailable, untilAborted, type ConnectorSignInContext } from '@mesh-flow/gateway'
 import { z } from 'zod'
 import { requestTimeout } from './gitlab-statuses.mts'
 import { describedError, failureOf, formRequest, oauthScope, TokenError } from './oauth-request.mts'
 import { sessionCredentialOf, sessionOf, TokenAnswer } from './oauth-session.mts'
-import { untilAborted } from './until-aborted.mts'
 
 /** What GitLab's device sign-in works with besides the sign-in's context. */
 export interface DeviceSignInOptions {

@@ -311,7 +311,8 @@ export class Engine {
 		this.#assertOpen()
 		const declared = this.#declaredSites()
 		const underWay = this.#signIns?.list().some((signIn) => signIn.connector === target.connector && signIn.site === target.site) === true
-		if (this.#signIns === undefined || !(underWay || this.#signIns.has(target, declared))) throw noSignInError(target)
+		if (this.#signIns === undefined || !(underWay || this.#signIns.has(target, declared)))
+			throw noSignInError(target, this.#signIns?.perSite(target.connector))
 		await this.#signIns.waitFor(target, this.#withLifetime(abortSignal), declared)
 	}
 

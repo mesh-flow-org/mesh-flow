@@ -3,7 +3,7 @@ import { check, type Check } from '@mesh-flow/core'
 import type { Duration } from '@mesh-flow/duration'
 import type { Repository } from '../repository/repository.mts'
 import { stubs } from '../stubs.mts'
-import { mergeRequestWhere, type MergeRequestReference } from '../tools/merge-request-tools.mts'
+import { mergeRequestWhere, type SiteMergeRequestReference } from '../tools/merge-request-tools.mts'
 
 /** Options of `pipelinePasses`. */
 export interface PipelinePassesOptions {
@@ -29,7 +29,7 @@ export interface PipelinePassesOptions {
 }
 
 /** `GitlabConnection.pipelinePasses`, on the GitLab its checkout or merge request names: the connection's docs say what it does. */
-export function pipelinePasses(on: MergeRequestReference, options: PipelinePassesOptions = {}): Check {
+export function pipelinePasses(on: SiteMergeRequestReference, options: PipelinePassesOptions = {}): Check {
 	return check('pipeline', async (context) => {
 		const where = mergeRequestWhere(on)
 		const failures = await untilCompleted(

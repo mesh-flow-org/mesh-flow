@@ -11,7 +11,8 @@ import {
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, vi } from 'vitest'
 import { sessionCredentialOf, type OauthSession } from '../src/host/oauth-session.mts'
-import { refusedTokenError, siteAccess, tokenCredentialOf } from '../src/host/site.mts'
+import { refusedTokenError } from '../src/host/refused-token-error.mts'
+import { siteAccess, tokenCredentialOf } from '../src/host/site-access.mts'
 
 /** The GitLab of the team's own that the tests' app connects to with a token. */
 const companySite = 'https://gitlab.example.com'
@@ -102,7 +103,7 @@ describe('siteAccess', () => {
 		expect(site).toEqual({ url: 'https://gitlab.com', token: 'glpat-2', signedIn: false })
 	})
 
-	test("refuses a site the app doesn't connect to, before any token is read", async ({ abortSignal }) => {
+	test("refuses a site the app doesn't declare, before any token is read", async ({ abortSignal }) => {
 		// Arrange
 		const credentials = await storeWith({ 'gitlab/gitlab.example.com/token': 'glpat-1' }, abortSignal)
 
@@ -110,7 +111,7 @@ describe('siteAccess', () => {
 		const read = siteAccess()(contextOf(credentials, abortSignal), 'https://gitlab.example.net')
 
 		// Assert
-		await expect(read).rejects.toThrow("The app doesn't connect to https://gitlab.example.net with gitlab")
+		await expect(read).rejects.toThrow("The app doesn't declare https://gitlab.example.net for gitlab")
 	})
 
 	test("says how to set the site's token when there is none", async ({ abortSignal }) => {
@@ -361,7 +362,8 @@ describe('refusedTokenError', () => {
 describe('tokenCredentialOf', () => {
 	test.for([
 		['https://gitlab.example.com', 'gitlab/gitlab.example.com/token'],
-		['https://example.com:8443/gitlab', 'gitlab/example.com_8443/gitlab/token'],
+		['https://example.com:8443/gitlab', 'gitlab/example.com_8443/-/gitlab/token'],
+		['https://example.com/gitlab', 'gitlab/example.com/-/gitlab/token'],
 	] as const)('names the token of %s after its host and path', ([site, name]) => {
 		// Act
 		const credential = tokenCredentialOf(site)

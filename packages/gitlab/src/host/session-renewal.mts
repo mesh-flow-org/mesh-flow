@@ -1,12 +1,11 @@
 import { duration, sleep, type Duration } from '@mesh-flow/duration'
-import { HostToolTransientError, unavailable, type CredentialReader, type CredentialStore } from '@mesh-flow/gateway'
+import { HostToolTransientError, unavailable, untilAborted, type CredentialReader, type CredentialStore } from '@mesh-flow/gateway'
 import type { Site } from '@mesh-flow/protocol'
 import { z } from 'zod'
 import { requestTimeout } from './gitlab-statuses.mts'
 import { describedError, formRequest, TokenError } from './oauth-request.mts'
 import { readOauthSession, sessionCredentialOf, sessionIn, sessionOf, TokenAnswer, type OauthSession } from './oauth-session.mts'
 import { signInAgainError } from './sign-in-again-error.mts'
-import { untilAborted } from './until-aborted.mts'
 
 /** What {@link sessionRenewal} works with. */
 export interface SessionRenewalOptions {

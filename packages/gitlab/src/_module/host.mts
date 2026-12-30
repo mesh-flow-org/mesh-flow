@@ -8,4 +8,5 @@
 export { defaultFetchRetry, type FetchRetryOptions } from '@mesh-flow/gateway'
 export { connector, gitlabConnectorHost, gitlabHostTools, type GitlabConnectorOptions, type GitlabHostOptions } from '../host/connector.mts'
 export { sessionCredentialOf } from '../host/oauth-session.mts'
-export { gitlabComClientId, tokenCredentialOf } from '../host/site.mts'
+export { gitlabComClientId } from '../host/client-id.mts'
+export { tokenCredentialOf } from '../host/site-access.mts'

@@ -4,7 +4,7 @@ import { sameProjectPath } from '../project-path.mts'
 import { push } from '../repository/push.mts'
 import type { Repository } from '../repository/repository.mts'
 import { stubs } from '../stubs.mts'
-import type { MergeRequestData, MergeRequestReference } from '../tools/merge-request-tools.mts'
+import type { MergeRequestData, SiteMergeRequestReference } from '../tools/merge-request-tools.mts'
 import { closingField } from './closing-reference.mts'
 import type { MergeRequestContent } from './merge-request-text.mts'
 
@@ -50,7 +50,7 @@ export interface UpdatedMergeRequest extends MergeRequest {
 
 /** `GitlabConnection.updateMergeRequest`, on the GitLab its checkout or merge request names: the connection's docs say what it does. */
 export async function updateMergeRequest(
-	reference: MergeRequestReference,
+	reference: SiteMergeRequestReference,
 	content: MergeRequestContent,
 	context?: ToolContext,
 ): Promise<UpdatedMergeRequest> {
@@ -83,7 +83,7 @@ export async function updateMergeRequest(
 }
 
 /** `GitlabConnection.mergeRequest`, on the GitLab its checkout or merge request names: the connection's docs say what it does. */
-export async function mergeRequest(reference: MergeRequestReference, context?: ToolContext): Promise<MergeRequest> {
+export async function mergeRequest(reference: SiteMergeRequestReference, context?: ToolContext): Promise<MergeRequest> {
 	return mergeRequestOf(
 		await stubs.getMergeRequest({ site: reference.site, repository: reference.repository, number: reference.number }, context),
 	)

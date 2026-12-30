@@ -3,7 +3,8 @@ import { gitRemote as sharedGitRemote, type GitRemote } from '@mesh-flow/code-re
 import type { HostToolContext } from '@mesh-flow/gateway'
 import { basicAuthHeaderEnvironment } from '@mesh-flow/git'
 import { siteKey } from '../site.mts'
-import { declaredGitlabSite, refusedTokenError, siteAccess, type ReadSiteAccess, type SiteAccess } from './site.mts'
+import { refusedTokenError } from './refused-token-error.mts'
+import { declaredGitlabSite, siteAccess, type ReadSiteAccess, type SiteAccess } from './site-access.mts'
 
 /** Where the host clones live and how it reaches GitLab over git. */
 export interface GitRemoteOptions {

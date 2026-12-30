@@ -192,6 +192,24 @@ describe('sign-ins', () => {
 		await expect(waiting).rejects.toThrow('no connector tracker that signs in')
 	})
 
+	test('refuses a sign-in without a site to a connector that signs in to one site at a time, and says to name it', async ({
+		abortSignal,
+	}) => {
+		// Arrange
+		const { signIn } = approvableSignIn()
+		const signIns = testSignIns({
+			connectors: [{ name: 'forge', signIn, sites: [{ url: 'https://forge.example.com', clientId: 'forge-app' }] }],
+		})
+
+		// Act
+		const waiting = signIns.waitFor({ connector: 'forge' }, abortSignal)
+
+		// Assert
+		expect(signIns.has({ connector: 'forge' })).toBe(false)
+		await expect(waiting).rejects.toThrow('forge signs in to one site at a time: name it, `mesh-flow login forge <site>`.')
+		expect(signIn).not.toHaveBeenCalled()
+	})
+
 	test('refuses to start a sign-in to a site the app declares without a client ID, which takes a token', async ({ abortSignal }) => {
 		// Arrange
 		const { signIn } = approvableSignIn()

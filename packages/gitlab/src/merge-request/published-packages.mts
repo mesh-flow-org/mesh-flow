@@ -9,7 +9,7 @@ import {
 import type { ToolContext } from '@mesh-flow/core'
 import { duration, type Duration } from '@mesh-flow/duration'
 import { stubs } from '../stubs.mts'
-import { mergeRequestWhere, type MergeRequestReference } from '../tools/merge-request-tools.mts'
+import { mergeRequestWhere, type SiteMergeRequestReference } from '../tools/merge-request-tools.mts'
 import type { PackageType, PublishedPackage } from '../tools/pipeline-tools.mts'
 
 /** How long GitLab may take to process uploaded packages, when no duration is given. */
@@ -59,7 +59,7 @@ async function processedPackages(
 
 /** `GitlabConnection.publishedPackages`, on the GitLab its checkout or merge request names: the connection's docs say what it does. */
 export async function publishedPackages(
-	on: MergeRequestReference,
+	on: SiteMergeRequestReference,
 	type: PackageType,
 	options: PublishedPackagesOptions = {},
 	context?: ToolContext,

@@ -8,7 +8,8 @@ import { mergeRequestHostTools } from './merge-request-tools.mts'
 import { pipelineHostTools } from './pipeline-tools.mts'
 import { searchHostTools } from './search-tools.mts'
 import { readOauthSession } from './oauth-session.mts'
-import { publicClientIdOf, siteAccess, tokenCredentialOf } from './site.mts'
+import { publicClientIdOf } from './client-id.mts'
+import { siteAccess, tokenCredentialOf } from './site-access.mts'
 
 /**
  * What the GitLab host tools run on: `credentials` keeps a renewed sign-in session, and
@@ -116,7 +117,7 @@ export function gitlabConnectorHost(options: GitlabConnectorOptions = {}): Conne
 /**
  * The GitLab connector's host half, as `mesh-flow connector add @mesh-flow/gitlab` loads it:
  * {@link gitlabConnectorHost} with the defaults. A GitLab the app connects to with a client ID
- * signs in: `mesh-flow login gitlab <url>`, or a run that needs it waits for the sign-in. Set the
+ * signs in: `mesh-flow login gitlab <site>`, or a run that needs it waits for the sign-in. Set the
  * token of each other GitLab with `mesh-flow credential set`; `mesh-flow deploy` and the UI's
  * settings name the ones still missing.
  *

@@ -1,11 +1,4 @@
-import { ConnectorName, SiteUrl } from '@mesh-flow/protocol'
-
-/** What the user signs in to: a connector's service, and for a connector with a session per site, which site. */
-export interface SignInTarget {
-	readonly connector: ConnectorName
-	/** The site of the connector, such as one GitLab of several. Absent for a connector with one session. */
-	readonly site?: string | undefined
-}
+import { ConnectorName, SiteUrl, type SignInTarget } from '@mesh-flow/protocol'
 
 /** What a {@link SignInNeededError} says besides its connector. */
 export interface SignInNeededOptions {

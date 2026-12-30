@@ -4,7 +4,7 @@ import type { Gateway } from '@mesh-flow/gateway'
 import type { Answer, RuntimeMessage } from '@mesh-flow/protocol'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { onTestFinished } from 'vitest'
-import { gatewayChannel } from '../gateway/gateway-channel.mts'
+import { gatewayChannel, type TestSignIn } from '../gateway/gateway-channel.mts'
 
 /** A run of `body` as a workflow on `gateway`, in a workspace of its own. */
 export interface TestRun<Result> {
@@ -26,6 +26,8 @@ export interface TestRunOptions {
 	readonly inputs?: readonly unknown[]
 	/** Called as the run asks its `index`th `input`, before the answer goes back: a change a person makes while they answer. */
 	readonly onInput?: (index: number) => void
+	/** Signs the user in when a host tool needs it, as the engine does. Default: a sign-in is never answered. */
+	readonly signIn?: TestSignIn
 }
 
 /** Whether the run asked a person for input. */
@@ -41,7 +43,7 @@ export function askedForInput(messages: readonly RuntimeMessage[]): boolean {
 export async function runOnGateway<Result>(
 	gateway: Gateway,
 	body: (context: { abortSignal: AbortSignal }) => Promise<Result>,
-	{ inputs = [], onInput }: TestRunOptions = {},
+	{ inputs = [], onInput, signIn }: TestRunOptions = {},
 ): Promise<TestRun<Result>> {
 	const inputQueue = [...inputs]
 	let asked = 0
@@ -97,7 +99,7 @@ export async function runOnGateway<Result>(
 		channel,
 		abortSignal: controller.signal,
 		workspace,
-		gateway: gatewayClient(gatewayChannel(gateway, runId, controller.signal), grant, 'test', controller.signal),
+		gateway: gatewayClient(gatewayChannel(gateway, runId, controller.signal, signIn), grant, 'test', controller.signal),
 	})
 	outcome
 		.then((ended) => {

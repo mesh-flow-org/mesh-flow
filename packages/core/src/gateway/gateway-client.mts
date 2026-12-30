@@ -5,6 +5,7 @@ import {
 	GatewayCall,
 	LoginAnswer,
 	PackageResponse,
+	signInKey,
 	type Answer,
 	type RunGrant,
 	type RuntimeMessage,
@@ -234,9 +235,4 @@ export function gatewayClient(channel: GatewayChannel, grant: RunGrant, idPrefix
 		},
 		staged: (name) => channel.staged(name),
 	})
-}
-
-/** Tells sign-ins apart: one per connector, or per site of a connector with a session per site. */
-function signInKey({ connector, site }: { readonly connector: string; readonly site?: string | undefined }): string {
-	return site === undefined ? connector : `${connector} ${site}`
 }

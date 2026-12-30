@@ -33,9 +33,9 @@ describe('the connector', () => {
 		// Assert
 		expect(before?.map(({ fix }) => fix)).toEqual([
 			{ kind: 'credential', name: 'gitlab/gitlab.example.com/token' },
-			{ kind: 'credential', name: 'gitlab/example.com_8443/gitlab/token' },
+			{ kind: 'credential', name: 'gitlab/example.com_8443/-/gitlab/token' },
 		])
-		expect(after?.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'gitlab/example.com_8443/gitlab/token' }])
+		expect(after?.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'gitlab/example.com_8443/-/gitlab/token' }])
 	})
 
 	test("asks for gitlab.com's token for an app that uses GitLab and connects to no GitLab of its own, so it uses gitlab.public", async ({

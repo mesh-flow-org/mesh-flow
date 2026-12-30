@@ -108,7 +108,7 @@ describe('openGateway', () => {
 
 		// Assert
 		expect(resultOf(declared.answer)).toBe('https://gitlab.example.com')
-		expect(errorOf(other.answer)).toContain("The app doesn't connect to https://gitlab.com with gitlab")
+		expect(errorOf(other.answer)).toContain("The app doesn't declare https://gitlab.com for gitlab")
 	})
 
 	test("hands the lines a host tool logs on with the run and the tool's name, between when it was called and how it ended", async () => {

@@ -262,7 +262,7 @@ Came out of building `@mesh-flow/engine` in November 2026; its
   config that belongs in git, like the repository the github-issue example pins, and one setting
   can't hold the several GitLabs one workflow may reach. Worse, a token went to whatever address
   was set, or to gitlab.com when none was, so a token meant for one GitLab could be sent to
-  another. Now the app's build lists the sites its modules connect to, each has a token (or
+  another. Now the app's build lists the sites its modules declare, each has a token (or
   sign-in) of its own, and a host tool refuses any site its app doesn't list.
 - **A token as the only way into a GitLab.** Superseded in December 2026: a GitLab connected to
   with a client ID signs in with OAuth's device flow, as AWS does with Identity Center, which

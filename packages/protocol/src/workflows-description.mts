@@ -117,7 +117,7 @@ export type UiSettings = z.infer<typeof UiSettings>
 /**
  * What an entry file declares: its sandbox, every workflow its modules define, what can start them,
  * the host tools its modules call through the gateway, which are all a run's gateway takes, the
- * sites its modules connect to, and its model providers with the models its agents need.
+ * connector sites its modules declare, and its model providers with the models its agents need.
  */
 export const WorkflowsDescription = z.object({
 	sandbox: SandboxDescription,

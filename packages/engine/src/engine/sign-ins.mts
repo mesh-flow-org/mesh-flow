@@ -1,5 +1,6 @@
 import { duration, sleep, type Duration } from '@mesh-flow/duration'
-import type { ConnectorSite, Site } from '@mesh-flow/protocol'
+import { signInKey, type ConnectorSite, type Site } from '@mesh-flow/protocol'
+import { loginCommand } from '@mesh-flow/gateway'
 import { abortable } from '@mesh-flow/sandbox'
 import type { LoadedConnector } from '../connectors/load-connectors.mts'
 import { messageOf } from '../errors.mts'
@@ -20,6 +21,8 @@ export interface SignIns {
 	 * the OAuth client to sign in with.
 	 */
 	readonly has: (target: SignInTarget, declared?: readonly ConnectorSite[]) => boolean
+	/** Whether `connector` signs in to one site at a time, as one with sites of its own does, so a sign-in names its site. */
+	readonly perSite: (connector: string) => boolean
 	/**
 	 * Waits until the user signed in to `target`: starts its sign-in, or joins the one under way.
 	 * A try that fails, such as a code that ran out, is followed by another. Once nobody waits for
@@ -59,8 +62,16 @@ export interface SignInsOptions {
 	readonly idle?: Duration
 }
 
-/** The error for a connector that doesn't sign in, or that the engine didn't load, or a site it doesn't reach. */
-export function noSignInError(target: SignInTarget): EngineError {
+/**
+ * The error for a connector that doesn't sign in, or that the engine didn't load, or a site it
+ * doesn't reach, or no site of a connector that signs in to one site at a time.
+ */
+export function noSignInError(target: SignInTarget, perSite = false): EngineError {
+	if (target.site === undefined && perSite)
+		return new EngineError(
+			'not-found',
+			`${target.connector} signs in to one site at a time: name it, \`${loginCommand(target.connector, '<site>')}\`.`,
+		)
 	if (target.site === undefined) return new EngineError('not-found', `There is no connector ${target.connector} that signs in.`)
 	return new EngineError(
 		'not-found',
@@ -188,12 +199,17 @@ export function openSignIns(options: SignInsOptions): SignIns {
 	}
 
 	return Object.freeze<SignIns>({
-		has: (target, declared = []) => signInTo.has(target.connector) && (target.site === undefined || siteOf(target, declared) !== undefined),
+		has: (target, declared = []) =>
+			signInTo.has(target.connector) &&
+			// A connector with sites of its own signs in to one of them, or to one the app declares, never to none.
+			(target.site === undefined ? (ownSites.get(target.connector) ?? []).length === 0 : siteOf(target, declared) !== undefined),
+		perSite: (connector) => (ownSites.get(connector) ?? []).length > 0,
 		waitFor: async (target, abortSignal, declared = []) => {
 			const startSignIn = () => {
 				const signInOnce = signInTo.get(target.connector)
 				const site = target.site === undefined ? undefined : siteOf(target, declared)
-				if (signInOnce === undefined || (target.site !== undefined && site === undefined)) throw noSignInError(target)
+				const perSite = (ownSites.get(target.connector) ?? []).length > 0
+				if (signInOnce === undefined || (target.site === undefined ? perSite : site === undefined)) throw noSignInError(target, perSite)
 				return start(target, site, signInOnce)
 			}
 			abortSignal.throwIfAborted()
@@ -223,9 +239,4 @@ export function openSignIns(options: SignInsOptions): SignIns {
 			for (const signIn of underWay.values()) stop(signIn, 'The engine is shutting down.')
 		},
 	})
-}
-
-/** Tells sign-ins apart: one per connector, or per site of a connector with a session per site. */
-function signInKey({ connector, site }: SignInTarget): string {
-	return site === undefined ? connector : `${connector} ${site}`
 }

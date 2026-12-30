@@ -1,12 +1,7 @@
 import { duration } from '@mesh-flow/duration'
-import {
-	declaredSite,
-	HostToolTransientError,
-	type CredentialStore,
-	type HostToolContext,
-	type SignInNeededError,
-} from '@mesh-flow/gateway'
+import { declaredSite, type CredentialStore, type HostToolContext } from '@mesh-flow/gateway'
 import { gitlabComUrl, gitlabConnector, siteKey } from '../site.mts'
+import { clientIdOf, publicClientIdOf } from './client-id.mts'
 import { readOauthSession } from './oauth-session.mts'
 import { sessionRenewal, type RenewSession, type SessionRenewalOptions } from './session-renewal.mts'
 import { signInAgainError } from './sign-in-again-error.mts'
@@ -18,20 +13,6 @@ import { signInAgainError } from './sign-in-again-error.mts'
  */
 export function tokenCredentialOf(site: string): string {
 	return `${gitlabConnector}/${siteKey(site)}/token`
-}
-
-/**
- * The client ID of mesh-flow's own OAuth app on gitlab.com, which `gitlab.public` signs in with.
- * Not registered yet: until it is, gitlab.com takes a token, as a site without a client ID does.
- */
-export const gitlabComClientId: string | undefined = undefined
-
-/**
- * The client ID gitlab.com signs in with for `options`: the one they give, also when that is none,
- * or else {@link gitlabComClientId}.
- */
-export function publicClientIdOf(options: { readonly gitlabComClientId?: string | undefined }): string | undefined {
-	return Object.hasOwn(options, 'gitlabComClientId') ? options.gitlabComClientId : gitlabComClientId
 }
 
 /** A GitLab a call reaches, and the token it reaches it with. */
@@ -53,7 +34,7 @@ export interface SiteAccessOptions extends Partial<Omit<SessionRenewalOptions, '
 	 * with tokens only, a session that ran out can't be renewed.
 	 */
 	readonly credentials?: CredentialStore
-	/** The client ID gitlab.com signs in with when the app doesn't declare one. Default: {@link gitlabComClientId}. */
+	/** The client ID gitlab.com signs in with when the app doesn't declare one. Default: `gitlabComClientId`. */
 	readonly gitlabComClientId?: string | undefined
 }
 
@@ -68,17 +49,6 @@ const renewAhead = duration.of('1m')
  */
 export function declaredGitlabSite(context: Pick<HostToolContext, 'sites'>, url: string): string {
 	return declaredSite(context, gitlabConnector, url, [gitlabComUrl])
-}
-
-/** The client ID `site` signs in with: the one the app declares it with, or for gitlab.com, the connector's own. */
-export function clientIdOf(
-	context: Pick<HostToolContext, 'sites'>,
-	site: string,
-	publicClientId: string | undefined = gitlabComClientId,
-): string | undefined {
-	const declared = context.sites.find((listed) => listed.connector === gitlabConnector && listed.url === site)
-	if (declared !== undefined) return declared.clientId
-	return site === gitlabComUrl ? publicClientId : undefined
 }
 
 /**
@@ -117,21 +87,4 @@ export function siteAccess(options: SiteAccessOptions = {}): ReadSiteAccess {
 			)
 		return { url: site, token, signedIn: false }
 	}
-}
-
-/**
- * The error for a call whose token GitLab no longer takes, with `used` the token it sent: a sign-in
- * again, unless the session was renewed while the call was on its way, which ends the access token
- * it had. Then the call can go again, with the renewed one.
- */
-export async function refusedTokenError(
-	readSiteAccess: ReadSiteAccess,
-	context: HostToolContext,
-	used: SiteAccess,
-): Promise<HostToolTransientError | SignInNeededError | undefined> {
-	if (!used.signedIn) return undefined
-	const current = await readSiteAccess(context, used.url)
-	if (current.token !== used.token)
-		return new HostToolTransientError(`The GitLab session at ${used.url} was renewed while the call was on its way. Try again.`)
-	return signInAgainError(used.url, 'GitLab no longer takes the session')
 }

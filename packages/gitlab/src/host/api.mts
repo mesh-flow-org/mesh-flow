@@ -9,8 +9,8 @@ import {
 } from '@mesh-flow/gateway'
 import { z } from 'zod'
 import { GitlabRequestError } from './request-error.mts'
-import { signInAgainError } from './sign-in-again-error.mts'
-import { siteAccess, type ReadSiteAccess, type SiteAccessOptions } from './site.mts'
+import { sessionRefused, signInAgainError } from './sign-in-again-error.mts'
+import { siteAccess, type ReadSiteAccess, type SiteAccessOptions } from './site-access.mts'
 
 /** How the host half reaches GitLab. */
 export interface GitlabApiOptions extends Pick<SiteAccessOptions, 'credentials' | 'gitlabComClientId'> {
@@ -105,7 +105,7 @@ export function gitlabApi(options: GitlabApiOptions = {}, readSiteAccess: ReadSi
 					return call(method, path, requestOptions, true)
 				}
 				// A session GitLab ended before its time, such as one the user revoked: only a new sign-in helps.
-				throw signInAgainError(site.url, 'GitLab no longer takes the session')
+				throw signInAgainError(site.url, sessionRefused)
 			}
 			throw new GitlabRequestError(message, response.status)
 		}
