@@ -60,7 +60,8 @@ describe('several GitLabs in one workflow', () => {
 		expect(onFirst.path).toMatch(/^repositories\/127\.0\.0\.1_\d+\/team\/backend\/api$/)
 		expect(opened).toMatchObject({ site: first.url, number: firstMergeRequest })
 		expect(found.repositories.map((project) => project.repository)).toEqual([projectPath])
-		await expect(readFile(path.join(onSecond.directory, 'second.txt'), 'utf8')).resolves.toBe('only on the second GitLab\n')
+		// A Windows checkout may write the line break as \r\n.
+		expect((await readFile(path.join(onSecond.directory, 'second.txt'), 'utf8')).trimEnd()).toBe('only on the second GitLab')
 		expect(await firstRemote.files(branch)).toContain('login.txt')
 		expect(await firstRemote.files(branch)).not.toContain('second.txt')
 		expect(firstApi.tokens).toEqual(new Set([firstToken]))
