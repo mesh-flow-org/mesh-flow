@@ -19,7 +19,7 @@ export interface OpenState {
 /** The step a bar shows, and how its bars are kept open. */
 export interface StepBarOptions {
 	readonly step: Step
-	/** Open unless someone closed it: the latest step. Failed steps are open too. */
+	/** Open unless someone closed it: the latest step. Running and failed steps are open too. */
 	readonly latest: boolean
 	readonly open: OpenState
 	/** The views the installed connectors ship for calls. */
@@ -31,8 +31,8 @@ export interface StepBarOptions {
 /**
  * One step of a run as a bar: its title and status, and opened, what it did. A tool call shows its
  * input and result, an agent its text with its calls as chips that open their input and result, a
- * group its own steps as bars. Closed but for the latest and failed ones, so a long run reads as a
- * list of what happened.
+ * group its own steps as bars. Closed but for the latest, running and failed ones, so a long run
+ * reads as a list of what happened.
  *
  * When a call's connector ships a view for it, that view shows instead of the bar, always in full,
  * with only the call's title and time above it.
@@ -179,7 +179,7 @@ export const StepBar = component<StepBarOptions>({
 						}),
 					],
 				})
-			return remembered(step.id, latest || step.status === 'failed', barClasses, [
+			return remembered(step.id, latest || step.status === 'running' || step.status === 'failed', barClasses, [
 				element('summary', {
 					classes: styles.heading,
 					children: headingParts,

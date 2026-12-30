@@ -946,6 +946,28 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(await bar.textContent()).not.toContain('Paused the sandbox.')
 	})
 
+	test('keeps a running step open when later steps come, until someone closes it', async ({ browser }) => {
+		// Arrange
+		const clone = { id: '1-1', type: 'tool-call', at: eventAt, tool: 'gitlabClone', from: 'code', input: { repository: 'team/app' } }
+		const { page, url } = await openUi(browser, {
+			runs: [{ status: 'running', events: [clone, ...callEvents(2, 'rollDie', { sides: 6 }), ...callEvents(3, 'weighDie', { sides: 6 })] }],
+		})
+		const run = standInRunId(1)
+		const bar = page.locator('details', { hasText: 'gitlabClone' })
+		const finished = page.locator('details', { hasText: 'Called rollDie' })
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${run}/`, url).href)
+		await expect.poll(() => bar.getAttribute('open')).toBe('')
+		const shownBeforeClosing = await finished.getAttribute('open')
+
+		// Act
+		await bar.locator('summary').click()
+
+		// Assert
+		expect(shownBeforeClosing).toBeNull()
+		await expect.poll(() => bar.getAttribute('open')).toBeNull()
+	})
+
 	test("shows the sandbox's output while the run runs, and says so once it doesn't", async ({ browser }) => {
 		// Arrange
 		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running', output: 'Checking out team/app.' }] })
