@@ -3,9 +3,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import type { HostToolContext } from '@mesh-flow/gateway'
-import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
+import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { git, localRemote, neverAnsweringProgram, refusingRemote } from '@mesh-flow/test-support/local-remote'
-import { describe, expect, onTestFinished, test, vi } from 'vitest'
+import { describe, expect, onTestFinished, vi } from 'vitest'
 import { gitRemote } from '../src/host/git-remote.mts'
 import { testToken } from './support/test-run.mts'
 
@@ -237,7 +237,9 @@ describe('gitRemote', () => {
 		expect(seen[0]).toBe(`Basic ${Buffer.from(`x-access-token:${testToken}`).toString('base64')}`)
 	})
 
-	test("fails at once when GitHub refuses the token, saying what to check, even with an editor's GIT_ASKPASS set", async () => {
+	test("fails at once when GitHub refuses the token, saying what to check, even with an editor's GIT_ASKPASS set", async ({
+		abortSignal,
+	}) => {
 		// Arrange
 		vi.stubEnv('GIT_ASKPASS', await neverAnsweringProgram())
 		onTestFinished(() => {
@@ -247,36 +249,36 @@ describe('gitRemote', () => {
 		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${remote}/team/app.git` })
 
 		// Act
-		const fetching = host.fetchBundle('team/app', 'fix/1', context())
+		const fetching = host.fetchBundle('team/app', 'fix/1', context({ abortSignal }))
 
 		// Assert
 		await expect(settlesWithin(fetching, reachesRemoteWithin)).rejects.toThrow(
-			"GitHub refused the token for team/app. Check that the token can read it, that team/app is the repository's path on GitHub, and that the GitHub address is right.",
+			"GitHub refused access to team/app with the token. Check that the token can read it, that team/app is the repository's path on GitHub, and that the address of GitHub is right. `git ",
 		)
 	})
 
-	test('fails a push GitHub refuses, saying the token has to be able to push', async () => {
+	test('fails a push GitHub refuses, saying the token has to be able to push', async ({ abortSignal }) => {
 		// Arrange
 		const remote = await pushRefusingRemote()
 		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${remote}/team/app.git` })
 		const bundle = await bundleOf('fix/1')
 
 		// Act
-		const pushing = host.pushBundle('team/app', 'fix/1', bundle, context())
+		const pushing = host.pushBundle('team/app', 'fix/1', bundle, context({ abortSignal }))
 
 		// Assert
 		await expect(settlesWithin(pushing, reachesRemoteWithin)).rejects.toThrow(
-			"GitHub refused the token for team/app. Check that the token can push to it, that team/app is the repository's path on GitHub, and that the GitHub address is right.",
+			"GitHub refused access to team/app with the token. Check that the token can push to it, that team/app is the repository's path on GitHub, and that the address of GitHub is right. `git ",
 		)
 	})
 
-	test("keeps git's own error for a failure that is no refusal", async () => {
+	test("keeps git's own error for a failure that is no refusal", async ({ abortSignal }) => {
 		// Arrange
 		const remote = await failingRemote()
 		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${remote}/team/app.git` })
 
 		// Act
-		const fetching = host.fetchBundle('team/app', 'fix/1', context())
+		const fetching = host.fetchBundle('team/app', 'fix/1', context({ abortSignal }))
 
 		// Assert
 		await expect(settlesWithin(fetching, reachesRemoteWithin)).rejects.toThrow(
@@ -296,6 +298,14 @@ async function bundleOf(branch: string): Promise<Buffer> {
 	await git(root, 'bundle', 'create', '--quiet', file, branch)
 	return readFile(file)
 }
+
+/** What a smart HTTP server sends for a fetch from a repository without refs. */
+const emptyUploadPackAdvertisement = [
+	packetLine('# service=git-upload-pack\n'),
+	'0000',
+	packetLine(`${'0'.repeat(40)} capabilities^{}\0ofs-delta\n`),
+	'0000',
+].join('')
 
 /**
  * An HTTP server for a repository with no branches, which lets the token fetch but answers a
@@ -318,14 +328,6 @@ function failingRemote(): Promise<string> {
 		response.writeHead(500).end()
 	})
 }
-
-/** What a smart HTTP server sends for a fetch from a repository without refs. */
-const emptyUploadPackAdvertisement = [
-	packetLine('# service=git-upload-pack\n'),
-	'0000',
-	packetLine(`${'0'.repeat(40)} capabilities^{}\0ofs-delta\n`),
-	'0000',
-].join('')
 
 /** `text` as one line of git's packet format: its length, in four hex digits counting themselves, then the text. */
 function packetLine(text: string): string {

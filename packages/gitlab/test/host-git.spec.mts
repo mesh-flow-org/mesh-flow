@@ -27,7 +27,7 @@ describe('gitRemote', () => {
 
 		// Assert
 		await expect(settlesWithin(fetching, reachesRemoteWithin)).rejects.toThrow(
-			"GitLab refused the token for team/api. Check that the token can read it, that team/api is the repository's path on GitLab, and that the GitLab address is right.",
+			"GitLab refused access to team/api with the token. Check that the token can read it, that team/api is the repository's path on GitLab, and that the address of GitLab is right. `git ",
 		)
 	})
 })

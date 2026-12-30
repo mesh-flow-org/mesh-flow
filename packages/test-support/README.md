@@ -96,9 +96,11 @@ with 401, and `neverAnsweringProgram()` the path of a script that never answers,
 `GIT_ASKPASS` or a credential helper at:
 
 ```ts
+import { test } from '@mesh-flow/test-support'
 import { neverAnsweringProgram, refusingRemote } from '@mesh-flow/test-support/local-remote'
+import { vi } from 'vitest'
 
-test('fails at once when the login is refused', async () => {
+test('fails at once when the login is refused', async ({ abortSignal }) => {
 	// Arrange
 	vi.stubEnv('GIT_ASKPASS', await neverAnsweringProgram())
 	const remote = await refusingRemote()

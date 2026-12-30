@@ -15,7 +15,7 @@ describe('git never asks for a login', () => {
 	test.for([
 		['GIT_ASKPASS', 'as an editor terminal does'],
 		['SSH_ASKPASS', 'as a desktop session does'],
-	])('fails at once with %s set to a program that never answers, %s', async ([variable = ''], { abortSignal }) => {
+	] as const)('fails at once with %s set to a program that never answers, %s', async ([variable], { abortSignal }) => {
 		// Arrange
 		stubEnvironment(variable, await neverAnsweringProgram())
 		const { fetch } = await refusedFetch(abortSignal)

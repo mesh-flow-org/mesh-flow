@@ -81,11 +81,11 @@ import { commandFailed, remoteRefused, type GitClient } from '@mesh-flow/git'
 
 declare const git: GitClient
 
-const fetch = git.fetch('origin', ['+refs/heads/*:refs/heads/*'], { prune: true })
-const result = await fetch.run()
+const mirrorFetch = git.fetch('origin', ['+refs/heads/*:refs/heads/*'], { prune: true })
+const result = await mirrorFetch.run()
 if (remoteRefused(result)) {
 	throw new Error('The code host refused the token: check that it can read the repository.', {
-		cause: commandFailed(fetch.commandArguments, result),
+		cause: commandFailed(mirrorFetch.commandArguments, result),
 	})
 }
 ```
