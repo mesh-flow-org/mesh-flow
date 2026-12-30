@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { remoteRefused } from '../src/remote-refused.mts'
+import { loginRefused, remoteRefused } from '../src/remote-refused.mts'
 import type { GitResult } from '../src/run-git.mts'
 
 /** A failed fetch that wrote `stderr`. */
@@ -45,6 +45,31 @@ describe('remoteRefused', () => {
 	test('says no for a call that succeeded, whatever it wrote', () => {
 		// Act
 		const refused = remoteRefused({ ...failedWith('remote: Repository not found.'), ok: true, exitCode: 0 })
+
+		// Assert
+		expect(refused).toBe(false)
+	})
+})
+
+describe('loginRefused', () => {
+	test.each([
+		['git, on a 401', "fatal: could not read Username for 'https://gitlab.example.com': terminal prompts disabled"],
+		['git, for a refused login', "fatal: Authentication failed for 'https://gitlab.example.com/team/app.git/'"],
+		['GitLab, for a refused token', 'remote: HTTP Basic: Access denied. The provided password or token is incorrect.'],
+	])('says so for what %s writes', (_source, stderr) => {
+		// Act
+		const refused = loginRefused(failedWith(stderr))
+
+		// Assert
+		expect(refused).toBe(true)
+	})
+
+	test.each([
+		['git, on a 403', "fatal: unable to access 'https://gitlab.example.com/team/app.git/': The requested URL returned error: 403"],
+		['GitLab, for a token that cannot push', 'remote: You are not allowed to push code to this project.'],
+	])('says no for a refusal of what the login may reach, such as what %s writes', (_source, stderr) => {
+		// Act
+		const refused = loginRefused(failedWith(stderr))
 
 		// Assert
 		expect(refused).toBe(false)

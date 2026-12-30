@@ -26,7 +26,7 @@ import {
 	type MissingSettingsOptions,
 	type ResolveRegistryTarget,
 } from '@mesh-flow/gateway'
-import { ConnectorName, SiteUrl } from '@mesh-flow/protocol'
+import { ConnectorName, Site } from '@mesh-flow/protocol'
 import { resolve } from 'import-meta-resolve'
 import { z } from 'zod'
 import { messageOf } from '../errors.mts'
@@ -44,7 +44,7 @@ const HostModule = z.object({
 		tools: z.custom<ConnectorHost['tools']>((value) => typeof value === 'function'),
 		signIn: z.custom<ConnectorSignIn>((value) => typeof value === 'function').optional(),
 		session: z.custom<NonNullable<ConnectorHost['session']>>((value) => typeof value === 'function').optional(),
-		sites: z.array(SiteUrl).readonly().optional(),
+		sites: z.array(Site).readonly().optional(),
 		registries: z.custom<NonNullable<ConnectorHost['registries']>>((value) => typeof value === 'function').optional(),
 		missingSettings: z.custom<NonNullable<ConnectorHost['missingSettings']>>((value) => typeof value === 'function').optional(),
 	}),
@@ -61,9 +61,9 @@ export interface LoadedConnector {
 	/** Signs the user in, for `mesh-flow login <name>` and runs that wait for it, when the connector's service has sessions. */
 	readonly signIn?: (context: SignInContext) => Promise<void>
 	/** Whether the user is signed in to the connector's service now, or to its `site`, when the connector can tell. */
-	readonly session?: (abortSignal: AbortSignal, site?: string) => Promise<ConnectorSession>
+	readonly session?: (abortSignal: AbortSignal, site?: Site) => Promise<ConnectorSession>
 	/** The sites the connector reaches whether an app declares them or not, such as gitlab.com for GitLab. */
-	readonly sites?: readonly string[]
+	readonly sites?: readonly Site[]
 	/**
 	 * Calls `listener` each time the connector's session may have changed, until `abortSignal`
 	 * aborts: a sign-in finished, or one of its tools or registries found the session over and asked
@@ -73,10 +73,10 @@ export interface LoadedConnector {
 	/** How the gateway reaches the connector's package registries, when it has any. */
 	readonly registries?: ResolveRegistryTarget
 	/**
-	 * The settings the connector still needs for an app that reaches `sites` of it, the URLs its code
+	 * The settings the connector still needs for an app that reaches `sites` of it, the sites its code
 	 * declares: each a line that says how to set it, and what sets it.
 	 */
-	readonly missingSettings?: (sites: readonly string[], abortSignal: AbortSignal) => Promise<MissingSetting[]>
+	readonly missingSettings?: (sites: readonly Site[], abortSignal: AbortSignal) => Promise<MissingSetting[]>
 }
 
 /** What `loadConnectors` takes. */
@@ -104,7 +104,7 @@ export async function loadConnectors(options: LoadConnectorsOptions): Promise<Lo
 		await mkdir(directory, { recursive: true, mode: 0o700 })
 		const credentials = connectorCredentials(options.credentials, host.name)
 		const hostOptions = { directory, credentials }
-		const settingsCheckOptions = (sites: readonly string[]): MissingSettingsOptions => ({
+		const settingsCheckOptions = (sites: readonly Site[]): MissingSettingsOptions => ({
 			directory,
 			credentials: Object.freeze({
 				get: (credential: string, abortSignal: AbortSignal) => options.credentials.get(credential, abortSignal),
@@ -141,14 +141,14 @@ export async function loadConnectors(options: LoadConnectorsOptions): Promise<Lo
 						onSessionChange: sessionChanges.onChange,
 						...(session === undefined
 							? {}
-							: { session: (abortSignal: AbortSignal, site?: string) => session(hostOptions, abortSignal, site) }),
+							: { session: (abortSignal: AbortSignal, site?: Site) => session(hostOptions, abortSignal, site) }),
 					}),
 			...(sites === undefined ? {} : { sites }),
 			...(registries === undefined ? {} : { registries: withOwnRegistrySignIns(host.name, registries(hostOptions), ownSignIns) }),
 			...(missingSettings === undefined
 				? {}
 				: {
-						missingSettings: async (declared: readonly string[], abortSignal: AbortSignal) =>
+						missingSettings: async (declared: readonly Site[], abortSignal: AbortSignal) =>
 							checkedMissingSettings(host.name, await missingSettings(settingsCheckOptions(declared), abortSignal)),
 					}),
 		})

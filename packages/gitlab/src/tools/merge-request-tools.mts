@@ -1,23 +1,23 @@
 import { BranchName, GoneReply, ReplyStage, Sha, UpdateSkip } from '@mesh-flow/code-repository'
 import { z } from 'zod'
 import { ProjectPath } from '../project-path.mts'
-import { GitlabSite } from '../site.mts'
+import { GitlabSiteUrl } from '../site.mts'
 
 /** Names a merge request: its GitLab, its project and its iid, the number it goes by in the project, as in `!7`. */
-export const MergeRequestReference = z.object({
-	site: GitlabSite,
+export const SiteMergeRequestReference = z.object({
+	site: GitlabSiteUrl,
 	repository: ProjectPath,
 	number: z.int().positive(),
 })
-export type MergeRequestReference = z.infer<typeof MergeRequestReference>
+export type SiteMergeRequestReference = z.infer<typeof SiteMergeRequestReference>
 
 /** Where the merge request `on` is, and nothing else of it, as the host tools take it. */
-export function mergeRequestWhere(on: MergeRequestReference): MergeRequestReference {
+export function mergeRequestWhere(on: SiteMergeRequestReference): SiteMergeRequestReference {
 	return { site: on.site, repository: on.repository, number: on.number }
 }
 
 /** A merge request as GitLab has it. */
-export const MergeRequestData = MergeRequestReference.extend({
+export const MergeRequestData = SiteMergeRequestReference.extend({
 	title: z.string(),
 	url: z.url(),
 	state: z.enum(['open', 'closed']),
@@ -72,7 +72,7 @@ export const openMergeRequest = {
 	description:
 		'Opens a merge request on GitLab; when the branch already has an open one, updates its title and description, unless it was already described for this commit',
 	input: z.object({
-		site: GitlabSite,
+		site: GitlabSiteUrl,
 		repository: ProjectPath,
 		head: BranchName,
 		base: BranchName,
@@ -88,7 +88,7 @@ export const openMergeRequest = {
 export const updateMergeRequest = {
 	name: 'gitlabUpdateMergeRequest',
 	description: "Changes a merge request's title and description on GitLab",
-	input: MergeRequestReference.extend({
+	input: SiteMergeRequestReference.extend({
 		title: z.string().min(1),
 		body: z.string(),
 		describedSha: Sha.optional(),
@@ -111,7 +111,13 @@ export const updateMergeRequest = {
 export const findMergeRequest = {
 	name: 'gitlabFindMergeRequest',
 	description: 'Finds the open or the merged merge request of a branch on GitLab',
-	input: z.object({ site: GitlabSite, repository: ProjectPath, head: BranchName, base: BranchName, state: z.enum(['opened', 'merged']) }),
+	input: z.object({
+		site: GitlabSiteUrl,
+		repository: ProjectPath,
+		head: BranchName,
+		base: BranchName,
+		state: z.enum(['opened', 'merged']),
+	}),
 	output: MergeRequestData.nullable(),
 }
 
@@ -119,7 +125,7 @@ export const findMergeRequest = {
 export const getMergeRequest = {
 	name: 'gitlabMergeRequest',
 	description: 'Reads a merge request on GitLab',
-	input: MergeRequestReference,
+	input: SiteMergeRequestReference,
 	output: MergeRequestData,
 }
 
@@ -132,7 +138,7 @@ export const getMergeRequest = {
 export const reviewActivity = {
 	name: 'gitlabReviewActivity',
 	description: 'Lists what reviewers said on a merge request since a moment, oldest first',
-	input: MergeRequestReference.extend({ since: z.iso.datetime({ offset: true }).optional() }),
+	input: SiteMergeRequestReference.extend({ since: z.iso.datetime({ offset: true }).optional() }),
 	output: z.object({
 		items: z.array(ReviewItem),
 		/** The moment of the latest item seen so far: the `since` of the next call. Absent until an item was seen. */
@@ -157,7 +163,7 @@ export type ReplyOutcome = z.infer<typeof ReplyOutcome>
 export const replyToReviewItem = {
 	name: 'gitlabReply',
 	description: "Replies to a review item on a merge request, in the item's thread",
-	input: MergeRequestReference.extend({ item: ReviewItemId, body: z.string().min(1), stage: ReplyStage.optional() }),
+	input: SiteMergeRequestReference.extend({ item: ReviewItemId, body: z.string().min(1), stage: ReplyStage.optional() }),
 	output: ReplyOutcome,
 }
 
@@ -170,7 +176,7 @@ export const replyToReviewItem = {
 export const showBeingRead = {
 	name: 'gitlabShowBeingRead',
 	description: 'Shows the reviewer that review items on a merge request are being read',
-	input: MergeRequestReference.extend({ items: z.array(ReviewItemId) }),
+	input: SiteMergeRequestReference.extend({ items: z.array(ReviewItemId) }),
 	output: z.object({
 		shown: z.array(ReviewItemId),
 		answered: z.array(ReviewItemId).describe('Items the run answered already, such as before it started over'),

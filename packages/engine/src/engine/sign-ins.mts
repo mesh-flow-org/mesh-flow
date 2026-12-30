@@ -1,5 +1,6 @@
 import { duration, sleep, type Duration } from '@mesh-flow/duration'
-import type { ConnectorSite } from '@mesh-flow/protocol'
+import { signInKey, type ConnectorSite, type Site } from '@mesh-flow/protocol'
+import { loginCommand } from '@mesh-flow/gateway'
 import { abortable } from '@mesh-flow/sandbox'
 import type { LoadedConnector } from '../connectors/load-connectors.mts'
 import { messageOf } from '../errors.mts'
@@ -16,16 +17,21 @@ import { shownSignInPrompt, type SignInState, type SignInTarget } from './sign-i
 export interface SignIns {
 	/**
 	 * Whether `target` is one to sign in to: its connector signs in, and its site, if it names one,
-	 * is one of the connector's own sites or one of `declared`, the sites the app declares.
+	 * is one of the connector's own sites or one of `declared`, the sites the app declares, with
+	 * the OAuth client to sign in with.
 	 */
 	readonly has: (target: SignInTarget, declared?: readonly ConnectorSite[]) => boolean
+	/** Whether `connector` signs in to one site at a time, as one with sites of its own does, so a sign-in names its site. */
+	readonly perSite: (connector: string) => boolean
 	/**
 	 * Waits until the user signed in to `target`: starts its sign-in, or joins the one under way.
 	 * A try that fails, such as a code that ran out, is followed by another. Once nobody waits for
 	 * it any more, the sign-in goes on for a while, until the code it showed runs out: a package
-	 * manager that timed out tries again, and the user is still approving that code.
+	 * manager that timed out tries again, and the user is still approving that code. A site to start
+	 * a sign-in to has to be one {@link SignIns.has} takes, with the same `declared`; one under way
+	 * is joined whatever `declared` holds.
 	 */
-	readonly waitFor: (target: SignInTarget, abortSignal: AbortSignal) => Promise<void>
+	readonly waitFor: (target: SignInTarget, abortSignal: AbortSignal, declared?: readonly ConnectorSite[]) => Promise<void>
 	/** The sign-ins under way. */
 	readonly list: () => SignInState[]
 	/**
@@ -56,12 +62,20 @@ export interface SignInsOptions {
 	readonly idle?: Duration
 }
 
-/** The error for a connector that doesn't sign in, or that the engine didn't load, or a site it doesn't reach. */
-export function noSignInError(target: SignInTarget): EngineError {
+/**
+ * The error for a connector that doesn't sign in, or that the engine didn't load, or a site it
+ * doesn't reach, or no site of a connector that signs in to one site at a time.
+ */
+export function noSignInError(target: SignInTarget, perSite = false): EngineError {
+	if (target.site === undefined && perSite)
+		return new EngineError(
+			'invalid',
+			`${target.connector} signs in to one site at a time: name it, \`${loginCommand(target.connector, '<site>')}\`.`,
+		)
 	if (target.site === undefined) return new EngineError('not-found', `There is no connector ${target.connector} that signs in.`)
 	return new EngineError(
 		'not-found',
-		`There is no connector ${target.connector} that signs in to ${target.site}: a site has to be one the deployed app declares, or one of the connector's own sites.`,
+		`There is no connector ${target.connector} that signs in to ${target.site}: a site has to be one the deployed app declares with a client ID to sign in with, or one of the connector's own sites.`,
 	)
 }
 
@@ -108,6 +122,19 @@ export function openSignIns(options: SignInsOptions): SignIns {
 	const idle = options.idle ?? defaultIdle
 	const signInTo = new Map(options.connectors.flatMap(({ name, signIn }) => (signIn === undefined ? [] : [[name, signIn] as const])))
 	const ownSites = new Map(options.connectors.map(({ name, sites }) => [name, sites ?? []] as const))
+
+	/**
+	 * The site `target` names, with its client ID, if it signs in: one of `declared`, or of its
+	 * connector's own. A site the app declares goes by its declaration.
+	 */
+	const siteOf = ({ connector, site: url }: SignInTarget, declared: readonly ConnectorSite[]): Site | undefined => {
+		const listed = declared.find((site) => site.connector === connector && site.url === url)
+		const found: Site | undefined =
+			listed === undefined
+				? (ownSites.get(connector) ?? []).find((site) => site.url === url)
+				: { url: listed.url, ...(listed.clientId === undefined ? {} : { clientId: listed.clientId }) }
+		return found?.clientId === undefined ? undefined : found
+	}
 	const underWay = new Map<string, SignIn>()
 	const signInChanges = fanOut<SignInTarget>()
 
@@ -125,7 +152,7 @@ export function openSignIns(options: SignInsOptions): SignIns {
 		signIn.controller.abort(new Error(reason))
 	}
 
-	const start = (target: SignInTarget, signInOnce: NonNullable<LoadedConnector['signIn']>): SignIn => {
+	const start = (target: SignInTarget, site: Site | undefined, signInOnce: NonNullable<LoadedConnector['signIn']>): SignIn => {
 		const controller = new AbortController()
 		const abortSignal = controller.signal
 		const shown: Shown = {}
@@ -143,7 +170,7 @@ export function openSignIns(options: SignInsOptions): SignIns {
 							signInChanges.announce(target)
 						},
 						abortSignal,
-						...(target.site === undefined ? {} : { site: target.site }),
+						...(site === undefined ? {} : { site }),
 					})
 					log(`Signed in to ${targetName}.`)
 					return
@@ -171,17 +198,25 @@ export function openSignIns(options: SignInsOptions): SignIns {
 		return signIn
 	}
 
+	/** Whether `connector` has sites of its own, so it signs in to one of them, or to one the app declares, never to none. */
+	const perSite = (connector: string) => (ownSites.get(connector) ?? []).length > 0
+
 	return Object.freeze<SignIns>({
-		has: ({ connector, site }, declared = []) =>
-			signInTo.has(connector) &&
-			(site === undefined ||
-				(ownSites.get(connector) ?? []).includes(site) ||
-				declared.some((listed) => listed.connector === connector && listed.url === site)),
-		waitFor: async (target, abortSignal) => {
-			const signInOnce = signInTo.get(target.connector)
-			if (signInOnce === undefined) throw noSignInError(target)
+		has: (target, declared = []) =>
+			signInTo.has(target.connector) && (target.site === undefined ? !perSite(target.connector) : siteOf(target, declared) !== undefined),
+		perSite,
+		waitFor: async (target, abortSignal, declared = []) => {
+			const startSignIn = () => {
+				const signInOnce = signInTo.get(target.connector)
+				const site = target.site === undefined ? undefined : siteOf(target, declared)
+				const siteNeeded = perSite(target.connector)
+				if (signInOnce === undefined || (target.site === undefined ? siteNeeded : site === undefined))
+					throw noSignInError(target, siteNeeded)
+				return start(target, site, signInOnce)
+			}
 			abortSignal.throwIfAborted()
-			const signIn = underWay.get(signInKey(target)) ?? start(target, signInOnce)
+			// One under way was checked when it started, with the sites of the app that asked for it.
+			const signIn = underWay.get(signInKey(target)) ?? startSignIn()
 			clearTimeout(signIn.idle)
 			signIn.waiters++
 			try {
@@ -206,9 +241,4 @@ export function openSignIns(options: SignInsOptions): SignIns {
 			for (const signIn of underWay.values()) stop(signIn, 'The engine is shutting down.')
 		},
 	})
-}
-
-/** Tells sign-ins apart: one per connector, or per site of a connector with a session per site. */
-function signInKey({ connector, site }: SignInTarget): string {
-	return site === undefined ? connector : `${connector} ${site}`
 }

@@ -11,14 +11,14 @@ function readerWith(values: Readonly<Record<string, string>>): CredentialReader 
 describe('missingCredentials', () => {
 	test('names each credential that is not set, with its example', async ({ abortSignal }) => {
 		// Arrange
-		const credentials = readerWith({ 'gitlab/url': 'https://gitlab.example.com' })
+		const credentials = readerWith({ 'forge/url': 'https://forge.example.com' })
 
 		// Act
 		const missing = await missingCredentials(
 			credentials,
 			[
-				{ name: 'gitlab/url', example: 'https://gitlab.example.com' },
-				{ name: 'gitlab/token' },
+				{ name: 'forge/url', example: 'https://forge.example.com' },
+				{ name: 'forge/token' },
 				{ name: 'jira/url', example: 'https://example.atlassian.net' },
 			],
 			abortSignal,
@@ -27,8 +27,8 @@ describe('missingCredentials', () => {
 		// Assert
 		expect(missing).toEqual([
 			{
-				message: "gitlab/token isn't set. Set it with `mesh-flow credential set gitlab/token`.",
-				fix: { kind: 'credential', name: 'gitlab/token' },
+				message: "forge/token isn't set. Set it with `mesh-flow credential set forge/token`.",
+				fix: { kind: 'credential', name: 'forge/token' },
 			},
 			{
 				message: "jira/url isn't set. Set it with `echo 'https://example.atlassian.net' | mesh-flow credential set jira/url`.",

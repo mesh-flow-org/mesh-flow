@@ -39,11 +39,22 @@ function normalSiteUrl(value: string): string {
 }
 
 /**
+ * A site a connector reaches, such as one GitLab: its URL, and the OAuth client the user signs in
+ * to it with, if they sign in there rather than set a token. A client ID isn't a secret: it names
+ * the app the user approves, such as one an admin of the site registered for the team.
+ */
+export const Site = z.object({
+	url: SiteUrl,
+	/** The OAuth client to sign in with, such as GitLab's device sign-in. Without it, the site takes a token instead. */
+	clientId: z.string().trim().min(1).optional(),
+})
+export type Site = z.output<typeof Site>
+
+/**
  * A site of a connector that an app's code declares, such as a GitLab of the team's own: the
  * connector reaches only the sites its app declares, and keeps a credential or a session per site.
  */
-export const ConnectorSite = z.object({
+export const ConnectorSite = Site.extend({
 	connector: ConnectorName,
-	url: SiteUrl,
 })
 export type ConnectorSite = z.output<typeof ConnectorSite>

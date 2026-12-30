@@ -31,6 +31,6 @@ export function declaredSite(
 	const declared = context.sites.some((listed) => listed.connector === connector && listed.url === site)
 	if (site !== undefined && (declared || alsoReached.includes(site))) return site
 	throw new Error(
-		`The app doesn't connect to ${url} with ${connector}: only to the sites its code declares, such as with ${connector}.connect(url).`,
+		`The app doesn't declare ${url} for ${connector}: a run reaches only the sites its code declares, such as with ${connector}.connect(url).`,
 	)
 }

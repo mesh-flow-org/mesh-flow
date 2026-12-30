@@ -637,6 +637,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		// Arrange
 		const companySite = 'https://forge.example.com'
 		const otherSite = 'https://forge.example.org'
+		const tokenSite = 'https://tokens.example.org'
 		const { page, url, engine } = await openUi(browser, {
 			connectors: [
 				{
@@ -644,8 +645,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 					package: '@team/forge',
 					signsIn: true,
 					sites: [
-						{ url: companySite, session: { status: 'signed-in' } },
-						{ url: otherSite, session: { status: 'sign-in-needed' } },
+						{ url: companySite, signsIn: true, session: { status: 'signed-in' } },
+						{ url: otherSite, signsIn: true, session: { status: 'sign-in-needed' } },
+						{ url: tokenSite, signsIn: false },
 					],
 				},
 			],
@@ -657,6 +659,10 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await page.goto(new URL('/settings/connectors/', url).href)
 		await otherRow.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
 		const companyRow = await page.getByRole('row', { name: new RegExp(companySite.replaceAll('.', '\\.')) }).textContent()
+		const tokenButtons = await page
+			.getByRole('row', { name: new RegExp(tokenSite.replaceAll('.', '\\.')) })
+			.getByRole('button')
+			.count()
 		await otherRow.getByRole('button', { name: 'Sign in', exact: true }).click()
 		engine.setSignIns([{ connector: 'forge', site: otherSite, prompt: awsPrompt }])
 		const heading = page.getByRole('heading', { name: `Sign in to forge at ${otherSite}` })
@@ -666,6 +672,7 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 
 		// Assert
 		expect(companyRow).toContain('Signed in')
+		expect(tokenButtons).toBe(0)
 		expect(await heading.count()).toBe(0)
 	})
 

@@ -86,7 +86,7 @@ mesh-flow show 2026-11-16-a1b2c3
 mesh-flow login aws
 ```
 
-A connector with a session per site, such as one per GitLab the app connects to, signs in to each site on its own. `mesh-flow login` then takes the site too, and the site has to be one the deployed app declares:
+A connector with a session per site, such as one per GitLab the app connects to, signs in to each site on its own. `mesh-flow login` then takes the site too, and the site has to be one the deployed app declares with a client ID to sign in with, or one of the connector's own, such as gitlab.com. Only the serving engine knows the deployed app, so a site it declares signs in while the engine serves:
 
 ```bash
 mesh-flow login gitlab https://gitlab.example.com

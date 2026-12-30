@@ -205,7 +205,11 @@ await mailbox.answer('never', abortSignal)
 		const { signIn, approve } = approvableSignIn({ honoursAbort: false })
 		const { engine, deployment } = await openEngine(signIn)
 		const declared = 'https://cloud.example.com'
-		await deployTestApp(deployment, { declared: signingInScript('cloud', declared) }, { sites: [{ connector: 'cloud', url: declared }] })
+		await deployTestApp(
+			deployment,
+			{ declared: signingInScript('cloud', declared) },
+			{ sites: [{ connector: 'cloud', url: declared, clientId: 'cloud-app' }] },
+		)
 		const { id } = await engine.startRun({ ...userRun('declared'), abortSignal })
 		await untilCalled(signIn)
 
@@ -216,7 +220,7 @@ await mailbox.answer('never', abortSignal)
 
 		// Assert
 		expect(shown.map(({ connector, site }) => ({ connector, site }))).toEqual([{ connector: 'cloud', site: declared }])
-		expect(signIn.mock.calls.map(([context]) => context.site)).toEqual([declared])
+		expect(signIn.mock.calls.map(([context]) => context.site)).toEqual([{ url: declared, clientId: 'cloud-app' }])
 	})
 
 	test('fails a run that needs a sign-in to a site of a connector the app does not declare', async () => {
@@ -226,7 +230,7 @@ await mailbox.answer('never', abortSignal)
 		await deployTestApp(
 			deployment,
 			{ undeclared: signingInScript('cloud', 'https://cloud.example.org') },
-			{ sites: [{ connector: 'cloud', url: 'https://cloud.example.com' }] },
+			{ sites: [{ connector: 'cloud', url: 'https://cloud.example.com', clientId: 'cloud-app' }] },
 		)
 
 		// Act
@@ -234,7 +238,9 @@ await mailbox.answer('never', abortSignal)
 		const failed = await untilStatus(engine, id, 'failed')
 
 		// Assert
-		expect(failed.error).toContain("a site has to be one the app declares, or one of the connector's own sites")
+		expect(failed.error).toContain(
+			"a site has to be one the app declares with a client ID to sign in with, or one of the connector's own sites",
+		)
 		expect(signIn).not.toHaveBeenCalled()
 	})
 
@@ -243,7 +249,11 @@ await mailbox.answer('never', abortSignal)
 		const { signIn, approve } = approvableSignIn({ honoursAbort: false })
 		const { engine, deployment } = await openEngine(signIn)
 		const dropped = 'https://cloud.example.com'
-		await deployTestApp(deployment, { declared: signingInScript('cloud', dropped) }, { sites: [{ connector: 'cloud', url: dropped }] })
+		await deployTestApp(
+			deployment,
+			{ declared: signingInScript('cloud', dropped) },
+			{ sites: [{ connector: 'cloud', url: dropped, clientId: 'cloud-app' }] },
+		)
 		const { id } = await engine.startRun({ ...userRun('declared'), abortSignal })
 		await untilCalled(signIn)
 		await deployTestApp(deployment, { declared: signingInScript('cloud', dropped) })

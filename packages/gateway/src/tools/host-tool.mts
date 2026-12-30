@@ -1,4 +1,4 @@
-import { ConnectorName, ToolName, type ConnectorSite } from '@mesh-flow/protocol'
+import { ConnectorName, ToolName, type ConnectorSite, type Site } from '@mesh-flow/protocol'
 import { z } from 'zod'
 import type { CredentialReader, CredentialStore } from '../credentials/credential-store.mts'
 import type { ResolveRegistryTarget } from '../packages/connector-registry.mts'
@@ -119,8 +119,11 @@ export interface ConnectorHostOptions {
 export interface MissingSettingsOptions {
 	readonly directory: string
 	readonly credentials: CredentialReader
-	/** The URLs of the connector's sites the app declares, such as `https://gitlab.example.com`: each may need settings of its own. */
-	readonly sites: readonly string[]
+	/**
+	 * The connector's sites the app declares, such as `https://gitlab.example.com`: each may need
+	 * settings of its own, such as a token for a site without a client ID.
+	 */
+	readonly sites: readonly Site[]
 }
 
 /**
@@ -144,13 +147,13 @@ export interface ConnectorHost {
 	 * may ask the service, as a tool would, but never starts a sign-in. A connector with a session
 	 * per site is asked once per site, with `site`.
 	 */
-	readonly session?: (options: ConnectorHostOptions, abortSignal: AbortSignal, site?: string) => Promise<ConnectorSession>
+	readonly session?: (options: ConnectorHostOptions, abortSignal: AbortSignal, site?: Site) => Promise<ConnectorSession>
 	/**
 	 * The sites the connector reaches whether an app declares them or not, such as gitlab.com for
 	 * GitLab: a run may ask for a sign-in to one of them, or to a site its app declares, and to no
-	 * other. Default: none.
+	 * other. A site signs in only with a `clientId`. Default: none.
 	 */
-	readonly sites?: readonly string[]
+	readonly sites?: readonly Site[]
 	/**
 	 * How the gateway reaches the connector's package registries, such as CodeArtifact
 	 * repositories, made with the same options as its tools. Only for a connector with registries.

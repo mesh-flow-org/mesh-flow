@@ -1,6 +1,6 @@
 import { testGateway } from '@mesh-flow/connector-test-support'
 import type { Gateway, HostTool } from '@mesh-flow/gateway'
-import { tokenCredentialOf } from '../../src/host/site.mts'
+import { tokenCredentialOf } from '../../src/host/site-access.mts'
 
 /** The GitLab token the test's credential store holds. */
 export const testToken = 'glpat-test'

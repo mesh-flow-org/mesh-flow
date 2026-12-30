@@ -309,9 +309,11 @@ export class Engine {
 	 */
 	async waitForSignIn(target: SignInTarget, abortSignal: AbortSignal): Promise<void> {
 		this.#assertOpen()
+		const declared = this.#declaredSites()
 		const underWay = this.#signIns?.list().some((signIn) => signIn.connector === target.connector && signIn.site === target.site) === true
-		if (this.#signIns === undefined || !(underWay || this.#signIns.has(target, this.#declaredSites()))) throw noSignInError(target)
-		await this.#signIns.waitFor(target, this.#withLifetime(abortSignal))
+		if (this.#signIns === undefined || !(underWay || this.#signIns.has(target, declared)))
+			throw noSignInError(target, this.#signIns?.perSite(target.connector))
+		await this.#signIns.waitFor(target, this.#withLifetime(abortSignal), declared)
 	}
 
 	/** What the run was started with: its workflow's parameters, as the trigger gave them. `undefined` for a workflow without any. */
@@ -999,7 +1001,8 @@ export class Engine {
 	/** Waits for the sign-in a run asked for, then answers it, so the runtime calls its host tool again. */
 	async #login(id: RunId, channel: SandboxChannel, request: LoginRequest, abortSignal: AbortSignal): Promise<void> {
 		const target: SignInTarget = { connector: request.connector, ...(request.site === undefined ? {} : { site: request.site }) }
-		if (this.#signIns?.has(target, this.get(id).app.sites) !== true) {
+		const declared = this.get(id).app.sites
+		if (this.#signIns?.has(target, declared) !== true) {
 			// Nothing would ever answer it: the run would wait until it's stopped.
 			const targetName = signInName(target)
 			this.#logRun(id, `Run ${id} needs a sign-in to ${targetName}, which no connector of this engine does for its app.`)
@@ -1008,7 +1011,7 @@ export class Engine {
 				await this.#fail(
 					id,
 					new Error(
-						`The run needs a sign-in to ${targetName}, and this engine has no connector ${request.connector} that signs in to it: a site has to be one the app declares, or one of the connector's own sites.`,
+						`The run needs a sign-in to ${targetName}, and this engine has no connector ${request.connector} that signs in to it: a site has to be one the app declares with a client ID to sign in with, or one of the connector's own sites.`,
 					),
 				)
 			} catch (error) {
@@ -1021,7 +1024,7 @@ export class Engine {
 		logins?.set(request.id, cancel)
 		const waitAbortSignal = AbortSignal.any([abortSignal, cancel.signal])
 		try {
-			await this.#signIns.waitFor(target, waitAbortSignal)
+			await this.#signIns.waitFor(target, waitAbortSignal, declared)
 		} catch (error) {
 			if (!waitAbortSignal.aborted) this.#logRun(id, `Waiting for the sign-in ${request.id} of run ${id} failed: ${messageOf(error)}`)
 			return

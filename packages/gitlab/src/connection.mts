@@ -525,25 +525,42 @@ export interface GitlabConnection {
 	) => Promise<readonly PublishedPackage[]>
 }
 
+/** How {@link connect} reaches a GitLab besides its URL. */
+export interface ConnectOptions {
+	/**
+	 * The application ID of an OAuth application on the GitLab, which the user signs in with, as
+	 * the device flow does: GitLab 17.3 or later, the application not confidential, with the `api`
+	 * scope and the device authorization grant. An application ID isn't a secret, so it may live in
+	 * git. Without it, the GitLab takes a token, set per GitLab, instead.
+	 */
+	readonly clientId?: string
+}
+
 /**
  * Connects workflow code to the GitLab at `url`, such as a GitLab of your own: what a workflow does
  * there goes through the connection it gives. The URL is config in code, not a setting: the app's
- * build lists it, so `mesh-flow deploy` and the UI ask for its token, set per GitLab, and a run's
- * host tools reach this GitLab and the others the app connects to, and no other. Connect once, in a
- * module of the workflow repository's own, and import the connection where it's used. Connecting
- * twice to one GitLab gives connections to the same site.
+ * build lists it, and a run's host tools reach this GitLab and the others the app connects to, and
+ * no other. With a `clientId`, the user signs in to it: a run that needs it and finds no session
+ * waits for the sign-in, and the UI says where to sign in, as for AWS. Without one, `mesh-flow
+ * deploy` and the UI ask for its token. Connect once, in a module of the workflow repository's own,
+ * and import the connection where it's used. Connecting twice to one GitLab gives connections to
+ * the same site.
  *
  * @param url - Where the GitLab is, such as `https://gitlab.example.com`, or with a path when it
  * lives under one, such as `https://example.com/gitlab`.
+ * @param options - `clientId`: the OAuth application to sign in with.
  * @returns The connection.
- * @throws When `url` isn't an http(s) URL of a site, such as one with a password or a query in it.
+ * @throws When `url` isn't an http(s) URL of a site, such as one with a password or a query in it,
+ * or when another connection to it names another client ID.
  *
  * @example
  * ```ts
  * // utils/gitlab/hosts.mts
  * import { gitlab } from '@mesh-flow/gitlab'
  *
- * export const companyGitlab = gitlab.connect('https://gitlab.example.com')
+ * export const companyGitlab = gitlab.connect('https://gitlab.example.com', {
+ * 	clientId: '2b1c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6',
+ * })
  * ```
  *
  * ```ts
@@ -554,8 +571,8 @@ export interface GitlabConnection {
  * })
  * ```
  */
-export function connect(url: string): GitlabConnection {
-	return connectionTo(connectorSite(gitlabConnector, url).url)
+export function connect(url: string, options: ConnectOptions = {}): GitlabConnection {
+	return connectionTo(connectorSite(gitlabConnector, url, options).url)
 }
 
 /** The connection to `site`, a GitLab's URL as `connectorSite` gave it back. */
@@ -608,8 +625,9 @@ function otherSite(what: string, itsSite: string, site: string): string {
 /**
  * The connection to gitlab.com: `gitlab.public`, for a workflow on gitlab.com that has no URL to
  * write down. Its runs reach gitlab.com whether the app declares it or not, as it's the GitLab
- * everyone has; `gitlab.connect('https://gitlab.com')` is the same, and also lists gitlab.com in
- * the app's settings before a run needs it.
+ * everyone has. They sign in with mesh-flow's own OAuth application there, when a run first needs
+ * gitlab.com. `gitlab.connect('https://gitlab.com', { clientId })` signs in with an application of your own
+ * instead, and also lists gitlab.com in the app's settings before a run needs it.
  *
  * @example
  * ```ts

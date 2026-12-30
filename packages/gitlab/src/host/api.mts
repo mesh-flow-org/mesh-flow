@@ -2,16 +2,18 @@ import {
 	defaultFetchRetry,
 	HostToolTransientError,
 	retryingFetch,
+	unauthorized,
 	unavailable,
 	type FetchRetryOptions,
 	type HostToolContext,
 } from '@mesh-flow/gateway'
 import { z } from 'zod'
 import { GitlabRequestError } from './request-error.mts'
-import { readSite } from './site.mts'
+import { sessionRefused, signInAgainError } from './sign-in-again-error.mts'
+import { siteAccess, type ReadSiteAccess, type SiteAccessOptions } from './site-access.mts'
 
 /** How the host half reaches GitLab. */
-export interface GitlabApiOptions {
+export interface GitlabApiOptions extends Pick<SiteAccessOptions, 'credentials' | 'gitlabComClientId'> {
 	/** Sends the requests. Default: the global `fetch`. */
 	readonly fetch?: typeof fetch
 	/** How a read that GitLab didn't answer is tried again. Default: {@link defaultFetchRetry}. */
@@ -56,21 +58,24 @@ export function projectSegment(project: string): string {
 
 /**
  * Opens GitLab's REST API for host tools: every call checks its site is one the app declares, and
- * reads that site's token from the credential store, so a new token counts at once. Reads are
- * tried again when the connection drops or GitLab is briefly unavailable (see
- * {@link retryingFetch}), and a failure that may still pass after that is thrown as transient, so a
- * watch looks again later instead of failing.
+ * reads that site's token, or the session of its sign-in, through `readSiteAccess`, so a new token
+ * counts at once. Reads are tried again when the connection drops or GitLab is briefly
+ * unavailable (see {@link retryingFetch}), and a failure that may still pass after that is thrown
+ * as transient, so a watch looks again later instead of failing.
  *
  * A client of the connector's own, not gitbeaker: gitbeaker can't take a call's abort signal, and
  * it retries writes, which can make a note or a merge request twice. `docs/decisions.md` has the
  * whole reasoning.
  */
-export function gitlabApi(options: GitlabApiOptions = {}): ApiClient {
+export function gitlabApi(options: GitlabApiOptions = {}, readSiteAccess: ReadSiteAccess = siteAccess(options)): ApiClient {
 	const send = retryingFetch(options.fetch ?? fetch, options.retry ?? defaultFetchRetry)
 	return async (context, siteUrl) => {
-		const site = await readSite(context, siteUrl)
+		const site = await readSiteAccess(context, siteUrl)
 		const base = `${site.url}/api/v4`
-		const call = async (method: string, path: string, { query, body }: RequestOptions = {}): Promise<Response> => {
+		/** The token the calls send: a renewed session's, once a call found the one before ended by the renewal. */
+		let access = site
+		const call = async (method: string, path: string, requestOptions: RequestOptions = {}, again = false): Promise<Response> => {
+			const { query, body } = requestOptions
 			const url = new URL(`${base}${path}`)
 			for (const [name, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(name, String(value))
 			let response: Response
@@ -78,7 +83,7 @@ export function gitlabApi(options: GitlabApiOptions = {}): ApiClient {
 				response = await send(url, {
 					method,
 					headers: {
-						authorization: `Bearer ${site.token}`,
+						authorization: `Bearer ${access.token}`,
 						accept: 'application/json',
 						...(body === undefined ? {} : { 'content-type': 'application/json' }),
 					},
@@ -92,6 +97,16 @@ export function gitlabApi(options: GitlabApiOptions = {}): ApiClient {
 			if (response.ok) return response
 			const message = `GitLab answered ${String(response.status)} to ${method} ${path}: ${await failureText(response)}`
 			if (unavailable(response.status)) throw new HostToolTransientError(message)
+			if (response.status === unauthorized && access.signedIn) {
+				// A renewal while the call was on its way ends the access token it sent: once more with the new one.
+				const current = await readSiteAccess(context, site.url)
+				if (current.token !== access.token && !again) {
+					access = current
+					return call(method, path, requestOptions, true)
+				}
+				// A session GitLab ended before its time, such as one the user revoked: only a new sign-in helps.
+				throw signInAgainError(site.url, sessionRefused)
+			}
 			throw new GitlabRequestError(message, response.status)
 		}
 		return Object.freeze<GitlabClient>({

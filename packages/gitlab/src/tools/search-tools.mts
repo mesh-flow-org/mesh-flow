@@ -1,7 +1,7 @@
 import { BranchName } from '@mesh-flow/code-repository'
 import { z } from 'zod'
 import { ProjectPath } from '../project-path.mts'
-import { GitlabSite } from '../site.mts'
+import { GitlabSiteUrl } from '../site.mts'
 
 /** A repository, a GitLab project, as a search finds it. */
 export const FoundRepository = z.object({
@@ -29,7 +29,7 @@ export const searchRepositories = {
 	name: 'gitlabSearchRepositories',
 	description: 'Searches the GitLab projects the user of the token is a member of by name, path or description',
 	input: z.object({
-		site: GitlabSite,
+		site: GitlabSiteUrl,
 		query: z.string().min(1).describe('Words in the name, path or description'),
 		limit: z.int().min(1).max(maxSearchLimit).default(defaultSearchLimit).describe('The most repositories to list'),
 	}),

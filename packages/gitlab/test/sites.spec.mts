@@ -6,7 +6,7 @@ import { localRemote } from '@mesh-flow/test-support/local-remote'
 import { describe, expect, test } from 'vitest'
 import { connect } from '../src/connection.mts'
 import { gitlabHostTools } from '../src/host/connector.mts'
-import { tokenCredentialOf } from '../src/host/site.mts'
+import { tokenCredentialOf } from '../src/host/site-access.mts'
 import { branch, changeLogin, firstMergeRequest, projectPath, sameSite } from './support/connected-gitlab.mts'
 import { fakeGitlab } from './support/fake-gitlab.mts'
 

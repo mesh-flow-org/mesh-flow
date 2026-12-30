@@ -2,6 +2,7 @@ export { BranchName, type Pushed, type ReplyInput } from '@mesh-flow/code-reposi
 export {
 	connect,
 	publicGitlab as public,
+	type ConnectOptions,
 	type DescribeOptions,
 	type GitlabConnection,
 	type MergeRequestReference,

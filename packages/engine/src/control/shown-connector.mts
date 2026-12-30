@@ -11,9 +11,13 @@ export const ShownSession = z.discriminatedUnion('status', [
 ])
 export type ShownSession = z.infer<typeof ShownSession>
 
-/** A site of a connector with a session per site, such as one GitLab, with its session where the connector can tell. */
+/**
+ * A site of a connector with a session per site, such as one GitLab: whether the user signs in to
+ * it, which takes a client ID, rather than setting a token, and its session where the connector can tell.
+ */
 export const ShownSite = z.object({
 	url: z.string(),
+	signsIn: z.boolean(),
 	session: ShownSession.optional(),
 })
 export type ShownSite = z.infer<typeof ShownSite>

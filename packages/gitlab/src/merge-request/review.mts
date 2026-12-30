@@ -2,7 +2,7 @@ import { watchReview } from '@mesh-flow/code-repository'
 import type { ToolContext } from '@mesh-flow/core'
 import type { Duration } from '@mesh-flow/duration'
 import { stubs } from '../stubs.mts'
-import { mergeRequestWhere, type MergeRequestReference, type ReviewItem } from '../tools/merge-request-tools.mts'
+import { mergeRequestWhere, type SiteMergeRequestReference, type ReviewItem } from '../tools/merge-request-tools.mts'
 import type { JobFailure } from '../tools/pipeline-tools.mts'
 import { mergeRequestOf, type MergeRequest } from './merge-request.mts'
 
@@ -47,7 +47,7 @@ export interface ReviewOutcome {
 
 /** `GitlabConnection.review`, on the GitLab its checkout or merge request names: the connection's docs say what it does. */
 export async function review(
-	on: MergeRequestReference,
+	on: SiteMergeRequestReference,
 	handlers: ReviewHandlers,
 	options: ReviewOptions = {},
 	context?: ToolContext,

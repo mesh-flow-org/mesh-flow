@@ -28,7 +28,7 @@ describe('connectorSettingsOf', () => {
 		)
 
 		// Assert
-		expect(forgeSettings).toHaveBeenCalledWith(['https://forge.example.com'], abortSignal)
+		expect(forgeSettings).toHaveBeenCalledWith([{ url: 'https://forge.example.com' }], abortSignal)
 		expect(unusedSettings).not.toHaveBeenCalled()
 	})
 })

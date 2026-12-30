@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import { connectorSite, definedSites } from '../src/gateway/connector-site.mts'
 
+/** Declares the site of the client ID test again, without its client ID. */
+function declareWithoutClientId() {
+	return connectorSite('forge', 'https://forge.example.com')
+}
+
 describe('connectorSite', () => {
 	test('lists each declared site once, in one way of writing it, for the engine to ask its settings', () => {
 		// Arrange
@@ -40,5 +45,18 @@ describe('connectorSite', () => {
 
 		// Assert
 		expect(declare).toThrow(message)
+	})
+
+	test('keeps the client ID a site signs in with, and turns down the site with another one', () => {
+		// Arrange
+		const site = connectorSite('forge', 'https://forge.example.com', { clientId: 'team-app' })
+
+		// Act
+		const again = connectorSite('forge', 'https://forge.example.com/', { clientId: 'team-app' })
+
+		// Assert
+		expect(site).toEqual({ connector: 'forge', url: 'https://forge.example.com', clientId: 'team-app' })
+		expect(again).toEqual(site)
+		expect(declareWithoutClientId).toThrow('with client ID team-app and with no client ID')
 	})
 })
