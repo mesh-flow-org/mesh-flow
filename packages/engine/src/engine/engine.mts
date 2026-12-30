@@ -7,6 +7,7 @@ import {
 	type Answer,
 	type CallAnswer,
 	type CallMessage,
+	type ConnectorSite,
 	type LoginAnswer,
 	type LoginRequest,
 	type RunStart,
@@ -41,7 +42,8 @@ import { reconcile } from './reconcile.mts'
 import { defaultSandboxLayout, type SandboxLayout } from './sandbox-layout.mts'
 import { setUpRuntime } from './set-up-runtime.mts'
 import { settleWithin } from './settle-within.mts'
-import type { SignInState } from './sign-in-state.mts'
+import { signInName } from './sign-in-lines.mts'
+import type { SignInState, SignInTarget } from './sign-in-state.mts'
 import { noSignInError, type SignIns } from './sign-ins.mts'
 import { wakeAt } from './wake-at.mts'
 
@@ -265,10 +267,10 @@ export class Engine {
 	}
 
 	/**
-	 * Calls `listener` with a connector's name each time its sign-in starts, shows a new code, fails a
-	 * try or ends, until `abortSignal` aborts or the engine shuts down. For views that follow the sign-ins.
+	 * Calls `listener` with what a sign-in is to each time it starts, shows a new code, fails a try
+	 * or ends, until `abortSignal` aborts or the engine shuts down. For views that follow the sign-ins.
 	 */
-	onSignInChange(listener: (connector: string) => void, abortSignal: AbortSignal): void {
+	onSignInChange(listener: (target: SignInTarget) => void, abortSignal: AbortSignal): void {
 		this.#signIns?.onChange(listener, this.#withLifetime(abortSignal))
 	}
 
@@ -282,7 +284,7 @@ export class Engine {
 
 	/** The connectors the engine loaded, with each one's session where the connector can tell. */
 	async connectors(abortSignal: AbortSignal): Promise<ShownConnector[]> {
-		return (await this.#connectors?.list(this.#withLifetime(abortSignal))) ?? []
+		return (await this.#connectors?.list(this.#withLifetime(abortSignal), this.#declaredSites())) ?? []
 	}
 
 	/**
@@ -300,13 +302,16 @@ export class Engine {
 	}
 
 	/**
-	 * Waits until the user signed in to `connector`, joining the sign-in runs wait for, if one is under
-	 * way, so `mesh-flow login` and the runs share one code. Aborting `abortSignal` stops waiting.
+	 * Waits until the user signed in to `target`, joining the sign-in runs wait for, if one is under
+	 * way, so `mesh-flow login` and the runs share one code. A site has to be one of the connector's
+	 * own, one the deployed app declares, or one a run waits for a sign-in to, such as a run of an
+	 * app deployed before that declared it. Aborting `abortSignal` stops waiting.
 	 */
-	async waitForSignIn(connector: string, abortSignal: AbortSignal): Promise<void> {
+	async waitForSignIn(target: SignInTarget, abortSignal: AbortSignal): Promise<void> {
 		this.#assertOpen()
-		if (this.#signIns === undefined) throw noSignInError(connector)
-		await this.#signIns.waitFor(connector, this.#withLifetime(abortSignal))
+		const underWay = this.#signIns?.list().some((signIn) => signIn.connector === target.connector && signIn.site === target.site) === true
+		if (this.#signIns === undefined || !(underWay || this.#signIns.has(target, this.#declaredSites()))) throw noSignInError(target)
+		await this.#signIns.waitFor(target, this.#withLifetime(abortSignal))
 	}
 
 	/** What the run was started with: its workflow's parameters, as the trigger gave them. `undefined` for a workflow without any. */
@@ -993,15 +998,17 @@ export class Engine {
 
 	/** Waits for the sign-in a run asked for, then answers it, so the runtime calls its host tool again. */
 	async #login(id: RunId, channel: SandboxChannel, request: LoginRequest, abortSignal: AbortSignal): Promise<void> {
-		if (this.#signIns?.has(request.connector) !== true) {
+		const target: SignInTarget = { connector: request.connector, ...(request.site === undefined ? {} : { site: request.site }) }
+		if (this.#signIns?.has(target, this.get(id).app.sites) !== true) {
 			// Nothing would ever answer it: the run would wait until it's stopped.
-			this.#logRun(id, `Run ${id} needs a sign-in to ${request.connector}, which no connector of this engine does.`)
+			const targetName = signInName(target)
+			this.#logRun(id, `Run ${id} needs a sign-in to ${targetName}, which no connector of this engine does for its app.`)
 			try {
 				await this.#halt(id, this.#cleanupAbortSignal())
 				await this.#fail(
 					id,
 					new Error(
-						`The run needs a sign-in to ${request.connector}, and this engine has no connector ${request.connector} that signs in.`,
+						`The run needs a sign-in to ${targetName}, and this engine has no connector ${request.connector} that signs in to it: a site has to be one the app declares, or one of the connector's own sites.`,
 					),
 				)
 			} catch (error) {
@@ -1014,7 +1021,7 @@ export class Engine {
 		logins?.set(request.id, cancel)
 		const waitAbortSignal = AbortSignal.any([abortSignal, cancel.signal])
 		try {
-			await this.#signIns.waitFor(request.connector, waitAbortSignal)
+			await this.#signIns.waitFor(target, waitAbortSignal)
 		} catch (error) {
 			if (!waitAbortSignal.aborted) this.#logRun(id, `Waiting for the sign-in ${request.id} of run ${id} failed: ${messageOf(error)}`)
 			return
@@ -1162,6 +1169,11 @@ export class Engine {
 	/** Runs don't start or continue while a deploy builds the sandbox image they may need. */
 	#assertNotBuilding(): void {
 		if (this.#deployment.building() !== undefined) throw imageBuildingError()
+	}
+
+	/** The sites the deployed app declares, for its sign-ins and its connectors' rows. */
+	#declaredSites(): readonly ConnectorSite[] {
+		return this.#deployment.current()?.manifest.description.sites ?? []
 	}
 
 	/** Refuses new work once a shutdown has begun. */

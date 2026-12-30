@@ -21,6 +21,11 @@ export interface ConnectorSignInContext {
 	readonly show: (prompt: SignInPrompt) => void
 	/** Stops waiting for the user, such as on Ctrl+C. */
 	readonly abortSignal: AbortSignal
+	/**
+	 * The site to sign in to, for a connector with a session per site, such as one GitLab of several:
+	 * one the app declares, or one of the connector's own `sites`. Absent for a connector with one session.
+	 */
+	readonly site?: string
 }
 
 /**

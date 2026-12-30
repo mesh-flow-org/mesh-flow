@@ -68,10 +68,14 @@ async function untilPending(engine: Engine, id: string, requestId: string): Prom
 	}, untilOptions)
 }
 
-/** A runtime that asks for a sign-in to `connector`, as a host tool's stub does when the tool needs one, and goes on once it's answered. */
-function signingInScript(connector: string): string {
+/**
+ * A runtime that asks for a sign-in to `connector`, or to its `site`, as a host tool's stub does
+ * when the tool needs one, and goes on once it's answered.
+ */
+function signingInScript(connector: string, site?: string): string {
+	const request = { kind: 'login', id: 'login-1', connector, ...(site === undefined ? {} : { site }) }
 	return runtimeScript(`
-mailbox.send({ type: 'request', request: { kind: 'login', id: 'login-1', connector: ${JSON.stringify(connector)} } })
+mailbox.send({ type: 'request', request: ${JSON.stringify(request)} })
 await mailbox.answer('login-1', abortSignal)
 event('signed-in', 'signed-in')
 mailbox.send({ type: 'succeeded' })
@@ -109,7 +113,7 @@ describe.skipIf(process.platform !== 'linux')('runs that wait for a sign-in', ()
 		await untilCalled(signIn)
 
 		// Act
-		const fromCli = engine.waitForSignIn('cloud', abortSignal)
+		const fromCli = engine.waitForSignIn({ connector: 'cloud' }, abortSignal)
 		approve()
 		await fromCli
 		await untilStatus(engine, id, 'succeeded')
@@ -194,5 +198,65 @@ await mailbox.answer('never', abortSignal)
 		// Assert
 		expect(failed.error).toContain('no connector tracker that signs in')
 		expect(signIn).not.toHaveBeenCalled()
+	})
+
+	test('signs in to the site of a connector the app declares', async () => {
+		// Arrange
+		const { signIn, approve } = approvableSignIn({ honoursAbort: false })
+		const { engine, deployment } = await openEngine(signIn)
+		const declared = 'https://cloud.example.com'
+		await deployTestApp(deployment, { declared: signingInScript('cloud', declared) }, { sites: [{ connector: 'cloud', url: declared }] })
+		const { id } = await engine.startRun({ ...userRun('declared'), abortSignal })
+		await untilCalled(signIn)
+
+		// Act
+		const shown = engine.signIns()
+		approve()
+		await untilStatus(engine, id, 'succeeded')
+
+		// Assert
+		expect(shown.map(({ connector, site }) => ({ connector, site }))).toEqual([{ connector: 'cloud', site: declared }])
+		expect(signIn.mock.calls.map(([context]) => context.site)).toEqual([declared])
+	})
+
+	test('fails a run that needs a sign-in to a site of a connector the app does not declare', async () => {
+		// Arrange
+		const { signIn } = approvableSignIn({ honoursAbort: false })
+		const { engine, deployment } = await openEngine(signIn)
+		await deployTestApp(
+			deployment,
+			{ undeclared: signingInScript('cloud', 'https://cloud.example.org') },
+			{ sites: [{ connector: 'cloud', url: 'https://cloud.example.com' }] },
+		)
+
+		// Act
+		const { id } = await engine.startRun({ ...userRun('undeclared'), abortSignal })
+		const failed = await untilStatus(engine, id, 'failed')
+
+		// Assert
+		expect(failed.error).toContain("a site has to be one the app declares, or one of the connector's own sites")
+		expect(signIn).not.toHaveBeenCalled()
+	})
+
+	test('lets the user sign in to a site a run of the app deployed before waits for, once the new one dropped it', async () => {
+		// Arrange
+		const { signIn, approve } = approvableSignIn({ honoursAbort: false })
+		const { engine, deployment } = await openEngine(signIn)
+		const dropped = 'https://cloud.example.com'
+		await deployTestApp(deployment, { declared: signingInScript('cloud', dropped) }, { sites: [{ connector: 'cloud', url: dropped }] })
+		const { id } = await engine.startRun({ ...userRun('declared'), abortSignal })
+		await untilCalled(signIn)
+		await deployTestApp(deployment, { declared: signingInScript('cloud', dropped) })
+
+		// Act
+		const userSignsIn = engine.waitForSignIn({ connector: 'cloud', site: dropped }, abortSignal)
+		approve()
+		await userSignsIn
+
+		// Assert
+		await untilStatus(engine, id, 'succeeded')
+		await expect(engine.waitForSignIn({ connector: 'cloud', site: dropped }, abortSignal)).rejects.toThrow(
+			'no connector cloud that signs in to',
+		)
 	})
 })

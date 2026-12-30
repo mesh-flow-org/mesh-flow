@@ -6,7 +6,7 @@ import { followStream } from './follow-stream.mts'
  */
 export type EngineChange =
 	| { readonly kind: 'run'; readonly id: string }
-	| { readonly kind: 'sign-in'; readonly connector: string }
+	| { readonly kind: 'sign-in'; readonly connector: string; readonly site?: string | undefined }
 	| { readonly kind: 'session'; readonly connector: string }
 	| { readonly kind: 'building' }
 	| { readonly kind: 'all' }
@@ -63,7 +63,8 @@ function followEngine(): void {
 			},
 			'sign-in': (data) => {
 				const connector = textField(data, 'connector')
-				announce(connector === undefined ? { kind: 'all' } : { kind: 'sign-in', connector })
+				const site = textField(data, 'site')
+				announce(connector === undefined ? { kind: 'all' } : { kind: 'sign-in', connector, site })
 			},
 			session: (data) => {
 				const connector = textField(data, 'connector')

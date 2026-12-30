@@ -13,7 +13,7 @@ export class AwsSignInNeededError extends SignInNeededError {
 	override readonly name = 'AwsSignInNeededError'
 
 	constructor(message = `Sign in to AWS: ${signInCommand}.`) {
-		super(awsConnector, message)
+		super(awsConnector, { message })
 	}
 }
 

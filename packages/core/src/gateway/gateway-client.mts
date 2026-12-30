@@ -101,10 +101,13 @@ type CallOutcome = CallAnswer['outcome']
 export function gatewayClient(channel: GatewayChannel, grant: RunGrant, idPrefix: string, runAbortSignal: AbortSignal): GatewayClient {
 	let callCount = 0
 	let loginCount = 0
-	/** The sign-ins asked for and not answered yet, by connector, so calls that need the same one share it. */
+	/** The sign-ins asked for and not answered yet, by connector and site, so calls that need the same one share it. */
 	const signIns = new Map<string, SignIn>()
-	/** How many sign-ins were answered, so a call that was sent before one was answered tries again without asking. */
-	let answeredSignIns = 0
+	/**
+	 * How many sign-ins were answered, by connector and site, so a call that was sent before the one
+	 * it needs was answered tries again without asking. A sign-in to another site doesn't count.
+	 */
+	const answeredSignIns = new Map<string, number>()
 	const pools = new Map<string, TokenPool>([[grant.endpoint, new TokenPool(grant.tokens)]])
 	if (grant.packages !== undefined) pools.set(grant.packages.endpoint, new TokenPool(grant.packages.tokens))
 	const run: Endpoint = Object.freeze({ id: grant.endpoint, tools: undefined })
@@ -154,27 +157,28 @@ export function gatewayClient(channel: GatewayChannel, grant: RunGrant, idPrefix
 	 * any more, the request is cancelled, so the engine stops asking the user for it. Resolves to
 	 * the engine's answer.
 	 */
-	const waitForSignIn = async (connector: string, abortSignal: AbortSignal): Promise<LoginAnswer> => {
-		const signIn = signIns.get(connector) ?? askForSignIn(connector)
+	const waitForSignIn = async (connector: string, site: string | undefined, abortSignal: AbortSignal): Promise<LoginAnswer> => {
+		const key = signInKey({ connector, site })
+		const signIn = signIns.get(key) ?? askForSignIn(key, connector, site)
 		signIn.waiters++
 		try {
 			return await waitingOnSignIn(() => untilAborted(signIn.settled, abortSignal))
 		} finally {
 			signIn.waiters--
-			if (signIn.waiters === 0 && signIns.get(connector) === signIn) {
-				signIns.delete(connector)
+			if (signIn.waiters === 0 && signIns.get(key) === signIn) {
+				signIns.delete(key)
 				signIn.stop()
 			}
 		}
 	}
 
-	const askForSignIn = (connector: string): SignIn => {
+	const askForSignIn = (key: string, connector: string, site: string | undefined): SignIn => {
 		const id = `login-${idPrefix}-${String(++loginCount)}`
 		const stopped = new AbortController()
-		channel.send({ type: 'request', request: { kind: 'login', id, connector } })
+		channel.send({ type: 'request', request: { kind: 'login', id, connector, ...(site === undefined ? {} : { site }) } })
 		const settled = channel.take(id, AbortSignal.any([runAbortSignal, stopped.signal])).then((answer) => {
 			const login = LoginAnswer.safeParse(answer.value ?? {}).data ?? {}
-			if (login.resumed !== true) answeredSignIns++
+			if (login.resumed !== true) answeredSignIns.set(key, (answeredSignIns.get(key) ?? 0) + 1)
 			return login
 		})
 		settled.catch(() => undefined)
@@ -187,10 +191,10 @@ export function gatewayClient(channel: GatewayChannel, grant: RunGrant, idPrefix
 			},
 		}
 		const forget = () => {
-			if (signIns.get(connector) === signIn) signIns.delete(connector)
+			if (signIns.get(key) === signIn) signIns.delete(key)
 		}
 		void settled.then(forget, forget)
-		signIns.set(connector, signIn)
+		signIns.set(key, signIn)
 		return signIn
 	}
 
@@ -200,14 +204,16 @@ export function gatewayClient(channel: GatewayChannel, grant: RunGrant, idPrefix
 		if (!checked.success) throw new GatewayCallError(`The ${gatewayCall.type} call isn't valid:\n${z.prettifyError(checked.error)}`)
 		let signInRounds = 0
 		for (;;) {
-			const answeredBefore = answeredSignIns
+			const answeredBefore = new Map(answeredSignIns)
 			const outcome = await callOnce(endpoint, checked.data, abortSignal)
 			if (outcome.ok) return outcome.result
 			if (outcome.signInTo === undefined) throw new GatewayCallError(outcome.error, { transient: outcome.transient === true })
 			// A tool that still asks after the user signed in won't stop asking: the run gets why.
 			if (signInRounds >= maxSignInRoundsPerCall) throw new GatewayCallError(outcome.error)
-			// A sign-in answered while the call was on its way may be the one it needs.
-			const { resumed } = answeredSignIns === answeredBefore ? await waitForSignIn(outcome.signInTo, abortSignal) : {}
+			// The sign-in it needs, answered while the call was on its way, may have come in time.
+			const key = signInKey({ connector: outcome.signInTo, site: outcome.signInSite })
+			const answeredMeanwhile = answeredSignIns.get(key) !== answeredBefore.get(key)
+			const { resumed } = answeredMeanwhile ? {} : await waitForSignIn(outcome.signInTo, outcome.signInSite, abortSignal)
 			// A resume answers without a sign-in: the call goes again without using up a round.
 			if (resumed !== true) signInRounds++
 		}
@@ -228,4 +234,9 @@ export function gatewayClient(channel: GatewayChannel, grant: RunGrant, idPrefix
 		},
 		staged: (name) => channel.staged(name),
 	})
+}
+
+/** Tells sign-ins apart: one per connector, or per site of a connector with a session per site. */
+function signInKey({ connector, site }: { readonly connector: string; readonly site?: string | undefined }): string {
+	return site === undefined ? connector : `${connector} ${site}`
 }

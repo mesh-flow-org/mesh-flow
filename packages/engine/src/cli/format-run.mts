@@ -1,11 +1,11 @@
-import { signInCommandLine, signInPromptLine } from '../engine/sign-in-lines.mts'
-import type { SignInState } from '../engine/sign-in-state.mts'
+import { signInCommandLine, signInName, signInPromptLine } from '../engine/sign-in-lines.mts'
+import type { SignInState, SignInTarget } from '../engine/sign-in-state.mts'
 import type { RunRecord } from '../runs/run-record.mts'
 
 /** One line per run, for `list`. */
 export function formatRunLine(record: RunRecord): string {
 	const inputs = record.pending.filter((request) => request.kind === 'input').map((request) => request.id)
-	const logins = [...new Set(record.pending.flatMap((request) => (request.kind === 'login' ? [request.connector] : [])))]
+	const logins = [...new Set(record.pending.flatMap((request) => (request.kind === 'login' ? [signInName(request)] : [])))]
 	const needs = [
 		...(inputs.length > 0 ? [`needs input: ${inputs.join(', ')}`] : []),
 		...(logins.length > 0 ? [`needs login: ${logins.join(', ')}`] : []),
@@ -21,13 +21,13 @@ function field(label: string, value: string): string {
 	return `  ${`${label}:`.padEnd(labelWidth - 2)}${value.replaceAll('\n', `\n${' '.repeat(labelWidth)}`)}`
 }
 
-/** Where to sign in to `connector`, as far as the engine's sign-in got. */
-function signInLines(connector: string, signIns: readonly SignInState[]): string[] {
-	const signIn = signIns.find((candidate) => candidate.connector === connector)
+/** Where to sign in to `target`, as far as the engine's sign-in got. */
+function signInLines(target: SignInTarget, signIns: readonly SignInState[]): string[] {
+	const signIn = signIns.find((candidate) => candidate.connector === target.connector && candidate.site === target.site)
 	const lines: string[] = []
 	lines.push(`    ${signIn?.prompt ? signInPromptLine(signIn.prompt) : 'waiting for a code from the service'}`)
 	if (signIn?.error) lines.push(`    the last try failed: ${signIn.error}`)
-	lines.push(`    ${signInCommandLine(connector)}`)
+	lines.push(`    ${signInCommandLine(target)}`)
 	return lines
 }
 
@@ -54,7 +54,7 @@ export function formatRun(record: RunRecord, signIns: readonly SignInState[] = [
 			lines.push(`  input ${request.id}: ${request.question}`, `    fields: ${JSON.stringify(request.fields)}`)
 			lines.push(`    answer: mesh-flow answer ${record.id} ${request.id} '<json>'`)
 		} else if (request.kind === 'login') {
-			lines.push(`  login ${request.id}: sign in to ${request.connector}`, ...signInLines(request.connector, signIns))
+			lines.push(`  login ${request.id}: sign in to ${signInName(request)}`, ...signInLines(request, signIns))
 		} else {
 			lines.push(`  wake ${request.id} at ${request.at}`)
 		}

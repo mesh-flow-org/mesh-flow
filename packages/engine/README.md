@@ -86,6 +86,12 @@ mesh-flow show 2026-11-16-a1b2c3
 mesh-flow login aws
 ```
 
+A connector with a session per site, such as one per GitLab the app connects to, signs in to each site on its own. `mesh-flow login` then takes the site too, and the site has to be one the deployed app declares:
+
+```bash
+mesh-flow login gitlab https://gitlab.example.com
+```
+
 The settings an app needs follow from what it declares: a key for a provider that offers each agent's model, a loaded connector for each of its host tools. `mesh-flow deploy` and `mesh-flow dev` print what is still missing, and a trigger refuses a run before it makes a sandbox until it's in.
 
 ### Build and deploy an app

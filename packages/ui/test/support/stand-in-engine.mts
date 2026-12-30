@@ -9,12 +9,14 @@ import {
 	type RunLogLine,
 	type ShownConnector,
 	type ShownSession,
+	type SignInTarget,
 } from '@mesh-flow/engine'
 import type { MissingSetting } from '@mesh-flow/gateway'
 import { neverSettles } from '@mesh-flow/test-support'
 import { Hono } from 'hono'
 import { onTestFinished } from 'vitest'
 import { z } from 'zod'
+import { signInKey } from '../../app/src/_shared/sign-in-target.mts'
 import { stepTimeout } from './step-timeout.mts'
 
 /** The cron of the stand-in app's schedule. */
@@ -178,6 +180,7 @@ export interface StandInEngine {
 /** A sign-in under way, as the engine lists it. */
 export interface StandInSignIn {
 	readonly connector: string
+	readonly site?: string
 	readonly prompt?: { readonly url: string; readonly code: string; readonly expiresAt: string }
 }
 
@@ -220,7 +223,7 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 	const listeners = new Set<(id: string) => void>()
 	const connectors = (options.connectors ?? []).map((connector) => ({ ...connector }))
 	const sessionListeners = new Set<(connector: string) => void>()
-	const signInListeners = new Set<(connector: string) => void>()
+	const signInListeners = new Set<(target: SignInTarget) => void>()
 	const onSignInChange = listenUntilAborted(signInListeners)
 	const buildingListeners = new Set<(value: undefined) => void>()
 	let building: { readonly since: string } | null = null
@@ -379,13 +382,15 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 	// As the engine does: answers once the connector's sign-in handed out a code and is over.
 	api.post('/sign-ins/:connector', async (context) => {
 		const connector = context.req.param('connector')
+		const { site } = z.object({ site: z.string().optional() }).parse(await context.req.json())
 		const { promise: over, resolve } = Promise.withResolvers<undefined>()
 		const untilOver = new AbortController()
 		let wasUnderWay = false
+		const isThisOne = (target: SignInTarget) => target.connector === connector && target.site === site
 		onSignInChange(
-			(changedConnector) => {
-				if (changedConnector !== connector) return
-				const isUnderWay = signIns.some((signIn) => signIn.connector === connector)
+			(target) => {
+				if (!isThisOne(target)) return
+				const isUnderWay = signIns.some(isThisOne)
 				if (isUnderWay) wasUnderWay = true
 				else if (wasUnderWay) resolve(undefined)
 			},
@@ -464,10 +469,10 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 			found(id).log.push(eventId === undefined ? { at, source, text } : { at, source, text, eventId })
 		},
 		setSignIns: (underWay) => {
-			const connectorsChanged = new Set([...signIns, ...underWay].map(({ connector }) => connector))
+			const targets = new Map([...signIns, ...underWay].map(({ connector, site }) => [signInKey({ connector, site }), { connector, site }]))
 			signIns = underWay
-			for (const connector of connectorsChanged) {
-				for (const signInListener of signInListeners) signInListener(connector)
+			for (const target of targets.values()) {
+				for (const signInListener of signInListeners) signInListener(target)
 			}
 		},
 	}

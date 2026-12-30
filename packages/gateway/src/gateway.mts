@@ -278,12 +278,13 @@ function resolvedModel({ provider, model }: OfferedModel): ResolvedModel {
 
 /** What a call that failed answers: why, and whether another try, or a sign-in first, may help. */
 function failedOutcome(error: unknown): CallAnswer['outcome'] {
-	const signInTo = signInOf(error)
+	const signIn = signInOf(error)
 	return {
 		ok: false,
 		error: messageOf(error),
 		...(isTransient(error) ? { transient: true } : {}),
-		...(signInTo === undefined ? {} : { signInTo }),
+		...(signIn === undefined ? {} : { signInTo: signIn.connector }),
+		...(signIn?.site === undefined ? {} : { signInSite: signIn.site }),
 	}
 }
 

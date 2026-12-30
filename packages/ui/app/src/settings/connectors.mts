@@ -7,6 +7,7 @@ import { errorText } from '../_shared/error-text.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { ConnectorPackage, ShownConnector, type ShownSession } from '../_shared/settings.mts'
+import { signInKey, signInName, type SignInTarget } from '../_shared/sign-in-target.mts'
 import { prepareSignInWindow } from '../_shared/sign-in-window.mts'
 import { MissingHere } from './missing-here.mts'
 import styles from './settings.css'
@@ -24,7 +25,8 @@ function sessionText(session: ShownSession | undefined): string {
 
 /** The first moment one of `connectors`' sessions ends, by what they say, if any says so. */
 function firstEnd(connectors: readonly ShownConnector[]): Date | undefined {
-	const ends = connectors.flatMap(({ session }) =>
+	const sessions = connectors.flatMap(({ session, sites = [] }) => [session, ...sites.map((site) => site.session)])
+	const ends = sessions.flatMap((session) =>
 		session?.status === 'signed-in' && session.expiresAt !== undefined ? [new Date(session.expiresAt)] : [],
 	)
 	return ends.reduce<Date | undefined>((first, end) => (first === undefined || end < first ? end : first), undefined)
@@ -50,22 +52,23 @@ export const ConnectorsPage = component({
 			role: 'status',
 		})
 
-		const signIn = async (connector: string) => {
-			status.textContent = `Waiting for you to sign in to ${connector}: the code shows below.`
+		const signIn = async (target: SignInTarget) => {
+			const targetName = signInName(target)
+			status.textContent = `Waiting for you to sign in to ${targetName}: the code shows below.`
 			// The click may open the sign-in window, which shows the sign-in page once the code is there.
 			const untilAnswered = new AbortController()
-			prepareSignInWindow(connector, AbortSignal.any([abortSignal, untilAnswered.signal]))
+			prepareSignInWindow(signInKey(target), AbortSignal.any([abortSignal, untilAnswered.signal]))
 			const answer = await send(
 				'POST',
-				`/engine/sign-ins/${encodeURIComponent(connector)}`,
-				{},
+				`/engine/sign-ins/${encodeURIComponent(target.connector)}`,
+				target.site === undefined ? {} : { site: target.site },
 				z.object({ signedIn: z.string() }),
 				abortSignal,
 			).finally(() => {
 				untilAnswered.abort()
 			})
 			if (abortSignal.aborted) return
-			status.textContent = answer.ok ? `Signed in to ${connector}.` : answer.error
+			status.textContent = answer.ok ? `Signed in to ${targetName}.` : answer.error
 		}
 
 		const packagesView = (listed: Answer<ConnectorPackage[]>) => {
@@ -88,11 +91,12 @@ export const ConnectorsPage = component({
 			})
 		}
 
-		const loadedRow = ({ name, package: from, signsIn, session }: ShownConnector) =>
+		/** A row of a connector, or of one of its sites, with its session and a button to sign in. */
+		const sessionRow = (target: SignInTarget, from: string, signsIn: boolean, session: ShownSession | undefined) =>
 			element('tr', {
 				children: [
 					element('td', {
-						textContent: name,
+						textContent: signInName(target),
 					}),
 					element('td', {
 						children: element('code', {
@@ -111,7 +115,7 @@ export const ConnectorsPage = component({
 								textContent: session?.status === 'signed-in' ? 'Sign in again' : 'Sign in',
 								on: {
 									click() {
-										void signIn(name)
+										void signIn(target)
 									},
 								},
 							}),
@@ -119,6 +123,11 @@ export const ConnectorsPage = component({
 					}),
 				],
 			})
+
+		const loadedRows = ({ name, package: from, signsIn, session, sites }: ShownConnector) =>
+			sites === undefined
+				? [sessionRow({ connector: name }, from, signsIn, session)]
+				: sites.map((site) => sessionRow({ connector: name, site: site.url }, from, signsIn, site.session))
 
 		const loadedView = (connectors: Answer<ShownConnector[]>) => {
 			if (!connectors.ok)
@@ -132,7 +141,7 @@ export const ConnectorsPage = component({
 				})
 			return create(Table, {
 				headings: ['Name', 'Package', 'Session', ''],
-				rows: connectors.value.map(loadedRow),
+				rows: connectors.value.flatMap(loadedRows),
 			})
 		}
 

@@ -26,7 +26,7 @@ import {
 	type MissingSettingsOptions,
 	type ResolveRegistryTarget,
 } from '@mesh-flow/gateway'
-import { ConnectorName } from '@mesh-flow/protocol'
+import { ConnectorName, SiteUrl } from '@mesh-flow/protocol'
 import { resolve } from 'import-meta-resolve'
 import { z } from 'zod'
 import { messageOf } from '../errors.mts'
@@ -44,6 +44,7 @@ const HostModule = z.object({
 		tools: z.custom<ConnectorHost['tools']>((value) => typeof value === 'function'),
 		signIn: z.custom<ConnectorSignIn>((value) => typeof value === 'function').optional(),
 		session: z.custom<NonNullable<ConnectorHost['session']>>((value) => typeof value === 'function').optional(),
+		sites: z.array(SiteUrl).readonly().optional(),
 		registries: z.custom<NonNullable<ConnectorHost['registries']>>((value) => typeof value === 'function').optional(),
 		missingSettings: z.custom<NonNullable<ConnectorHost['missingSettings']>>((value) => typeof value === 'function').optional(),
 	}),
@@ -59,8 +60,10 @@ export interface LoadedConnector {
 	readonly tools: readonly HostTool[]
 	/** Signs the user in, for `mesh-flow login <name>` and runs that wait for it, when the connector's service has sessions. */
 	readonly signIn?: (context: SignInContext) => Promise<void>
-	/** Whether the user is signed in to the connector's service now, when the connector can tell. */
-	readonly session?: (abortSignal: AbortSignal) => Promise<ConnectorSession>
+	/** Whether the user is signed in to the connector's service now, or to its `site`, when the connector can tell. */
+	readonly session?: (abortSignal: AbortSignal, site?: string) => Promise<ConnectorSession>
+	/** The sites the connector reaches whether an app declares them or not, such as gitlab.com for GitLab. */
+	readonly sites?: readonly string[]
 	/**
 	 * Calls `listener` each time the connector's session may have changed, until `abortSignal`
 	 * aborts: a sign-in finished, or one of its tools or registries found the session over and asked
@@ -122,7 +125,7 @@ export async function loadConnectors(options: LoadConnectorsOptions): Promise<Lo
 			if (owner !== undefined && owner !== name) throw new Error(`Connectors ${owner} and ${name} both bring a host tool ${tool.name}.`)
 			owners.set(tool.name, name)
 		}
-		const { signIn, session, registries, missingSettings } = host
+		const { signIn, session, sites, registries, missingSettings } = host
 		loaded.push({
 			package: name,
 			name: host.name,
@@ -136,14 +139,17 @@ export async function loadConnectors(options: LoadConnectorsOptions): Promise<Lo
 							sessionChanges.announce(undefined)
 						},
 						onSessionChange: sessionChanges.onChange,
-						...(session === undefined ? {} : { session: (abortSignal: AbortSignal) => session(hostOptions, abortSignal) }),
+						...(session === undefined
+							? {}
+							: { session: (abortSignal: AbortSignal, site?: string) => session(hostOptions, abortSignal, site) }),
 					}),
+			...(sites === undefined ? {} : { sites }),
 			...(registries === undefined ? {} : { registries: withOwnRegistrySignIns(host.name, registries(hostOptions), ownSignIns) }),
 			...(missingSettings === undefined
 				? {}
 				: {
-						missingSettings: async (sites: readonly string[], abortSignal: AbortSignal) =>
-							checkedMissingSettings(host.name, await missingSettings(settingsCheckOptions(sites), abortSignal)),
+						missingSettings: async (declared: readonly string[], abortSignal: AbortSignal) =>
+							checkedMissingSettings(host.name, await missingSettings(settingsCheckOptions(declared), abortSignal)),
 					}),
 		})
 	}
@@ -190,7 +196,7 @@ async function withOwnSignInRules<Result>(
 	try {
 		return await retriedAfterSignIn(connector, what, signIns, work)
 	} catch (error) {
-		if (signInOf(error) === connector) signIns.needed()
+		if (signInOf(error)?.connector === connector) signIns.needed()
 		throw error
 	}
 }
@@ -216,7 +222,7 @@ async function ownSignInsOnly<Result>(connector: string, what: string, work: () 
 	try {
 		return await work()
 	} catch (error) {
-		const signInTo = signInOf(error)
+		const signInTo = signInOf(error)?.connector
 		if (signInTo === undefined || signInTo === connector) throw error
 		throw new Error(`${what} asked for a sign-in to ${signInTo}, not to its own connector ${connector}: ${messageOf(error)}`, {
 			cause: error,
@@ -236,12 +242,13 @@ async function importHost(name: string, from: string): Promise<ConnectorHost> {
 	}
 	const parsed = HostModule.safeParse(await import(url))
 	if (!parsed.success) throw new Error(`${specifier} doesn't export a connector host: export \`connector\` made with connectorHost.`)
-	const { name: connectorName, tools, signIn, session, registries, missingSettings } = parsed.data.connector
+	const { name: connectorName, tools, signIn, session, sites, registries, missingSettings } = parsed.data.connector
 	return {
 		name: connectorName,
 		tools,
 		...(signIn === undefined ? {} : { signIn }),
 		...(session === undefined ? {} : { session }),
+		...(sites === undefined ? {} : { sites }),
 		...(registries === undefined ? {} : { registries }),
 		...(missingSettings === undefined ? {} : { missingSettings }),
 	}

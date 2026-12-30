@@ -214,6 +214,31 @@ describe('openGateway', () => {
 		expect(answer.outcome).toEqual({ ok: false, error: 'Sign in to aws: `mesh-flow login aws`.', signInTo: 'aws' })
 	})
 
+	test('says which site of a connector to sign in to when a host tool needs a session there', async () => {
+		// Arrange
+		const site = 'https://forge.example.com'
+		const needsSession = hostTool({ name: 'needsSession', input: z.object({}) }, () =>
+			Promise.reject(new SignInNeededError('forge', { site: `${site}/` })),
+		)
+		const { gateway } = await testGateway({ tools: [needsSession] })
+		const grant = await gateway.openRun(runId, { tools: ['needsSession'] }, abortSignal)
+
+		// Act
+		const { answer } = await callGateway(
+			gateway,
+			runId,
+			callOf(grant.endpoint, tokenOf(grant), { type: 'tool', tool: 'needsSession', input: {} }),
+		)
+
+		// Assert
+		expect(answer.outcome).toEqual({
+			ok: false,
+			error: `Sign in to ${site}: \`mesh-flow login forge ${site}\`.`,
+			signInTo: 'forge',
+			signInSite: site,
+		})
+	})
+
 	test('closes every endpoint of the run when a spent token comes again', async () => {
 		// Arrange
 		const { gateway } = await testGateway({ tools: [echo] })
@@ -1488,7 +1513,9 @@ describe('package calls', () => {
 
 	test('passes on the sign-in a connector needs to fetch from its registry', async () => {
 		// Arrange
-		const resolve = vi.fn<ResolveRegistryTarget>(() => Promise.reject(new SignInNeededError('cloud', 'Sign in to cloud first.')))
+		const resolve = vi.fn<ResolveRegistryTarget>(() =>
+			Promise.reject(new SignInNeededError('cloud', { message: 'Sign in to cloud first.' })),
+		)
 		const { fetchPath } = await packageRun(vi.fn<typeof fetch>(), cloudRegistry, { registries: { cloud: resolve } })
 
 		// Act

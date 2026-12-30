@@ -1,6 +1,9 @@
 import type { SignInPrompt } from '@mesh-flow/gateway'
 import { z } from 'zod'
 
+/** What the user signs in to: a connector, and for a connector with a session per site, which site. */
+export type { SignInTarget } from '@mesh-flow/gateway'
+
 /** Where to sign in, as the engine keeps and serves it: a connector's `SignInPrompt`, with its end as an ISO time. */
 export const ShownSignInPrompt = z.object({ url: z.string(), code: z.string(), expiresAt: z.iso.datetime() })
 export type ShownSignInPrompt = z.infer<typeof ShownSignInPrompt>
@@ -13,6 +16,8 @@ export function shownSignInPrompt(prompt: SignInPrompt): ShownSignInPrompt {
 /** A sign-in under way, as `mesh-flow show` and `mesh-flow login` show it. */
 export const SignInState = z.object({
 	connector: z.string(),
+	/** The site of the connector, for a connector with a session per site. */
+	site: z.string().optional(),
 	/** Where to sign in, once the service handed out a code. */
 	prompt: ShownSignInPrompt.optional(),
 	/** Why the last try failed, when it did. Another one follows. */

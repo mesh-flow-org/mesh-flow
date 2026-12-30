@@ -24,7 +24,7 @@ describe('sign-ins', () => {
 		const signIns = testSignIns({ connectors: [{ name: 'cloud', signIn }] })
 
 		// Act
-		const waits = [signIns.waitFor('cloud', abortSignal), signIns.waitFor('cloud', abortSignal)]
+		const waits = [signIns.waitFor({ connector: 'cloud' }, abortSignal), signIns.waitFor({ connector: 'cloud' }, abortSignal)]
 		const shown = signIns.list()
 		approve()
 		await Promise.all(waits)
@@ -43,12 +43,12 @@ describe('sign-ins', () => {
 		const signIns = testSignIns({ connectors: [{ name: 'cloud', signIn }] })
 		const listening = new AbortController()
 		const heard: string[] = []
-		signIns.onChange((connector) => {
+		signIns.onChange(({ connector }) => {
 			heard.push(connector)
 		}, listening.signal)
 
 		// Act
-		const waiting = signIns.waitFor('cloud', abortSignal)
+		const waiting = signIns.waitFor({ connector: 'cloud' }, abortSignal)
 		await vi.waitFor(() => {
 			expect(signIns.list()[0]?.prompt).toBeDefined()
 		})
@@ -57,7 +57,7 @@ describe('sign-ins', () => {
 		const heardWhileListening = heard.length
 		listening.abort()
 		const stopWaiting = new AbortController()
-		const again = signIns.waitFor('cloud', stopWaiting.signal)
+		const again = signIns.waitFor({ connector: 'cloud' }, stopWaiting.signal)
 		await vi.waitFor(() => {
 			expect(signIns.list()).toHaveLength(1)
 		})
@@ -80,7 +80,7 @@ describe('sign-ins', () => {
 		const signIns = testSignIns({ connectors: [{ name: 'cloud', signIn }], retryWaits: [duration.of('100ms')] })
 
 		// Act
-		const waiting = signIns.waitFor('cloud', abortSignal)
+		const waiting = signIns.waitFor({ connector: 'cloud' }, abortSignal)
 		const failed = await vi.waitFor(() => {
 			const listed = signIns.list()
 			expect(listed[0]?.error).toBeDefined()
@@ -112,7 +112,7 @@ describe('sign-ins', () => {
 		const signIns = testSignIns({ connectors: [{ name: 'cloud', signIn }], retryWaits })
 
 		// Act
-		await signIns.waitFor('cloud', abortSignal)
+		await signIns.waitFor({ connector: 'cloud' }, abortSignal)
 
 		// Assert
 		const waited = triedAt.slice(1).map((at, index) => at - (triedAt[index] ?? at))
@@ -130,7 +130,7 @@ describe('sign-ins', () => {
 		const second = new AbortController()
 
 		// Act
-		const waits = [signIns.waitFor('cloud', first.signal), signIns.waitFor('cloud', second.signal)]
+		const waits = [signIns.waitFor({ connector: 'cloud' }, first.signal), signIns.waitFor({ connector: 'cloud' }, second.signal)]
 		first.abort(new Error('The first run stopped.'))
 		second.abort(new Error('The second run stopped.'))
 		const outcomes = await Promise.allSettled(waits)
@@ -152,10 +152,10 @@ describe('sign-ins', () => {
 		const timedOut = new AbortController()
 
 		// Act
-		const first = signIns.waitFor('cloud', timedOut.signal)
+		const first = signIns.waitFor({ connector: 'cloud' }, timedOut.signal)
 		timedOut.abort(new Error('The package manager timed out.'))
 		await first.catch(() => undefined)
-		const again = signIns.waitFor('cloud', abortSignal)
+		const again = signIns.waitFor({ connector: 'cloud' }, abortSignal)
 		approve()
 		await again
 
@@ -168,7 +168,7 @@ describe('sign-ins', () => {
 		const { signIn, contexts } = approvableSignIn()
 		const signIns = testSignIns({ connectors: [{ name: 'cloud', signIn }] })
 		const stopped = new AbortController()
-		const waiting = signIns.waitFor('cloud', stopped.signal)
+		const waiting = signIns.waitFor({ connector: 'cloud' }, stopped.signal)
 		stopped.abort(new Error('The run stopped.'))
 		await waiting.catch(() => undefined)
 
@@ -185,10 +185,55 @@ describe('sign-ins', () => {
 		const signIns = testSignIns({ connectors: [{ name: 'tracker' }] })
 
 		// Act
-		const waiting = signIns.waitFor('tracker', abortSignal)
+		const waiting = signIns.waitFor({ connector: 'tracker' }, abortSignal)
 
 		// Assert
-		expect(signIns.has('tracker')).toBe(false)
+		expect(signIns.has({ connector: 'tracker' })).toBe(false)
 		await expect(waiting).rejects.toThrow('no connector tracker that signs in')
+	})
+
+	test('signs in to each site of a connector on its own, with the site in the sign-in', async ({ abortSignal }) => {
+		// Arrange
+		const first = approvableSignIn()
+		const second = approvableSignIn()
+		const signIn = vi
+			.fn<(context: SignInContext) => Promise<void>>()
+			.mockImplementationOnce(first.signIn)
+			.mockImplementationOnce(second.signIn)
+		const signIns = testSignIns({ connectors: [{ name: 'forge', signIn }] })
+		const companyForge = { connector: 'forge', site: 'https://forge.example.com' }
+		const otherForge = { connector: 'forge', site: 'https://forge.example.org' }
+
+		// Act
+		const waits = [signIns.waitFor(companyForge, abortSignal), signIns.waitFor(otherForge, abortSignal)]
+		await vi.waitFor(() => {
+			expect(signIns.list().filter(({ prompt: shown }) => shown !== undefined)).toHaveLength(2)
+		})
+		const listed = signIns.list().map(({ connector, site }) => ({ connector, site }))
+		first.approve()
+		second.approve()
+		await Promise.all(waits)
+
+		// Assert
+		expect(signIn.mock.calls.map(([context]) => context.site)).toEqual([companyForge.site, otherForge.site])
+		expect(listed).toEqual([companyForge, otherForge])
+	})
+
+	test('signs in only to a site the connector names, or one the app declares', () => {
+		// Arrange
+		const { signIn } = approvableSignIn()
+		const ownSite = 'https://forge.example.com'
+		const declaredSite = 'https://forge.example.org'
+		const signIns = testSignIns({ connectors: [{ name: 'forge', signIn, sites: [ownSite] }] })
+		const declared = [{ connector: 'forge', url: declaredSite }]
+
+		// Act
+		const own = signIns.has({ connector: 'forge', site: ownSite })
+		const declaredByApp = signIns.has({ connector: 'forge', site: declaredSite }, declared)
+		const undeclared = signIns.has({ connector: 'forge', site: declaredSite })
+		const ofAnother = signIns.has({ connector: 'forge', site: declaredSite }, [{ connector: 'tracker', url: declaredSite }])
+
+		// Assert
+		expect([own, declaredByApp, undeclared, ofAnother]).toEqual([true, true, false, false])
 	})
 })

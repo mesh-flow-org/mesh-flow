@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream'
-import { AnswerBody, LogCursor, StartRunBody, type ControlClient } from '@mesh-flow/engine'
+import { AnswerBody, LogCursor, SignInBody, StartRunBody, type ControlClient } from '@mesh-flow/engine'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { jsonBody, queryParameters } from './checked-request.mts'
@@ -46,9 +46,10 @@ export function runsApi(client: ControlClient): Hono {
 	api.get('/events', async (context) => streamed(await client.followEngine(context.req.raw.signal)))
 	api.get('/connectors', async (context) => context.json(await client.connectors(context.req.raw.signal)))
 	api.get('/sign-ins', async (context) => context.json(await client.signIns(context.req.raw.signal)))
-	api.post('/sign-ins/:connector', async (context) => {
+	api.post('/sign-ins/:connector', jsonBody(SignInBody), async (context) => {
 		const connector = context.req.param('connector')
-		await client.waitForSignIn(connector, context.req.raw.signal)
+		const { site } = context.req.valid('json')
+		await client.waitForSignIn({ connector, ...(site === undefined ? {} : { site }) }, context.req.raw.signal)
 		return context.json({ signedIn: connector })
 	})
 	api.get('/app', async (context) => context.json((await client.app(context.req.raw.signal)) ?? null))

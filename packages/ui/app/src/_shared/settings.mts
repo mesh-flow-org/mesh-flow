@@ -47,12 +47,23 @@ export const ShownSession = z.discriminatedUnion('status', [
 ])
 export type ShownSession = z.infer<typeof ShownSession>
 
-/** A connector the running engine loaded, and its session where the connector can tell. */
+/** A site of a connector with a session per site, such as one GitLab: `ShownSite` in `@mesh-flow/engine`. */
+export const ShownSite = z.object({
+	url: z.string(),
+	session: ShownSession.optional(),
+})
+export type ShownSite = z.infer<typeof ShownSite>
+
+/**
+ * A connector the running engine loaded, and its session where the connector can tell: one per
+ * site in `sites` for a connector with sites.
+ */
 export const ShownConnector = z.object({
 	name: z.string(),
 	package: z.string(),
 	signsIn: z.boolean(),
 	session: ShownSession.optional(),
+	sites: z.array(ShownSite).optional(),
 })
 export type ShownConnector = z.infer<typeof ShownConnector>
 
@@ -63,6 +74,8 @@ export type SignInPrompt = z.infer<typeof SignInPrompt>
 /** A sign-in under way: where to sign in once there is a code, or why the last try failed. */
 export const SignInState = z.object({
 	connector: z.string(),
+	/** The site of the connector, for a connector with a session per site. */
+	site: z.string().optional(),
 	prompt: SignInPrompt.optional(),
 	error: z.string().optional(),
 })

@@ -18,7 +18,7 @@ const settleTimeout = duration.of('5s')
 /** What else the channel answers besides calls. */
 export interface GatewayChannelOptions {
 	/** Answers a `login` request once it resolves, as the engine does once the user signed in. Without it, a login is never answered. */
-	readonly signIn?: (connector: string) => Promise<void>
+	readonly signIn?: (connector: string, site?: string) => Promise<void>
 	/** How many `login` requests to answer first as a resume does, before `signIn` gets any. Default: none. */
 	readonly resumes?: number
 	/** Told when the runtime cancels a `login` it asked for. */
@@ -75,14 +75,15 @@ export function gatewayChannel(
 				if (connector !== undefined) options.signInCancelled?.(connector)
 			}
 			if (message.type === 'request' && message.request.kind === 'login') {
-				const { id, connector } = message.request
+				const { id, connector, site } = message.request
 				logins.set(id, connector)
 				if (resumesLeft > 0) {
 					resumesLeft--
 					slot(id).resolve({ value: resumedAnswer })
 					return
 				}
-				options.signIn?.(connector).then(
+				const signedIn = site === undefined ? options.signIn?.(connector) : options.signIn?.(connector, site)
+				signedIn?.then(
 					() => {
 						slot(id).resolve({})
 					},
