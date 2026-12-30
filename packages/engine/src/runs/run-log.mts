@@ -9,14 +9,19 @@ export const RunLogLine = z.object({
 	at: z.iso.datetime(),
 	/** Who wrote it: `engine`, or the name of the host tool. */
 	source: z.string(),
+	/** What it said: one line, without its line break. */
 	text: z.string(),
 })
 export type RunLogLine = z.infer<typeof RunLogLine>
 
-/** What `GET /runs/:run/log` answers: the lines after the cursor asked for, and the cursor to ask with next. */
+/**
+ * What `GET /runs/:run/log` answers: the lines after the cursor asked for, the cursor to ask with
+ * next, and whether there are more lines after these already.
+ */
 export const RunLogPage = z.object({
 	lines: z.array(RunLogLine),
 	cursor: z.number().int().nonnegative(),
+	more: z.boolean(),
 })
 export type RunLogPage = z.infer<typeof RunLogPage>
 
@@ -24,4 +29,4 @@ export type RunLogPage = z.infer<typeof RunLogPage>
 export const engineLogSource = 'engine'
 
 /** How many lines one read of a run's log answers with at most: a reader asks again from the cursor for more. */
-export const longestLogPage = 1000
+export const logPageLines = 1000

@@ -27,9 +27,9 @@ import { SandboxChannel } from '../mailbox/sandbox-channel.mts'
 import type { ShownConnector } from '../control/shown-connector.mts'
 import { applyRunChange, type RunChange } from '../runs/run-change.mts'
 import { newRunId, RunId } from '../runs/run-id.mts'
-import { finishedStatuses, type RunApp, type RunRecord, type RunStatus } from '../runs/run-record.mts'
 import { engineLogSource, type RunLogPage } from '../runs/run-log.mts'
 import { runLogWriter, type WriteRunLog } from '../runs/run-log-writer.mts'
+import { finishedStatuses, type RunApp, type RunRecord, type RunStatus } from '../runs/run-record.mts'
 import type { RunStore } from '../runs/run-store.mts'
 import type { RuntimeOutput } from '../runs/runtime-output.mts'
 import { watchedRunStore, type RunWriteFeed } from '../runs/watched-run-store.mts'
@@ -46,7 +46,10 @@ import { noSignInError, type SignIns } from './sign-ins.mts'
 import { wakeAt } from './wake-at.mts'
 
 /** How many lines of the runtime's output {@link Engine.output} reads. */
-export const outputLines = 200
+export const outputTailLines = 200
+
+/** How long reading the runtime's output from its sandbox may take before {@link Engine.output} says it didn't answer. */
+export const outputWithin = duration.of('3s')
 
 /** The answer to a run's `login` once the user signed in. */
 const signedInLogin: LoginAnswer = {}
@@ -171,7 +174,7 @@ export class Engine {
 	readonly #deployment: Deployment
 	readonly #layout: SandboxLayout
 	readonly #log: (message: string) => void
-	readonly #writeLog: WriteRunLog
+	readonly #runLogWriter: WriteRunLog
 	readonly #now: () => Date
 	readonly #gateway: Gateway | undefined
 	readonly #signIns: SignIns | undefined
@@ -202,7 +205,7 @@ export class Engine {
 		this.#layout = options.layout ?? defaultSandboxLayout
 		this.#log = options.log ?? (() => undefined)
 		this.#now = options.now ?? (() => new Date())
-		this.#writeLog = runLogWriter(options.store, this.#now)
+		this.#runLogWriter = runLogWriter(options.store, this.#now)
 		this.#gateway = options.gateway
 		this.#signIns = options.signIns
 		this.#connectorSettings = options.connectorSettings
@@ -318,20 +321,29 @@ export class Engine {
 	}
 
 	/** The lines of the run's log after the first `after`: see `RunStore.log`. */
-	log(id: string, after: number): Promise<RunLogPage> {
+	runLog(id: string, after: number): Promise<RunLogPage> {
 		return this.#store.log(this.get(id).id, after)
 	}
 
 	/**
-	 * The last {@link outputLines} lines the run's runtime wrote to its stdout and stderr in the
-	 * sandbox, such as a workflow's `console.log`, read from the sandbox now. Only a running run's
-	 * sandbox is read: a paused one would have to be resumed, and one that's gone took its output along.
+	 * The last {@link outputTailLines} lines the run's runtime wrote to its stdout and stderr in the
+	 * sandbox, such as a workflow's `console.log`, read from the sandbox now. Only the sandbox of a
+	 * run that's starting or running is read: a paused one would have to be resumed, and one that's
+	 * gone took its output along. A sandbox that doesn't answer within {@link outputWithin}, such as
+	 * one that hangs, is an answer too, so whoever asks again isn't held up.
 	 */
 	async output(id: string, abortSignal: AbortSignal): Promise<RuntimeOutput> {
 		const record = this.get(id)
 		const channel = this.#active.get(record.id)?.channel
-		if (record.status !== 'running' || channel === undefined) return { sandbox: 'not-running' }
-		return { sandbox: 'running', text: await abortable(channel.logTail(abortSignal, outputLines), abortSignal) }
+		if ((record.status !== 'starting' && record.status !== 'running') || channel === undefined) return { sandbox: 'not-running' }
+		const deadline = outputWithin.toAbortSignal()
+		const reading = AbortSignal.any([abortSignal, deadline])
+		try {
+			return { sandbox: 'running', text: await abortable(channel.logTail(reading, outputTailLines), reading) }
+		} catch (error) {
+			if (deadline.aborted && !abortSignal.aborted) return { sandbox: 'not-answering', within: outputWithin.toString() }
+			throw error
+		}
 	}
 
 	/** The run started with this key, if there is one. */
@@ -694,10 +706,10 @@ export class Engine {
 		}
 		try {
 			await abortable(channel?.stopPolls(abortSignal) ?? Promise.resolve(), abortSignal)
-			this.#note(id, 'The engine shuts down: pausing the sandbox.')
+			this.#writeRunLog(id, 'The engine shuts down: pausing the sandbox.')
 			const paused = await abortable(sandbox.pause(abortSignal), abortSignal)
 			await this.#update(id, { status: 'paused', paused })
-			this.#note(id, 'Paused the sandbox.')
+			this.#writeRunLog(id, 'Paused the sandbox.')
 		} catch (error) {
 			await this.#update(id, { status: 'restartable', sandbox: undefined, error: `Pausing on shutdown failed: ${messageOf(error)}` })
 		}
@@ -711,9 +723,9 @@ export class Engine {
 		abortSignal: AbortSignal,
 		runAbortSignal: AbortSignal,
 	): Promise<SandboxChannel> {
-		this.#note(id, `Resuming sandbox ${paused.id}.`)
+		this.#writeRunLog(id, `Resuming sandbox ${paused.id}.`)
 		const sandbox = await this.#backend.resume(paused, AbortSignal.any([abortSignal, runAbortSignal]))
-		this.#note(id, `Resumed sandbox ${sandbox.id}.`)
+		this.#writeRunLog(id, `Resumed sandbox ${sandbox.id}.`)
 		const reference: SandboxReference = { backend: this.#backend.name, id: sandbox.id }
 		const channel = this.#attach(active, sandbox)
 		await this.#update(id, { status: 'running', paused: undefined }, ['paused']).catch(async (error: unknown) => {
@@ -730,12 +742,12 @@ export class Engine {
 	/** Writes `message` to the engine's log and to the run's. */
 	#logRun(id: RunId, message: string): void {
 		this.#log(message)
-		this.#note(id, message)
+		this.#writeRunLog(id, message)
 	}
 
-	/** Writes `text` to the run's log only, for someone following the run, such as which step of its start it's on. */
-	#note(id: RunId, text: string): void {
-		this.#writeLog(id, engineLogSource, text)
+	/** Writes `message` to the run's log only, for someone following the run, such as which step of its start it's on. */
+	#writeRunLog(id: RunId, message: string): void {
+		this.#runLogWriter(id, engineLogSource, message)
 	}
 
 	/** Makes `sandbox` the run's, with a channel to its mailbox. The only place an attempt gets them. */
@@ -751,9 +763,9 @@ export class Engine {
 		const record = this.get(id)
 		const { app } = record
 		const start = await this.#store.loadStart(record)
-		this.#note(id, `Making a sandbox on ${this.#backend.name}.`)
+		this.#writeRunLog(id, `Making a sandbox on ${this.#backend.name}.`)
 		const sandbox = await this.#backend.create(app.sandbox, abortSignal)
-		this.#note(id, `Made sandbox ${sandbox.id}.`)
+		this.#writeRunLog(id, `Made sandbox ${sandbox.id}.`)
 		const reference: SandboxReference = { backend: this.#backend.name, id: sandbox.id }
 		const channel = this.#attach(active, sandbox)
 		await this.#update(id, { sandbox: reference }, ['starting']).catch(async (error: unknown) => {
@@ -770,9 +782,9 @@ export class Engine {
 			environment: { [runIdEnvironmentVariable]: id },
 			grant,
 		}
-		this.#note(id, 'Uploading the app and starting the runtime.')
+		this.#writeRunLog(id, 'Uploading the app and starting the runtime.')
 		await setUpRuntime(sandbox, channel, setup, abortSignal)
-		this.#note(id, 'The runtime started.')
+		this.#writeRunLog(id, 'The runtime started.')
 		await this.#update(id, { status: 'running' }, ['starting'])
 		await this.#pump(id, channel, abortSignal)
 	}
@@ -793,7 +805,7 @@ export class Engine {
 				const usage = await this.#closeGateway(id)
 				const finished = { ...outcome, cursor: delivery.cursor, sandbox: undefined, pending: [], usage, liveUsage: undefined }
 				const ended = await this.#update(id, finished, ['running'])
-				this.#note(id, `The run ended: ${ended.status}.`)
+				this.#writeRunLog(id, `The run ended: ${ended.status}.`)
 				if (sandbox) await this.#discard(id, sandbox)
 				return
 			}
@@ -1064,7 +1076,7 @@ export class Engine {
 			usage,
 			liveUsage: undefined,
 		})
-		this.#note(id, 'The run was stopped.')
+		this.#writeRunLog(id, 'The run was stopped.')
 		if (sandbox) await this.#discard(id, sandbox)
 		return stopped
 	}
@@ -1095,7 +1107,7 @@ export class Engine {
 		const { sandbox } = this.get(id)
 		const usage = await this.#closeGateway(id)
 		await this.#update(id, { status: 'failed', error: messageOf(error), sandbox: undefined, pending: [], usage, liveUsage: undefined })
-		this.#note(id, `The run failed: ${messageOf(error)}`)
+		this.#writeRunLog(id, `The run failed: ${messageOf(error)}`)
 		if (sandbox) await this.#discard(id, sandbox)
 	}
 

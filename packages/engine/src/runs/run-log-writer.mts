@@ -2,7 +2,7 @@ import { RunId } from './run-id.mts'
 import type { RunStore } from './run-store.mts'
 
 /** Writes a line to a run's log: see {@link runLogWriter}. */
-export type WriteRunLog = (run: string, source: string, text: string) => void
+export type WriteRunLog = (runId: string, source: string, text: string) => void
 
 /**
  * Writes lines to the runs' logs in `store`, each stamped with `now`. A line is a note for someone
@@ -15,8 +15,8 @@ export type WriteRunLog = (run: string, source: string, text: string) => void
  * ```
  */
 export function runLogWriter(store: RunStore, now: () => Date = () => new Date()): WriteRunLog {
-	return (run, source, text) => {
-		const id = RunId.safeParse(run)
+	return (runId, source, text) => {
+		const id = RunId.safeParse(runId)
 		if (!id.success) return
 		void store.appendLog(id.data, [{ at: now().toISOString(), source, text }]).catch(() => undefined)
 	}

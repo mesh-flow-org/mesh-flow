@@ -7,7 +7,7 @@ import type { SandboxBackend } from '@mesh-flow/sandbox'
 import { neverSettles, settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { openDeployment } from '../src/app/deployment.mts'
-import { Engine } from '../src/engine/engine.mts'
+import { Engine, outputWithin } from '../src/engine/engine.mts'
 import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore, runDirectory, type RunStore } from '../src/runs/run-store.mts'
 import { closeDeadlines } from './support/close-deadlines.mts'
@@ -16,6 +16,26 @@ import { hostBackend, hostSandboxLayout, isAlive, pidsOf } from './support/host-
 import { deployTestApp, runtimeScript, userRun } from './support/test-app.mts'
 
 const abortSignal = new AbortController().signal
+
+/** How long a stopped read of a run's output may take to settle while its sandbox never answers. */
+const promptly = duration.of('3s')
+
+/** How long the engine may take to say a sandbox didn't answer: its `outputWithin`, and then {@link promptly}. */
+const notAnsweringWithin = duration.of('6s')
+
+/** `backend`, with sandboxes whose `tail` never answers, as in one that hangs. */
+function withHangingTail(backend: SandboxBackend): SandboxBackend {
+	return {
+		...backend,
+		create: async (specification, createAbortSignal) => {
+			const sandbox = await backend.create(specification, createAbortSignal)
+			return {
+				...sandbox,
+				exec: (command, options) => (command[0] === 'tail' ? neverSettles() : sandbox.exec(command, options)),
+			}
+		},
+	}
+}
 
 interface OpenEngineOptions {
 	/** An engine home to open again. Default: a new one. */
@@ -106,7 +126,7 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 		await engine.stop(id, abortSignal)
 		const afterStop = await engine.output(id, abortSignal)
 		await store.flush()
-		const log = await engine.log(id, 0)
+		const log = await engine.runLog(id, 0)
 
 		// Assert
 		expect(output).toEqual({ sandbox: 'running', text: 'Cloning the repository.' })
@@ -122,18 +142,7 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 
 	test("settles promptly when reading a run's output is aborted while its sandbox never answers", async () => {
 		// Arrange
-		const { deployment, engine } = await openEngine({
-			wrap: (backend) => ({
-				...backend,
-				create: async (specification, createAbortSignal) => {
-					const sandbox = await backend.create(specification, createAbortSignal)
-					return {
-						...sandbox,
-						exec: (command, options) => (command[0] === 'tail' ? neverSettles() : sandbox.exec(command, options)),
-					}
-				},
-			}),
-		})
+		const { deployment, engine } = await openEngine({ wrap: withHangingTail })
 		await deployTestApp(deployment, { ask: askAndEcho })
 		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal })
 		await untilPending(engine, id, 'story')
@@ -144,7 +153,21 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 		reading.abort(new Error('The page closed.'))
 
 		// Assert
-		await expect(settlesWithin(output, duration.of('3s'))).rejects.toThrow('The page closed.')
+		await expect(settlesWithin(output, promptly)).rejects.toThrow('The page closed.')
+	})
+
+	test("says a run's sandbox didn't answer once reading its output takes too long", async () => {
+		// Arrange
+		const { deployment, engine } = await openEngine({ wrap: withHangingTail })
+		await deployTestApp(deployment, { ask: askAndEcho })
+		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal })
+		await untilPending(engine, id, 'story')
+
+		// Act
+		const output = await settlesWithin(engine.output(id, abortSignal), notAnsweringWithin)
+
+		// Assert
+		expect(output).toEqual({ sandbox: 'not-answering', within: String(outputWithin) })
 	})
 
 	test('starts one run for a key, also when it is asked twice at once', async () => {

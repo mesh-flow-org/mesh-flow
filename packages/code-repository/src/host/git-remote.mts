@@ -45,7 +45,7 @@ const origin = 'origin'
 const mirrorRefspec = '+refs/heads/*:refs/heads/*'
 
 /** How long a call waits for the clone before the run's log says it waits for another call. */
-const sayWaitingAfter = duration.of('1s')
+export const logWaitingAfter = duration.of('1s')
 
 /** Clones on the host for every repository, under `options.directory`. */
 export function gitRemote(options: GitRemoteOptions): GitRemote {
@@ -61,6 +61,8 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 	 * mirror fetch in the middle of a push would reset the branch the push is about to send.
 	 */
 	const onClone = oneAtATime()
+	/** The run whose call has each clone now, by clone, so a call that waits for it can say which. */
+	const holders = new Map<string, string>()
 	async function withClone<Result>(
 		repository: string,
 		context: HostToolContext,
@@ -68,16 +70,22 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 	): Promise<Result> {
 		const clone = cloneOf(repository)
 		// A call that waits behind another on the clone says so in the run's log, so a wait doesn't look like a hang.
-		const waiting = setTimeout(() => {
-			context.log(`Waiting for another call on the clone of ${repository} to end.`)
-		}, sayWaitingAfter.to('ms'))
+		const waitingNotice = setTimeout(() => {
+			const holder = holders.get(clone)
+			context.log(`Waiting for ${holder === undefined ? 'another call' : `a call of ${holder}`} on the clone of ${repository} to end.`)
+		}, logWaitingAfter.to('ms'))
 		try {
-			return await onClone(clone, context.abortSignal, () => {
-				clearTimeout(waiting)
-				return openClone(clone, repository, context).then(use)
+			return await onClone(clone, context.abortSignal, async () => {
+				clearTimeout(waitingNotice)
+				holders.set(clone, context.runId)
+				try {
+					return await use(await openClone(clone, repository, context))
+				} finally {
+					holders.delete(clone)
+				}
 			})
 		} finally {
-			clearTimeout(waiting)
+			clearTimeout(waitingNotice)
 		}
 	}
 

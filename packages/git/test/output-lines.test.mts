@@ -1,24 +1,23 @@
-import { describe, expect, test } from 'vitest'
-import { outputLines, progressEvery } from '../src/output-lines.mts'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
+import { lineBreakWait, outputLines, progressEvery } from '../src/output-lines.mts'
 
-/** A clock that stands still until it's moved on. */
-function standingClock() {
-	let at = new Date('2026-12-30T08:00:00Z')
-	return {
-		now: () => at,
-		moveOn: (milliseconds: number) => {
-			at = new Date(at.getTime() + milliseconds)
-		},
-	}
+/** Lines handed on, into `seen`, with the clock and timers faked for the test. */
+function followed() {
+	vi.useFakeTimers({ now: new Date('2026-12-30T08:00:00Z') })
+	onTestFinished(() => {
+		vi.useRealTimers()
+	})
+	const seen: string[] = []
+	const lines = outputLines((line) => {
+		seen.push(line)
+	})
+	return { seen, lines }
 }
 
 describe('outputLines', () => {
 	test('hands on whole lines, also when they come in pieces, and what is left at the end', () => {
 		// Arrange
-		const seen: string[] = []
-		const lines = outputLines((line) => {
-			seen.push(line)
-		})
+		const { seen, lines } = followed()
 
 		// Act
 		lines.write('From origin\n * [new br')
@@ -32,19 +31,43 @@ describe('outputLines', () => {
 
 	test('hands on one progress line per interval, and every line after it', () => {
 		// Arrange
-		const clock = standingClock()
-		const seen: string[] = []
-		const lines = outputLines((line) => {
-			seen.push(line)
-		}, clock.now)
+		const { seen, lines } = followed()
 
 		// Act
-		lines.write('Receiving objects:  10%\rReceiving objects:  15%\rReceiving objects:  20%\r')
-		clock.moveOn(progressEvery.to('ms'))
-		lines.write('Receiving objects:  30%\rReceiving objects: 100%, done.\n')
+		lines.write('Receiving objects:  10%\rReceiving objects:  15%\rReceiving objects:  20%\rReceiving')
+		vi.advanceTimersByTime(progressEvery.to('ms'))
+		lines.write(' objects:  30%\rReceiving objects: 100%, done.\n')
 
 		// Assert
-		// 15% came within the interval of 10%; 20% waited for the next chunk to tell it isn't a `\r\n`, and 30% came within its interval.
+		// 15% was overwritten by 20% within the interval of 10%, which got out once it was over; 30% gave way to done.
 		expect(seen).toEqual(['Receiving objects:  10%', 'Receiving objects:  20%', 'Receiving objects: 100%, done.'])
+	})
+
+	test('hands on the last progress report of a process that stalls', () => {
+		// Arrange
+		const { seen, lines } = followed()
+
+		// Act
+		lines.write('Receiving objects:  10%\r')
+		vi.advanceTimersByTime(lineBreakWait.to('ms'))
+		lines.write('Receiving objects:  45% (450/1000)\r')
+		vi.advanceTimersByTime(progressEvery.to('ms'))
+
+		// Assert
+		expect(seen).toEqual(['Receiving objects:  10%', 'Receiving objects:  45% (450/1000)'])
+	})
+
+	test('hands nothing on after the end', () => {
+		// Arrange
+		const { seen, lines } = followed()
+		lines.write('Receiving objects:  10%\r')
+
+		// Act
+		lines.end()
+		lines.write('late\n')
+		vi.advanceTimersByTime(progressEvery.to('ms'))
+
+		// Assert
+		expect(seen).toEqual(['Receiving objects:  10%'])
 	})
 })

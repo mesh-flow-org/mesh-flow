@@ -215,11 +215,11 @@ ${ask.slice(ask.indexOf("mailbox.send({ type: 'request'"))}`),
 		// Act
 		const output = await client.output(id, abortSignal)
 		const log = await vi.waitFor(async () => {
-			const page = await client.log(id, 0, abortSignal)
+			const page = await client.runLog(id, 0, abortSignal)
 			expect(page.lines.map((line) => line.source)).toContain('clone')
 			return page
 		})
-		const rest = await client.log(id, log.cursor, abortSignal)
+		const rest = await client.runLog(id, log.cursor, abortSignal)
 
 		// Assert
 		expect(output).toEqual({ sandbox: 'running', text: 'Checking out.' })
@@ -228,7 +228,7 @@ ${ask.slice(ask.indexOf("mailbox.send({ type: 'request'"))}`),
 			text: '$ git fetch --progress origin',
 		})
 		expect(log.lines[0]).toMatchObject({ source: 'engine', text: 'Making a sandbox on gvisor.' })
-		expect(rest).toEqual({ lines: [], cursor: log.cursor })
+		expect(rest).toEqual({ lines: [], cursor: log.cursor, more: false })
 	})
 
 	test.each([
@@ -238,8 +238,8 @@ ${ask.slice(ask.indexOf("mailbox.send({ type: 'request'"))}`),
 		['deploying a tarball that is not there', (client: ControlClient) => client.deploy('/nowhere/app.tgz', abortSignal), 400],
 		['resuming a run that is not paused', (client: ControlClient) => client.resume('run-000000000000', abortSignal), 404],
 		['an answer without a value', (client: ControlClient) => client.answer('run-000000000000', 'story', undefined, abortSignal), 400],
-		['the log of an unknown run', (client: ControlClient) => client.log('run-000000000000', 0, abortSignal), 404],
-		['a log cursor that is not a count', (client: ControlClient) => client.log('run-000000000000', -1, abortSignal), 400],
+		['the log of an unknown run', (client: ControlClient) => client.runLog('run-000000000000', 0, abortSignal), 404],
+		['a log cursor that is not a count', (client: ControlClient) => client.runLog('run-000000000000', -1, abortSignal), 400],
 	])('refuses %s with the right status', async (_name, call, status) => {
 		// Arrange
 		const { client } = await serve()

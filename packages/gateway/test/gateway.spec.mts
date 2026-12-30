@@ -7,6 +7,7 @@ import {
 	type PackageRegistry,
 	ResolvedModel,
 } from '@mesh-flow/protocol'
+import { neverSettles } from '@mesh-flow/test-support'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 import { tokensPerPackageEndpoint, type GatewayOptions } from '../src/gateway.mts'
@@ -17,7 +18,6 @@ import { hostTool, HostToolTransientError } from '../src/tools/host-tool.mts'
 import { SignInNeededError } from '../src/tools/sign-in-needed.mts'
 import { npmRegistry, nugetOrg } from './support/registries.mts'
 import { abortSignal, callGateway, callOf, testGateway } from './support/test-gateway.mts'
-import { neverSettles } from '@mesh-flow/test-support'
 
 const runId = 'run-1'
 /** A token of the right shape that the gateway never handed out. */
@@ -82,26 +82,38 @@ describe('openGateway', () => {
 		expect(grant.tokens).not.toContain(answer.next)
 	})
 
-	test("hands the lines a host tool logs on with the run and the tool's name", async () => {
+	test("hands the lines a host tool logs on with the run and the tool's name, between when it was called and how it ended", async () => {
 		// Arrange
 		const chatty = hostTool({ name: 'chatty', input: z.object({}) }, (_input, context) => {
 			context.log('Cloning team/app.')
 			return Promise.resolve({})
 		})
+		const broken = hostTool({ name: 'broken', input: z.object({}) }, () => Promise.reject(new Error('Bad credentials')))
 		const logged: string[] = []
 		const { gateway } = await testGateway({
-			tools: [chatty],
-			toolLog: (run, tool, line) => {
-				logged.push(`${run} ${tool}: ${line}`)
+			tools: [chatty, broken],
+			toolLog: (loggedRunId, tool, line) => {
+				logged.push(`${loggedRunId} ${tool}: ${line}`)
 			},
 		})
-		const grant = await gateway.openRun(runId, { tools: ['chatty'] }, abortSignal)
+		const grant = await gateway.openRun(runId, { tools: ['chatty', 'broken'] }, abortSignal)
 
 		// Act
-		await callGateway(gateway, runId, callOf(grant.endpoint, tokenOf(grant), { type: 'tool', tool: 'chatty', input: {} }))
+		const answered = await callGateway(
+			gateway,
+			runId,
+			callOf(grant.endpoint, tokenOf(grant, 0), { type: 'tool', tool: 'chatty', input: {} }),
+		)
+		await callGateway(gateway, runId, callOf(grant.endpoint, answered.answer.next ?? '', { type: 'tool', tool: 'broken', input: {} }))
 
 		// Assert
-		expect(logged).toEqual([`${runId} chatty: Cloning team/app.`])
+		expect(logged).toEqual([
+			`${runId} chatty: Called.`,
+			`${runId} chatty: Cloning team/app.`,
+			expect.stringMatching(new RegExp(`^${runId} chatty: Answered after \\w+\\.$`)),
+			`${runId} broken: Called.`,
+			expect.stringMatching(new RegExp(`^${runId} broken: Failed after \\w+: Bad credentials$`)),
+		])
 	})
 
 	test('marks a failure the host tool says may pass as transient, and no other', async () => {

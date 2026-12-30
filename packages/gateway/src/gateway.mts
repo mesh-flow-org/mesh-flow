@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { Api, Model } from '@earendil-works/pi-ai'
+import { duration } from '@mesh-flow/duration'
 import {
 	isConnectorRegistry,
 	openAiCompatibleKind,
@@ -319,7 +320,17 @@ export function openGateway(options: GatewayOptions): Gateway {
 			const log = (line: string) => {
 				options.toolLog?.(runId, call.tool, line)
 			}
-			return { result: await tool.run(call.input, { abortSignal, credentials: options.credentials, runId, log }) }
+			// Every call says when it started and how it ended, so a call that hangs before it logs anything still shows.
+			const startedAt = new Date()
+			log('Called.')
+			try {
+				const result = await tool.run(call.input, { abortSignal, credentials: options.credentials, runId, log })
+				log(`Answered after ${String(duration.between(startedAt, new Date()))}.`)
+				return { result }
+			} catch (error) {
+				log(`Failed after ${String(duration.between(startedAt, new Date()))}: ${messageOf(error)}`)
+				throw error
+			}
 		}
 		if (endpoint.packages !== (call.type === 'package'))
 			throw new Error(

@@ -2,10 +2,10 @@ import { writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
-import { describe, expect, onTestFinished, test } from 'vitest'
+import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
+import { describe, expect, onTestFinished } from 'vitest'
 import { basicAuthHeaderEnvironment } from '../src/auth.mts'
 import { gitClient, rawGit } from '../src/client.mts'
-import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 
 const identity = { 'user.name': 'Test', 'user.email': 'test@example.com' }
 
@@ -178,14 +178,14 @@ describe('gitClient', () => {
 		expect(await git.hasChanges('README.md')).toBe(false)
 	})
 
-	test("tells output each command and git's lines while it runs, and keeps progress out of an error", async () => {
+	test("tells output each command and git's lines while it runs, and keeps progress out of an error", async ({ abortSignal }) => {
 		// Arrange
 		const origin = await repository()
 		const directory = await temporaryDirectory()
 		const lines: string[] = []
 		const git = gitClient({
 			workingDirectory: directory,
-			abortSignal: new AbortController().signal,
+			abortSignal,
 			output: (line) => {
 				lines.push(line)
 			},

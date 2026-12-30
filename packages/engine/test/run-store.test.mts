@@ -1,10 +1,10 @@
-import { appendFile, mkdir, readdir, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect, test } from 'vitest'
-import type { RunRecord } from '../src/runs/run-record.mts'
-import { longestLogPage } from '../src/runs/run-log.mts'
-import { openRunStore, runDirectory } from '../src/runs/run-store.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
+import { describe, expect, test } from 'vitest'
+import { logPageLines, RunLogLine } from '../src/runs/run-log.mts'
+import type { RunRecord } from '../src/runs/run-record.mts'
+import { openRunStore, runDirectory } from '../src/runs/run-store.mts'
 
 function record(id: string, createdAt: string): RunRecord {
 	return {
@@ -125,7 +125,7 @@ describe('openRunStore', () => {
 		const id = 'run-00000000000a'
 		await store.save(record(id, '2026-11-07T12:00:00.000Z'))
 		const at = '2026-12-30T08:00:00.000Z'
-		const lines = Array.from({ length: longestLogPage + 1 }, (_, index) => ({ at, source: 'gitlabClone', text: `line ${String(index)}` }))
+		const lines = Array.from({ length: logPageLines + 1 }, (_, index) => ({ at, source: 'gitlabClone', text: `line ${String(index)}` }))
 
 		// Act
 		await store.appendLog(id, [{ at, source: 'engine', text: 'Making a sandbox.' }])
@@ -135,11 +135,36 @@ describe('openRunStore', () => {
 		const last = await store.log(id, second.cursor)
 
 		// Assert
-		expect(first.lines).toHaveLength(longestLogPage)
+		expect(first.lines).toHaveLength(logPageLines)
 		expect(first.lines[0]).toEqual({ at, source: 'engine', text: 'Making a sandbox.' })
-		expect(second.lines.map((line) => line.text)).toEqual([`line ${String(longestLogPage - 1)}`, `line ${String(longestLogPage)}`])
-		expect(second.cursor).toBe(longestLogPage + 2)
-		expect(last).toEqual({ lines: [], cursor: longestLogPage + 2 })
+		expect(second.lines.map((line) => line.text)).toEqual([`line ${String(logPageLines - 1)}`, `line ${String(logPageLines)}`])
+		expect(first.more).toBe(true)
+		expect(second).toMatchObject({ cursor: logPageLines + 2, more: false })
+		expect(last).toEqual({ lines: [], cursor: logPageLines + 2, more: false })
+	})
+
+	test("writes the log lines that come while the run's record is being saved in one append after it, in order", async () => {
+		// Arrange
+		const root = await temporaryDirectory()
+		const store = openRunStore(root)
+		const id = 'run-00000000000c'
+		await store.save(record(id, '2026-11-07T12:00:00.000Z'))
+		const at = '2026-12-30T08:00:00.000Z'
+		const line = (text: string) => ({ at, source: 'gitlabClone', text })
+
+		// Act
+		const saving = store.save(record(id, '2026-11-07T12:00:01.000Z'))
+		const appends = ['one', 'two', 'three'].map((text) => store.appendLog(id, [line(text)]))
+		await Promise.all([saving, ...appends])
+		const log = await readFile(path.join(runDirectory(root, id), 'log.jsonl'), 'utf8')
+
+		// Assert
+		expect(new Set(appends).size).toBe(1)
+		const texts = log
+			.trimEnd()
+			.split('\n')
+			.map((written) => RunLogLine.parse(JSON.parse(written)).text)
+		expect(texts).toEqual(['one', 'two', 'three'])
 	})
 
 	test('drops log lines of a run whose directory is gone, without making it again', async () => {
@@ -152,7 +177,7 @@ describe('openRunStore', () => {
 
 		// Assert
 		expect(await readdir(root)).toEqual([])
-		expect(await store.log('run-00000000000b', 0)).toEqual({ lines: [], cursor: 0 })
+		expect(await store.log('run-00000000000b', 0)).toEqual({ lines: [], cursor: 0, more: false })
 	})
 
 	test('refuses an id that is not a run id', () => {

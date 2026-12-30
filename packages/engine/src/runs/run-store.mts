@@ -6,7 +6,7 @@ import { RunStart, RuntimeEvent } from '@mesh-flow/protocol'
 import { copyTarball } from '../app/copy-tarball.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { RunId } from './run-id.mts'
-import { longestLogPage, RunLogLine, type RunLogPage } from './run-log.mts'
+import { logPageLines, RunLogLine, type RunLogPage } from './run-log.mts'
 import { RunRecord } from './run-record.mts'
 
 /** A run's own files are written to the end whoever stops: a half-kept run can't resume. */
@@ -47,11 +47,12 @@ export interface RunStore {
 	/** The run's event tree so far, in the order it was appended. */
 	events(id: RunId): Promise<RuntimeEvent[]>
 	/**
-	 * Appends lines to the run's log. A run whose directory is gone, such as one removed meanwhile,
-	 * keeps no log: its lines are dropped.
+	 * Appends lines to the run's log. Lines that come while the run's earlier writes are under way
+	 * go out together in one append, so a chatty host tool doesn't hold up the run's record. A run
+	 * whose directory is gone, such as one removed meanwhile, keeps no log: its lines are dropped.
 	 */
 	appendLog(id: RunId, lines: readonly RunLogLine[]): Promise<void>
-	/** The lines of the run's log after the first `after`, at most {@link longestLogPage} of them. */
+	/** The lines of the run's log after the first `after`, at most {@link logPageLines} of them. */
 	log(id: RunId, after: number): Promise<RunLogPage>
 	/**
 	 * Every record on disk. A record that can't be read is skipped and reported, so one broken file
@@ -78,6 +79,8 @@ export function runDirectory(root: string, id: string): string {
 /** The run records under `root`. Nothing is read until it's asked for. */
 export function openRunStore(root: string): RunStore {
 	const queues = writeQueues()
+	/** Log lines that wait for the run's earlier writes, by run, with the append they go out in. */
+	const logsWaiting = new Map<RunId, { readonly lines: RunLogLine[]; readonly written: Promise<void> }>()
 	const file = (id: RunId, name: string) => path.join(runDirectory(root, id), name)
 
 	return Object.freeze({
@@ -124,18 +127,29 @@ export function openRunStore(root: string): RunStore {
 
 		appendLog: (id, lines) => {
 			if (lines.length === 0) return Promise.resolve()
-			const text = lines.map((line) => `${JSON.stringify(line)}\n`).join('')
-			return queues.write(id, async () => {
+			const waiting = logsWaiting.get(id)
+			if (waiting !== undefined) {
+				waiting.lines.push(...lines)
+				return waiting.written
+			}
+			const taken = [...lines]
+			const written = queues.write(id, async () => {
+				// Whatever came until now goes in this append; what comes from now on waits for the next.
+				logsWaiting.delete(id)
+				const text = taken.map((line) => `${JSON.stringify(line)}\n`).join('')
 				await appendFile(file(id, logFile), text).catch((error: unknown) => {
 					if (!hasErrorCode(error, 'ENOENT')) throw error
 				})
 			})
+			logsWaiting.set(id, { lines: taken, written })
+			return written
 		},
 
 		log: async (id, after) => {
 			const lines = await appendedLines(file(id, logFile))
-			const page = lines.slice(after, after + longestLogPage)
-			return { lines: page.map((line) => RunLogLine.parse(JSON.parse(line))), cursor: after + page.length }
+			const page = lines.slice(after, after + logPageLines)
+			const cursor = after + page.length
+			return { lines: page.map((line) => RunLogLine.parse(JSON.parse(line))), cursor, more: cursor < lines.length }
 		},
 
 		loadAll: () => loadAll(root),

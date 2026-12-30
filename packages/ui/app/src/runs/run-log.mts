@@ -2,7 +2,7 @@ import { component } from '@rooted/components'
 import { href, Link } from '@rooted/router'
 import { read } from '../_shared/api.mts'
 import { poll } from '../_shared/poll.mts'
-import { RunLogPage as RunLogAnswer, runPath, RuntimeOutput, type RunLogLine } from '../_shared/runs.mts'
+import { RunLogAnswer, runPath, RuntimeOutput, type RunLogLine } from '../_shared/runs.mts'
 import { RunRoute } from './_routes.mts'
 import { followBottom } from './follow-bottom.mts'
 import styles from './run-log.css'
@@ -23,8 +23,9 @@ function shownLine({ at, source, text }: RunLogLine): string {
 /**
  * One run's log, for seeing what a run does while a step seems to hang: the engine's lines about
  * the run and what its host tools write, such as git's commands and progress, and the end of what
- * the runtime wrote in the sandbox. It asks for both every `pollInterval` while it's open, and
- * stays at the newest line until someone scrolls up.
+ * the runtime wrote in the sandbox. It asks for each every `pollInterval` while it's open, on its
+ * own, so a sandbox that hangs doesn't hold up the log, and stays at the newest line until someone
+ * scrolls up.
  */
 export const RunLogPage = component<RunLogPageOptions>({
 	name: 'run-log-page',
@@ -104,18 +105,23 @@ export const RunLogPage = component<RunLogPageOptions>({
 		)
 
 		let cursor = 0
+		/** Reads the log from the cursor on, page after page until it has the newest line. */
 		const readLog = async () => {
-			const answer = await read(`${runPath(id)}/log?after=${String(cursor)}`, RunLogAnswer, abortSignal)
-			if (abortSignal.aborted) return
-			if (!answer.ok) {
-				status.textContent = answer.error
-				return
-			}
-			status.textContent = ''
-			cursor = answer.value.cursor
-			if (answer.value.lines.length === 0) return
-			noLines.hidden = true
-			log.append(...answer.value.lines.map(shownLine))
+			let more = false
+			do {
+				const answer = await read(`${runPath(id)}/log?after=${String(cursor)}`, RunLogAnswer, abortSignal)
+				if (abortSignal.aborted) return
+				if (!answer.ok) {
+					status.textContent = answer.error
+					return
+				}
+				status.textContent = ''
+				cursor = answer.value.cursor
+				more = answer.value.more
+				if (answer.value.lines.length === 0) continue
+				noLines.hidden = true
+				log.append(...answer.value.lines.map(shownLine))
+			} while (more)
 		}
 
 		let shownOutput: string | undefined
@@ -126,6 +132,11 @@ export const RunLogPage = component<RunLogPageOptions>({
 				outputNote.textContent = "The run's sandbox isn't running, so there's no output to read now."
 				output.hidden = true
 				shownOutput = undefined
+				return
+			}
+			if (answer.value.sandbox === 'not-answering') {
+				// What was read before stays, as the last the sandbox said.
+				outputNote.textContent = `The run's sandbox didn't answer within ${answer.value.within}. It's asked again.`
 				return
 			}
 			const { text } = answer.value
@@ -139,7 +150,11 @@ export const RunLogPage = component<RunLogPageOptions>({
 		}
 
 		poll(async () => {
-			await Promise.all([readLog(), readOutput()])
+			await readLog()
+			bottom.follow()
+		}, abortSignal)
+		poll(async () => {
+			await readOutput()
 			bottom.follow()
 		}, abortSignal)
 	},

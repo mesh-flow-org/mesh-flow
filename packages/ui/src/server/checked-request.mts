@@ -6,26 +6,25 @@ function badRequest(error: z.ZodError) {
 	return { error: `Bad request: ${z.prettifyError(error)}` }
 }
 
+/** Checks the part `target` of a request against `schema`, for `context.req.valid(target)`; answers 400 when it doesn't fit. */
+function checked<Schema extends z.ZodType>(target: 'json' | 'param' | 'query', schema: Schema) {
+	return validator(target, (value, context) => {
+		const result = schema.safeParse(value)
+		return result.success ? result.data : context.json(badRequest(result.error), 400)
+	})
+}
+
 /** Checks a request's JSON body against `schema`, for `context.req.valid('json')`; answers 400 when it doesn't fit. */
 export function jsonBody<Schema extends z.ZodType>(schema: Schema) {
-	return validator('json', (value, context) => {
-		const checked = schema.safeParse(value)
-		return checked.success ? checked.data : context.json(badRequest(checked.error), 400)
-	})
+	return checked('json', schema)
 }
 
 /** Checks a request's path parameters against `schema`, for `context.req.valid('param')`; answers 400 when they don't fit. */
 export function pathParameters<Schema extends z.ZodType>(schema: Schema) {
-	return validator('param', (value, context) => {
-		const checked = schema.safeParse(value)
-		return checked.success ? checked.data : context.json(badRequest(checked.error), 400)
-	})
+	return checked('param', schema)
 }
 
 /** Checks a request's query parameters against `schema`, for `context.req.valid('query')`; answers 400 when they don't fit. */
 export function queryParameters<Schema extends z.ZodType>(schema: Schema) {
-	return validator('query', (value, context) => {
-		const checked = schema.safeParse(value)
-		return checked.success ? checked.data : context.json(badRequest(checked.error), 400)
-	})
+	return checked('query', schema)
 }

@@ -92,21 +92,31 @@ export function answerSchemaOf(request: Extract<RunRequest, { kind: 'input' }>):
 
 /** One line of a run's log, as `RunLogLine` in `@mesh-flow/engine` has it. */
 export const RunLogLine = z.looseObject({
+	/** When it was written. */
 	at: z.string(),
 	/** `engine`, or the name of the host tool that wrote it. */
 	source: z.string(),
+	/** What it said: one line, without its line break. */
 	text: z.string(),
 })
 export type RunLogLine = z.infer<typeof RunLogLine>
 
-/** What the engine answers for a run's log: the lines after the cursor asked for, and the cursor to ask with next. */
-export const RunLogPage = z.looseObject({
+/**
+ * What the engine answers for a run's log: the lines after the cursor asked for, the cursor to ask
+ * with next, and whether there are more after these already.
+ */
+export const RunLogAnswer = z.looseObject({
 	lines: z.array(RunLogLine),
 	cursor: z.number(),
+	more: z.boolean(),
 })
 
-/** What the engine answers for a run's output: the end of what its runtime wrote, while its sandbox runs. */
+/**
+ * What the engine answers for a run's output: the end of what its runtime wrote, while its sandbox
+ * runs, or that the sandbox didn't answer `within` the time the engine gave it.
+ */
 export const RuntimeOutput = z.discriminatedUnion('sandbox', [
 	z.looseObject({ sandbox: z.literal('running'), text: z.string() }),
 	z.looseObject({ sandbox: z.literal('not-running') }),
+	z.looseObject({ sandbox: z.literal('not-answering'), within: z.string() }),
 ])

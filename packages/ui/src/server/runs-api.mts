@@ -29,7 +29,7 @@ export function runsApi(client: ControlClient): Hono {
 		return streamed(await client.followRun(run, { lastEventId: context.req.header('last-event-id'), abortSignal }))
 	})
 	api.get('/runs/:run/log', queryParameters(LogQuery), async (context) =>
-		context.json(await client.log(context.req.param('run'), context.req.valid('query').after, context.req.raw.signal)),
+		context.json(await client.runLog(context.req.param('run'), context.req.valid('query').after, context.req.raw.signal)),
 	)
 	api.get('/runs/:run/output', async (context) => context.json(await client.output(context.req.param('run'), context.req.raw.signal)))
 	api.post('/runs/:run/answers/:request', jsonBody(AnswerBody), async (context) => {

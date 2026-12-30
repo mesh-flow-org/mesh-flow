@@ -39,8 +39,8 @@ export interface ControlClient {
 	/** The run's events, in the order the runtime sent them. */
 	events(run: string, abortSignal: AbortSignal): Promise<RuntimeEvent[]>
 	/** The run's log after its first `after` lines, a page at a time: ask again with the `cursor` it answers. */
-	log(run: string, after: number, abortSignal: AbortSignal): Promise<RunLogPage>
-	/** The end of what the run's runtime wrote to stdout and stderr, while its sandbox runs. */
+	runLog(run: string, after: number, abortSignal: AbortSignal): Promise<RunLogPage>
+	/** The end of what the run's runtime wrote to stdout and stderr, while its sandbox runs and answers. */
 	output(run: string, abortSignal: AbortSignal): Promise<RuntimeOutput>
 	/** Starts a run through one of the app's triggers, with its parameters or a webhook's payload. Without them, a schedule runs with its own. */
 	startRun(options: {
@@ -111,7 +111,7 @@ export function controlClient(socketPath: string): ControlClient {
 		input: async (run, abortSignal) =>
 			(await call(socketPath, RunInputAnswer, 'GET', `${runPath(run)}/input`, undefined, abortSignal)).input,
 		events: (run, abortSignal) => call(socketPath, z.array(RuntimeEvent), 'GET', `${runPath(run)}/events`, undefined, abortSignal),
-		log: (run, after, abortSignal) =>
+		runLog: (run, after, abortSignal) =>
 			call(socketPath, RunLogPage, 'GET', `${runPath(run)}/log?after=${String(after)}`, undefined, abortSignal),
 		output: (run, abortSignal) => call(socketPath, RuntimeOutput, 'GET', `${runPath(run)}/output`, undefined, abortSignal),
 		startRun: ({ trigger, input, key, abortSignal }) => call(socketPath, RunRecord, 'POST', '/runs', { trigger, input, key }, abortSignal),

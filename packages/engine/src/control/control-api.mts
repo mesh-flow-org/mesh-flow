@@ -57,8 +57,8 @@ export const engineErrorStatus: Record<EngineErrorCode, ContentfulStatusCode> = 
  * | `POST /runs` | starts a run through a trigger: `{ trigger: { kind, id }, input }` |
  * | `GET /runs/:run` | one run record |
  * | `GET /runs/:run/events` | the run's event tree so far; asked for as `text/event-stream`, server-sent events: `run` with the record and `run-event` with each event, numbered for `Last-Event-ID`, first all of them and then each change, and `sign-in` and `building` as below |
- * | `GET /runs/:run/log?after=<n>` | the run's log after its first `n` lines, at most a page of them: `{ lines, cursor }`, ask again with `cursor` for the rest |
- * | `GET /runs/:run/output` | the end of what the runtime wrote to its stdout and stderr, read from the sandbox while it runs: `{ sandbox: 'running', text }` or `{ sandbox: 'not-running' }` |
+ * | `GET /runs/:run/log?after=<n>` | the run's log after its first `n` lines, at most a page of them: `{ lines, cursor, more }`, ask again with `cursor` for the rest |
+ * | `GET /runs/:run/output` | the end of what the runtime wrote to its stdout and stderr, read from the sandbox while it runs: `{ sandbox: 'running', text }`, `{ sandbox: 'not-running' }`, or `{ sandbox: 'not-answering', within }` when the sandbox didn't answer in time |
  * | `POST /runs/:run/answers/:request` | answers an input request: `{ value }` |
  * | `POST /runs/:run/stop`, `/resume`, `/restart` | as the engine's methods of those names |
  * | `GET /events` | server-sent events: `run` with `{ id }` after each change to a run, `sign-in` with `{ connector }` after each change to a sign-in, `session` with `{ connector }` after its session may have changed, `building` with `{}` when a deploy starts or ends building a sandbox image, and a `heartbeat` every `streamHeartbeat` |
@@ -93,7 +93,7 @@ export function controlApi(engine: Engine, { deployment, afterDeploy = () => und
 			: context.json(await engine.events(context.req.param('run'))),
 	)
 	api.get('/runs/:run/log', async (context) =>
-		context.json(await engine.log(context.req.param('run'), LogCursor.parse(context.req.query('after')))),
+		context.json(await engine.runLog(context.req.param('run'), LogCursor.parse(context.req.query('after')))),
 	)
 	api.get('/runs/:run/output', async (context) => context.json(await engine.output(context.req.param('run'), context.req.raw.signal)))
 	api.post('/runs/:run/answers/:request', async (context) => {
