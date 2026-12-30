@@ -21,16 +21,30 @@ const Scope = z.string().regex(/^@[a-z0-9][\w.-]*$/, 'Use an npm scope, such as 
 /** An `https` registry URL, as `.npmrc` takes it: a value on one line. */
 const RegistryUrl = z.url({ protocol: /^https$/ })
 
+/** A registry as the tool takes it: its name, to title the call, and its npm URL. */
+const Registry = z.object({ name: z.string().min(1), url: RegistryUrl })
+
+/** The registries the tool writes, by their names and npm URLs. */
+const RegistriesInput = z.object({
+	default: Registry.optional(),
+	scopes: z.array(Registry.extend({ scope: Scope })),
+})
+
+/** The registries a call wrote, by name, such as `npm, cloud packages for @example`, to title it in the run view. */
+export function registriesTitle(input: z.output<typeof RegistriesInput>): string {
+	return [
+		...(input.default === undefined ? [] : [input.default.name]),
+		...input.scopes.map(({ scope, name }) => `${name} for ${scope}`),
+	].join(', ')
+}
+
 /** Writes the user-level `.npmrc` as a tool, so a run's events show it. A rerun writes the same file again. */
 const configureTool = tool('nodeConfigureRegistries', {
 	description: 'Sets the npm registries package managers install from in the sandbox, in the user-level .npmrc',
-	input: z.object({
-		default: RegistryUrl.optional(),
-		scopes: z.array(z.object({ scope: Scope, url: RegistryUrl })),
-	}),
+	input: RegistriesInput,
 	action: async (input, { abortSignal }): Promise<string> => {
 		const lines = [
-			...(input.default === undefined ? [] : [`registry=${input.default}`]),
+			...(input.default === undefined ? [] : [`registry=${input.default.url}`]),
 			...input.scopes.map(({ scope, url }) => `${scope}:registry=${url}`),
 		]
 		const file = userConfigFile()
@@ -38,7 +52,7 @@ const configureTool = tool('nodeConfigureRegistries', {
 		await writeFile(file, `${lines.join('\n')}\n`, { signal: abortSignal })
 		return file
 	},
-	describe: (input) => [...(input.default === undefined ? [] : ['default']), ...input.scopes.map(({ scope }) => scope)].join(', '),
+	describe: registriesTitle,
 })
 
 /** The user-level config npm reads: the one `npm_config_userconfig` names, or `~/.npmrc`. */
@@ -46,12 +60,12 @@ function userConfigFile(): string {
 	return process.env['npm_config_userconfig'] ?? process.env['NPM_CONFIG_USERCONFIG'] ?? path.join(homedir(), '.npmrc')
 }
 
-/** The npm URL of a registry. */
-function urlOf(registry: PackageRegistry): string {
+/** A registry by its name and npm URL. */
+function registryOf(registry: PackageRegistry): { readonly name: string; readonly url: string } {
 	const url = registry.urls?.[npmFormat]
 	if (url === undefined)
 		throw new Error(`${registry.name} has no npm URL in its urls, so npm can't install from it: use a registry that serves npm.`)
-	return url
+	return { name: registry.name, url }
 }
 
 /**
@@ -84,6 +98,6 @@ function urlOf(registry: PackageRegistry): string {
  * ```
  */
 export async function configureRegistries(options: RegistriesOptions, context?: ToolContext): Promise<string> {
-	const scopes = Object.entries(options.scopes ?? {}).map(([scope, registry]) => ({ scope, url: urlOf(registry) }))
-	return configureTool({ default: options.default === undefined ? undefined : urlOf(options.default), scopes }, context)
+	const scopes = Object.entries(options.scopes ?? {}).map(([scope, registry]) => ({ scope, ...registryOf(registry) }))
+	return configureTool({ default: options.default === undefined ? undefined : registryOf(options.default), scopes }, context)
 }

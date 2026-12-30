@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { PackageRegistry } from '@mesh-flow/core'
 import { describe, expect, test, vi } from 'vitest'
-import { configureRegistries } from '../src/configure-registries.mts'
+import { configureRegistries, registriesTitle } from '../src/configure-registries.mts'
 import { npmRegistry } from '../src/npm-registry.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 
@@ -90,5 +90,19 @@ describe('configureRegistries', () => {
 		// Assert
 		await expect(configuring).rejects.toThrow('The run stopped.')
 		await expect(readFile(path.join(home, '.npmrc'))).rejects.toThrow()
+	})
+
+	test('titles the call by the names of the registries it wrote', () => {
+		// Arrange
+		const input = {
+			default: { name: 'cloud packages', url: 'https://packages.example.com/npm/packages/' },
+			scopes: [{ scope: '@example', name: 'npm', url: 'https://registry.npmjs.org/' }],
+		}
+
+		// Act
+		const title = registriesTitle(input)
+
+		// Assert
+		expect(title).toBe('cloud packages, npm for @example')
 	})
 })
