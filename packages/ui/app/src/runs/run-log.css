@@ -1,0 +1,23 @@
+.section {
+	margin-bottom: var(--space-l);
+}
+
+.log {
+	margin: 0;
+	border: var(--line);
+	padding: var(--space-s) var(--space-m);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.output {
+	/* About twenty lines: the runtime's output scrolls on its own, so the log below stays in reach. */
+	max-height: 25rem;
+	overflow: auto;
+}
+
+.tail {
+	position: fixed;
+	right: var(--space-m);
+	bottom: var(--space-m);
+}

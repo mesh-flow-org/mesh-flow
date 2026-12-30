@@ -331,6 +331,17 @@ describe('settings', () => {
 		// Assert
 		expect(refused.status).toBe(400)
 	})
+
+	test("answers a log cursor that isn't a count with 400", async () => {
+		// Arrange
+		const { url, cookie } = await servedUi()
+
+		// Act
+		const refused = await send(url, '/api/engine/runs/run-000000000000/log?after=-1', { method: 'GET', headers: { cookie } })
+
+		// Assert
+		expect(refused.status).toBe(400)
+	})
 })
 
 describe('without an engine', () => {

@@ -1,5 +1,7 @@
+import type { Readable } from 'node:stream'
 import { duration } from '@mesh-flow/duration'
 import { execa, ExecaError } from 'execa'
+import { outputLines } from './output-lines.mts'
 
 /** What a git invocation came back with. A non-zero exit is a result, not an error. */
 export interface GitResult {
@@ -23,6 +25,11 @@ export interface RunGitOptions {
 	readonly environment?: Readonly<Record<string, string>> | undefined
 	/** Aborting it kills git and the helpers it started, and rejects the call with the signal's reason. */
 	readonly abortSignal: AbortSignal
+	/**
+	 * Hears git's stdout and stderr line by line while it runs, such as a run's log, with progress
+	 * lines thinned out (see `outputLines`). The result still has all of it.
+	 */
+	readonly output?: ((line: string) => void) | undefined
 }
 
 /** How long git gets after a stop before it's killed outright. */
@@ -48,6 +55,7 @@ export async function runGit(commandArguments: readonly string[], options: RunGi
 		reject: false,
 		detached: process.platform !== 'win32',
 	})
+	if (options.output !== undefined) follow(subprocess, options.output)
 	let exited = false
 	let forceKill: NodeJS.Timeout | undefined
 	// Execa settles once the pipes close, so git and the helpers holding them are gone by then.
@@ -83,6 +91,26 @@ export async function runGit(commandArguments: readonly string[], options: RunGi
 		throw error
 	} finally {
 		abortSignal.removeEventListener('abort', stop)
+	}
+}
+
+/** Hands what git writes to `output`, a line at a time, one splitter per stream so their lines don't mix. */
+function follow(subprocess: { readonly stdout: Readable | null; readonly stderr: Readable | null }, output: (line: string) => void): void {
+	for (const stream of [subprocess.stdout, subprocess.stderr]) {
+		const lines = outputLines(output)
+		// Its own decoder, so a character split over two chunks reads whole, and execa's reading isn't changed.
+		const decoder = new TextDecoder()
+		stream?.on('data', (chunk: Uint8Array) => {
+			lines.write(decoder.decode(chunk, { stream: true }))
+		})
+		const finish = () => {
+			lines.write(decoder.decode())
+			lines.end()
+		}
+		// A stream that closes or fails without an `end` still hands on what it holds at once.
+		stream?.on('end', finish)
+		stream?.on('close', finish)
+		stream?.on('error', finish)
 	}
 }
 

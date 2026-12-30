@@ -3,15 +3,33 @@ import { createServer, type Server } from 'node:http'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import type { HostToolContext } from '@mesh-flow/gateway'
-import { describe, expect, onTestFinished, test } from 'vitest'
-import { gitRemote } from '../src/host/git-remote.mts'
-import { git, localRemote } from '@mesh-flow/test-support/local-remote'
 import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
+import { git, localRemote } from '@mesh-flow/test-support/local-remote'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
+import { gitRemote } from '../src/host/git-remote.mts'
 import { testToken } from './support/test-run.mts'
 
+/** What a test's host tool context has besides the token: default a signal that never aborts, run `run-1`, and no log. */
+interface ContextOptions {
+	readonly abortSignal?: AbortSignal
+	readonly runId?: string
+	readonly log?: (line: string) => void
+}
+
 /** A host tool context whose credential store has the token. */
-function context(abortSignal = new AbortController().signal): HostToolContext {
-	return { abortSignal, runId: 'run-1', credentials: { get: (name) => Promise.resolve(name === 'github/token' ? testToken : undefined) } }
+function context({
+	abortSignal = new AbortController().signal,
+	runId = 'run-1',
+	log = () => undefined,
+}: ContextOptions = {}): HostToolContext {
+	return {
+		abortSignal,
+		runId,
+		log,
+		credentials: {
+			get: (name) => Promise.resolve(name === 'github/token' ? testToken : undefined),
+		},
+	}
 }
 
 /** How long a stopped call may take to settle while git hangs. */
@@ -49,6 +67,29 @@ describe('gitRemote', () => {
 				.split('\n')
 				.map((line) => line.trim()),
 		).toEqual(['origin/main'])
+	})
+
+	test("writes the git commands of a fetch and git's output to the run's log", async () => {
+		// Arrange
+		const remote = await localRemote()
+		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => remote.url })
+		const lines: string[] = []
+
+		// Act
+		await host.fetchBundle(
+			'team/app',
+			'fix/1',
+			context({
+				log: (line) => {
+					lines.push(line)
+				},
+			}),
+		)
+
+		// Assert
+		expect(lines).toContain("$ git fetch --progress --prune origin '+refs/heads/*:refs/heads/*'")
+		expect(lines.some((line) => line.includes('[new branch]'))).toBe(true)
+		expect(lines.join('\n')).not.toContain(testToken)
 	})
 
 	test('pushes the commits of a bundle the sandbox made to the branch, and sees the branch after that', async () => {
@@ -125,13 +166,56 @@ describe('gitRemote', () => {
 		const stop = new AbortController()
 
 		// Act
-		const fetching = host.fetchBundle('team/app', 'fix/1', context(stop.signal))
+		const fetching = host.fetchBundle('team/app', 'fix/1', context({ abortSignal: stop.signal }))
 		setTimeout(() => {
 			stop.abort(new Error('The run was stopped.'))
 		}, duration.of('200ms').to('ms'))
 
 		// Assert
 		await expect(settlesWithin(fetching, promptly)).rejects.toThrow('The run was stopped.')
+	})
+
+	test("says in a run's log which run's call it waits for on a shared clone", async () => {
+		// Arrange
+		const reached = vi.fn()
+		const hanging = await hangingServer(reached)
+		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${hanging}/team/app.git` })
+		const stop = new AbortController()
+		onTestFinished(() => {
+			stop.abort(new Error('The test ended.'))
+		})
+		const lines: string[] = []
+		const holding = host.fetchBundle('team/app', 'fix/1', context({ abortSignal: stop.signal, runId: 'run-a' }))
+		await vi.waitFor(
+			() => {
+				expect(reached).toHaveBeenCalled()
+			},
+			{ timeout: reachesRemoteWithin.to('ms') },
+		)
+
+		// Act
+		const waiting = host.fetchBundle(
+			'team/app',
+			'fix/2',
+			context({
+				abortSignal: stop.signal,
+				runId: 'run-b',
+				log: (line) => {
+					lines.push(line)
+				},
+			}),
+		)
+
+		// Assert
+		await vi.waitFor(
+			() => {
+				expect(lines).toEqual(['Waiting for a call of run-a on the clone of team/app to end.'])
+			},
+			{ timeout: reachesRemoteWithin.to('ms') },
+		)
+		stop.abort(new Error('Seen enough.'))
+		await expect(holding).rejects.toThrow('Seen enough.')
+		await expect(waiting).rejects.toThrow('Seen enough.')
 	})
 
 	test('keeps the token out of the arguments and sends it as a header', async () => {
@@ -144,7 +228,7 @@ describe('gitRemote', () => {
 		const stop = new AbortController()
 
 		// Act
-		const fetching = host.fetchBundle('team/app', 'fix/1', context(stop.signal)).catch(() => undefined)
+		const fetching = host.fetchBundle('team/app', 'fix/1', context({ abortSignal: stop.signal })).catch(() => undefined)
 		await expect.poll(() => seen.length, { timeout: reachesRemoteWithin.to('ms') }).toBeGreaterThan(0)
 		stop.abort(new Error('Seen enough.'))
 		await fetching

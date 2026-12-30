@@ -6,6 +6,7 @@ import { RunStart, RuntimeEvent } from '@mesh-flow/protocol'
 import { copyTarball } from '../app/copy-tarball.mts'
 import { hasErrorCode, messageOf } from '../errors.mts'
 import { RunId } from './run-id.mts'
+import { logPageLines, RunLogLine, type RunLogPage } from './run-log.mts'
 import { RunRecord } from './run-record.mts'
 
 /** A run's own files are written to the end whoever stops: a half-kept run can't resume. */
@@ -25,7 +26,8 @@ export interface LoadedRuns {
  * - `run.json`: the record, replaced atomically on every save;
  * - `events.jsonl`: the run's event tree, one event per line, appended;
  * - `app.tgz`: the built app the run started with, so a restart runs the same code;
- * - `start.json`: what the app is to run, with the run's parameters or a webhook's payload.
+ * - `start.json`: what the app is to run, with the run's parameters or a webhook's payload;
+ * - `log.jsonl`: the run's log, one {@link RunLogLine} per line, appended.
  *
  * Writes to one run happen one after another; `flush` waits for all of them.
  */
@@ -45,6 +47,14 @@ export interface RunStore {
 	/** The run's event tree so far, in the order it was appended. */
 	events(id: RunId): Promise<RuntimeEvent[]>
 	/**
+	 * Appends lines to the run's log. Lines that come while the run's earlier writes are under way
+	 * go out together in one append, so a chatty host tool doesn't hold up the run's record. A run
+	 * whose directory is gone, such as one removed meanwhile, keeps no log: its lines are dropped.
+	 */
+	appendLog(id: RunId, lines: readonly RunLogLine[]): Promise<void>
+	/** The lines of the run's log after the first `after`, at most {@link logPageLines} of them. */
+	log(id: RunId, after: number): Promise<RunLogPage>
+	/**
 	 * Every record on disk. A record that can't be read is skipped and reported, so one broken file
 	 * doesn't keep the engine from starting.
 	 */
@@ -59,6 +69,7 @@ const recordFile = 'run.json'
 const eventsFile = 'events.jsonl'
 const appFile = 'app.tgz'
 const startFile = 'start.json'
+const logFile = 'log.jsonl'
 
 /** The directory of one run under `root`. Throws for anything that isn't a run id, such as `../etc`. */
 export function runDirectory(root: string, id: string): string {
@@ -68,6 +79,8 @@ export function runDirectory(root: string, id: string): string {
 /** The run records under `root`. Nothing is read until it's asked for. */
 export function openRunStore(root: string): RunStore {
 	const queues = writeQueues()
+	/** Log lines that wait for the run's earlier writes, by run, with the append they go out in. */
+	const waitingLogBatches = new Map<RunId, { readonly lines: RunLogLine[]; readonly written: Promise<void> }>()
 	const file = (id: RunId, name: string) => path.join(runDirectory(root, id), name)
 
 	return Object.freeze({
@@ -110,17 +123,33 @@ export function openRunStore(root: string): RunStore {
 			})
 		},
 
-		events: async (id) => {
-			const text = await readFile(file(id, eventsFile), 'utf8').catch((error: unknown) => {
-				if (hasErrorCode(error, 'ENOENT')) return ''
-				throw error
+		events: async (id) => (await appendedLines(file(id, eventsFile))).map((line) => RuntimeEvent.parse(JSON.parse(line))),
+
+		appendLog: (id, lines) => {
+			if (lines.length === 0) return Promise.resolve()
+			const waitingBatch = waitingLogBatches.get(id)
+			if (waitingBatch !== undefined) {
+				waitingBatch.lines.push(...lines)
+				return waitingBatch.written
+			}
+			const batch = [...lines]
+			const written = queues.write(id, async () => {
+				// Whatever came until now goes in this append; what comes from now on waits for the next.
+				waitingLogBatches.delete(id)
+				const text = batch.map((line) => `${JSON.stringify(line)}\n`).join('')
+				await appendFile(file(id, logFile), text).catch((error: unknown) => {
+					if (!hasErrorCode(error, 'ENOENT')) throw error
+				})
 			})
-			// The last piece is empty, or a line still being appended: it's read next time.
-			return text
-				.split('\n')
-				.slice(0, -1)
-				.filter((line) => line.length > 0)
-				.map((line) => RuntimeEvent.parse(JSON.parse(line)))
+			waitingLogBatches.set(id, { lines: batch, written })
+			return written
+		},
+
+		log: async (id, after) => {
+			const lines = await appendedLines(file(id, logFile))
+			const page = lines.slice(after, after + logPageLines)
+			const cursor = after + page.length
+			return { lines: page.map((line) => RunLogLine.parse(JSON.parse(line))), cursor, more: cursor < lines.length }
 		},
 
 		loadAll: () => loadAll(root),
@@ -129,6 +158,19 @@ export function openRunStore(root: string): RunStore {
 
 		flush: () => queues.flush(),
 	} satisfies RunStore)
+}
+
+/** The whole lines of a file that's appended to, none when it isn't there yet. */
+async function appendedLines(file: string): Promise<string[]> {
+	const text = await readFile(file, 'utf8').catch((error: unknown) => {
+		if (hasErrorCode(error, 'ENOENT')) return ''
+		throw error
+	})
+	// The last piece is empty, or a line still being appended: it's read next time.
+	return text
+		.split('\n')
+		.slice(0, -1)
+		.filter((line) => line.length > 0)
 }
 
 async function loadAll(root: string): Promise<LoadedRuns> {

@@ -18,6 +18,7 @@ import type { SandboxLayout } from '../engine/sandbox-layout.mts'
 import { settleWithin } from '../engine/settle-within.mts'
 import { openSignIns } from '../engine/sign-ins.mts'
 import { messageOf } from '../errors.mts'
+import { runLogWriter } from '../runs/run-log-writer.mts'
 import { openRunStore } from '../runs/run-store.mts'
 import { createScheduler } from '../triggers/scheduler.mts'
 import { webhookApi } from '../triggers/webhook-api.mts'
@@ -102,11 +103,14 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 		gatewayHome = await openEngineGatewayHome(options.home, options.abortSignal, options)
 		log(`The gateway's credentials are sealed with a key in ${gatewayHome.keyLocation}.`)
 		const connectors = (await options.connectors?.(gatewayHome.credentials, options.abortSignal)) ?? []
+		const store = openRunStore(path.join(options.home, 'runs'))
+		const writeLog = runLogWriter(store)
 		const gateway = openGateway({
 			home: gatewayHome.directory,
 			credentials: gatewayHome.credentials,
 			tools: connectors.flatMap((connector) => connector.tools),
 			registries: Object.fromEntries(connectors.flatMap(({ name, registries }) => (registries === undefined ? [] : [[name, registries]]))),
+			toolLog: writeLog,
 		})
 		const images = sandboxImages({
 			backend: options.backend,
@@ -119,7 +123,7 @@ export async function serveEngine(options: ServeEngineOptions): Promise<ServedEn
 		engine = await Engine.open(
 			{
 				backend: options.backend,
-				store: openRunStore(path.join(options.home, 'runs')),
+				store,
 				deployment,
 				gateway,
 				signIns: openSignIns({ connectors, log }),

@@ -58,7 +58,12 @@ describe('loadConnectors', () => {
 			['@team/github', 'github', ['githubComment']],
 			['tracker', 'tracker', ['search']],
 		])
-		const context = { abortSignal: new AbortController().signal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1' }
+		const context = {
+			abortSignal: new AbortController().signal,
+			credentials: { get: () => Promise.resolve(undefined) },
+			runId: 'run-1',
+			log: () => undefined,
+		}
 		await expect(loaded[0]?.tools[0]?.run({}, context)).resolves.toBe(path.join(directory, 'github'))
 	})
 
@@ -174,7 +179,7 @@ export const connector = {
 			directory: await temporaryDirectory(),
 			credentials: await credentialStore(),
 		})
-		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1' }
+		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1', log: () => undefined }
 
 		// Act
 		const fetching = cloud?.tools[0]?.run({}, context)
@@ -243,7 +248,7 @@ export const connector = {
 			directory: await temporaryDirectory(),
 			credentials: await credentialStore(),
 		})
-		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1' }
+		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1', log: () => undefined }
 
 		// Act
 		const searching = tracker?.tools[0]?.run({}, context)
@@ -299,7 +304,7 @@ export const connector = {
 		})
 		const changes: string[] = []
 		cloud?.onSessionChange?.(() => changes.push('changed'), abortSignal)
-		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1' }
+		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1', log: () => undefined }
 
 		// Act
 		const before = await cloud?.session?.(abortSignal)

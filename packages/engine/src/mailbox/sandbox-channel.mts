@@ -116,9 +116,9 @@ export class SandboxChannel {
 		await this.#sandbox.writeFile(answerFile(this.#layout, requestId), JSON.stringify(reply), abortSignal)
 	}
 
-	/** The end of the runtime's log, for an error message. */
-	async logTail(abortSignal: AbortSignal): Promise<string> {
-		const result = await this.#sandbox.exec(['tail', '-n', String(tailLines), this.#layout.logFile], { abortSignal })
+	/** The last `lines` lines of the runtime's log, by default as many as go into an error message. */
+	async logTail(abortSignal: AbortSignal, lines = tailLines): Promise<string> {
+		const result = await this.#sandbox.exec(['tail', '-n', String(lines), this.#layout.logFile], { abortSignal })
 		return result.stdout.trim()
 	}
 

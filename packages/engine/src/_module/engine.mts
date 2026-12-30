@@ -7,7 +7,7 @@
  */
 export { openDeployment, type Deployment, type DeploymentVersion } from '../app/deployment.mts'
 export { controlClient, ControlError, DeployedApp, DeployOutcome, type ControlClient, type RunAction } from '../control/control-client.mts'
-export { AnswerBody, controlApi, engineErrorStatus, StartRunBody, type ControlApiOptions } from '../control/control-api.mts'
+export { AnswerBody, controlApi, engineErrorStatus, LogCursor, StartRunBody, type ControlApiOptions } from '../control/control-api.mts'
 export { ShownConnector, ShownSession } from '../control/shown-connector.mts'
 export {
 	connectorSettingsFileName,
@@ -26,7 +26,9 @@ export { EngineError, type EngineErrorCode } from '../engine/engine-error.mts'
 export { defaultSandboxLayout, type SandboxLayout } from '../engine/sandbox-layout.mts'
 export { SignInState } from '../engine/sign-in-state.mts'
 export { RunId } from '../runs/run-id.mts'
+export { RunLogLine, RunLogPage } from '../runs/run-log.mts'
 export { RunApp, RunRecord, RunStatus } from '../runs/run-record.mts'
+export { RuntimeOutput } from '../runs/runtime-output.mts'
 export { openRunStore, runDirectory, type LoadedRuns, type RunStore } from '../runs/run-store.mts'
 export { gatewayDirectory, openEngineGatewayHome, type EngineGatewayOptions } from '../serve/engine-gateway.mts'
 export { serveEngine, type ServedEngine, type ServeEngineOptions } from '../serve/serve-engine.mts'

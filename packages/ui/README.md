@@ -67,7 +67,7 @@ This is the local way in. The token only goes to the terminal, never on a comman
 | Route | Does |
 |---|---|
 | `GET /api/engine/status` | `{ running }`: whether an engine answers on the home's socket |
-| `/api/engine/runs`, `/runs/:run`, `/runs/:run/input`, `/runs/:run/events`, `/runs/:run/answers/:request`, `/runs/:run/stop`, `/resume`, `/restart`, `/archive`, `/unarchive` | the engine's control API, the same calls as the CLI; 503 when no engine runs |
+| `/api/engine/runs`, `/runs/:run`, `/runs/:run/input`, `/runs/:run/events`, `/runs/:run/log`, `/runs/:run/output`, `/runs/:run/answers/:request`, `/runs/:run/stop`, `/resume`, `/restart`, `/archive`, `/unarchive` | the engine's control API, the same calls as the CLI; 503 when no engine runs |
 | `GET /api/engine/events` | the engine's event stream, as server-sent events: which run, sign-in or connector session changed, when a deploy starts or ends building a sandbox image, and a heartbeat every 15 seconds |
 | `GET /api/engine/runs/:run/events` as `text/event-stream` | one run's stream: its record and its events, first all of them and then each change, and the changes to sign-ins and image builds it may wait on |
 | `GET /api/engine/connectors` | the connectors the engine loaded, which sign in, and whether each is signed in where the connector can tell |
@@ -89,7 +89,8 @@ A tab follows one stream at a time: the run page's own stream takes the place of
 | Page | Shows | Does |
 |---|---|---|
 | `/` and `/runs/` | a bar when the app still needs settings, which links to the settings page of the first of them, and every run that isn't archived: workflow, status, what it waits on; those that need someone on top | open a run, start a new one when the app has a user trigger (the New run button is off while the app still needs a setting, such as a provider's key, and checks again once the tab is back in view, since a setting set from the command line sends no change); continue (asking first, as on the run's page), resume, archive or unarchive a run in its row; show the archived runs instead |
-| `/runs/:id/` | its status, the input it was started with, what it waits on, its steps as bars, its usage (so far while it goes on) | answer a question, stop, resume, continue (a restart, which asks first when the run started on another build than the deployed one), archive, unarchive; follows the newest steps until scrolled up, then a Tail button follows them again |
+| `/runs/:id/` | its status, the input it was started with, what it waits on, its steps as bars, its usage (so far while it goes on) | answer a question, stop, resume, continue (a restart, which asks first when the run started on another build than the deployed one), archive, unarchive; follows the newest steps until scrolled up, then a Tail button follows them again; Show the log opens its log page |
+| `/runs/:id/log/` | the end of what the run's runtime wrote in the sandbox while it runs, and the run's log: what the engine did for it and what its host tools wrote, such as git's commands and progress, each line with its time and who wrote it; asks for each every two seconds on its own, so a sandbox that doesn't answer doesn't hold up the log, and reads every page of the log until it has the newest line | follows the newest line until scrolled up, then a Tail button follows it again; Back to the run |
 | `/triggers/` | the app's version and its triggers: a schedule's cron, a webhook's secret set or not | start a workflow from its user trigger |
 | `/start/` | the app's user triggers, when it has more than one | pick one |
 | `/start/:trigger/` | what the app still needs, then the workflow's parameters | set what's missing, start the run |

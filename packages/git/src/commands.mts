@@ -35,10 +35,18 @@ export const commands = {
 		if (options.message !== undefined) commandArguments.push('--message', options.message)
 		return commandArguments
 	},
-	/** `git fetch` from a remote or a URL, with refspecs when given. */
-	fetch(from: string, refspecs: readonly string[] = [], options: { readonly prune?: boolean; readonly quiet?: boolean } = {}): string[] {
+	/**
+	 * `git fetch` from a remote or a URL, with refspecs when given. `progress` has git report how far
+	 * it got even though nobody reads its output on a terminal, for a client with an `output`.
+	 */
+	fetch(
+		from: string,
+		refspecs: readonly string[] = [],
+		options: { readonly prune?: boolean; readonly quiet?: boolean; readonly progress?: boolean } = {},
+	): string[] {
 		const commandArguments = ['fetch']
 		if (options.quiet === true) commandArguments.push('--quiet')
+		if (options.progress === true) commandArguments.push('--progress')
 		if (options.prune === true) commandArguments.push('--prune')
 		commandArguments.push(from, ...refspecs)
 		return commandArguments

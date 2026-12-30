@@ -56,6 +56,18 @@ const git = gitClient({ workingDirectory: clone, environment: basicAuthHeaderEnv
 await git.fetch('origin', ['+refs/heads/*:refs/heads/*'], { prune: true, quiet: true })
 ```
 
+With `output`, the client says each command as it starts, as a `$ git ...` line without the `-c` config, and then hands on what git writes, line by line, with its progress lines thinned out to one a second. A host tool passes its context's `log`, so the run's log shows how far a clone or a fetch got; `progress` has `fetch` report that even though git doesn't write to a terminal:
+
+```ts
+const git = gitClient({
+	workingDirectory: clone,
+	environment: basicAuthHeaderEnvironment('x-access-token', token),
+	abortSignal,
+	output: context.log,
+})
+await git.fetch('origin', ['+refs/heads/*:refs/heads/*'], { prune: true, progress: true })
+```
+
 The header travels as `GIT_CONFIG_*` environment, so it's neither in a process list nor in `.git/config`, and the credential helper is off. Only the host does this: a sandbox never holds a credential ([design section 7](../../docs/design.md#7-credentials-and-the-gateway)).
 
 ### The commands

@@ -164,12 +164,49 @@ A tool retries its own transient failures. When one still fails after that, such
 import { hostTool, HostToolTransientError } from '@mesh-flow/gateway'
 import { z } from 'zod'
 
-export const status = hostTool({ name: 'serviceStatus', input: z.object({}) }, async (_input, { abortSignal }) => {
-	const response = await fetch('https://status.example/api', { signal: abortSignal })
+const statusDefinition = {
+	name: 'serviceStatus',
+	input: z.object({}),
+}
+const statusPage = 'https://status.example/api'
+
+export const status = hostTool(statusDefinition, async (_input, { abortSignal }) => {
+	const response = await fetch(statusPage, {
+		signal: abortSignal,
+	})
 	if (response.status >= 500) throw new HostToolTransientError(`The status page answered ${String(response.status)}.`)
 	return response.json()
 })
 ```
+
+A call that takes a while, such as a clone, says what it's doing through its context's `log`: each line goes to the run's log under the tool's name, which the UI's log page shows while the run goes on. The log isn't secret, so a credential never goes in it.
+
+```ts
+import { hostTool } from '@mesh-flow/gateway'
+import { z } from 'zod'
+
+const mirrorDefinition = {
+	name: 'serviceMirror',
+	input: z.object({
+		project: z.string(),
+	}),
+}
+const mirrorUrl = (project: string) => `https://service.example/projects/${project}/mirror`
+
+export const mirror = hostTool(mirrorDefinition, async ({ project }, { log, abortSignal }) => {
+	log(`Mirroring ${project}.`)
+	const response = await fetch(mirrorUrl(project), {
+		method: 'POST',
+		signal: abortSignal,
+	})
+	log(`The service answered ${String(response.status)}.`)
+	return {
+		mirrored: response.ok,
+	}
+})
+```
+
+The gateway itself writes when each call was made and how it ended, after how long, so a call that hangs before it logs anything still shows. `openGateway({ toolLog })` is where all those lines go: the engine writes them to the run's log.
 
 Calls that must not overlap, such as two replies to one review comment, go through `oneAtATime()`: calls with the same key run one after another, others side by side, and a call whose signal aborts while it waits is never run.
 
