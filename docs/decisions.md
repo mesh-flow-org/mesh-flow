@@ -258,7 +258,7 @@ Came out of building `@mesh-flow/engine` in November 2026; its
   (`model: ['claude-opus-5-5', 'gpt-5.5']`), which needs no second name for the same list.
 - **A code host's address as a setting, with one token for whichever address is set** (`gitlab/url`
   and `gitlab/token`, gitlab.com when no URL was set). Superseded in December 2026 by connections
-  in workflow code: `gitlab.connect(url)`, or `gitlab.public` for gitlab.com. Where a GitLab is is
+  in workflow code: `gitlab.connect({ url })`, or `gitlab.public` for gitlab.com. Where a GitLab is is
   config that belongs in git, like the repository the github-issue example pins, and one setting
   can't hold the several GitLabs one workflow may reach. Worse, a token went to whatever address
   was set, or to gitlab.com when none was, so a token meant for one GitLab could be sent to

@@ -5,4 +5,4 @@
  */
 import { gitlab } from '@mesh-flow/gitlab'
 
-export const companyGitlab = gitlab.connect('https://gitlab.example.com')
+export const companyGitlab = gitlab.connect({ url: 'https://gitlab.example.com' })

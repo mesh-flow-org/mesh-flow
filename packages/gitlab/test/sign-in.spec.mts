@@ -41,7 +41,7 @@ describe('signing in to a GitLab the app connects to with a client ID', () => {
 		// Arrange
 		const api = await fakeGitlab()
 		api.project('team/api')
-		const companyGitlab = connect(api.url, { clientId })
+		const companyGitlab = connect({ url: api.url, clientId })
 		const home = await temporaryDirectory()
 		const credentials = openCredentialStore(path.join(home, 'credentials.json'), keyFile(path.join(home, 'store.key')))
 		const tools = gitlabHostTools({ directory: path.join(home, 'clones'), credentials, fetch: approvingFetch })
