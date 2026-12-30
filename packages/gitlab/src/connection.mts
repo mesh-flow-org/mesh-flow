@@ -554,8 +554,9 @@ export interface ConnectOptions {
  *
  * @param options - `url`: where the GitLab is; `clientId`: the OAuth application to sign in with.
  * @returns The connection.
- * @throws When `options.url` isn't an http(s) URL of a site, such as one with a password or a query in it,
- * when another connection to it names another client ID, or for gitlab.com: use `gitlab.public`.
+ * @throws When `options.url` isn't an http(s) URL of a site, such as one with a password or a query
+ * in it, when another connection to it names another client ID, or for gitlab.com: use
+ * `gitlab.public`.
  *
  * @example
  * ```ts
