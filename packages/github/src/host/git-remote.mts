@@ -15,6 +15,7 @@ export interface GitRemoteOptions {
 export function gitRemote(options: GitRemoteOptions): GitRemote {
 	return sharedGitRemote({
 		directory: options.directory,
+		codeHostName: 'GitHub',
 		remoteUrl: options.remoteUrl ?? githubRemoteUrl,
 		// GitHub ignores case in names, so `Team/App` and `team/app` share one clone, and one call at a time.
 		cloneSegments: (repository) => {

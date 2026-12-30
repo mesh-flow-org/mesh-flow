@@ -38,12 +38,7 @@ export function gitCommand(commandArguments: readonly string[], options: GitComm
 	}
 	const succeed = async (): Promise<GitResult> => {
 		const result = await run()
-		if (!result.ok) {
-			const detail = withoutProgress(result.stderr) || result.stdout.trim()
-			throw new Error(
-				`\`${formatCommand(commandArguments)}\` failed (exit ${String(result.exitCode)})${detail === '' ? '' : `: ${detail}`}`,
-			)
-		}
+		if (!result.ok) throw commandFailed(commandArguments, result)
 		return result
 	}
 	return Object.freeze<GitCommand>({
@@ -60,6 +55,15 @@ export function gitCommand(commandArguments: readonly string[], options: GitComm
 		// oxlint-disable-next-line unicorn/no-thenable -- awaiting a command is how it runs; that is the point of it
 		then: (onFulfilled, onRejected) => succeed().then(onFulfilled, onRejected),
 	})
+}
+
+/**
+ * The error an awaited command throws when git exits non-zero: the command and what git said.
+ * For a caller that ran it with `run()` to look at the result first.
+ */
+export function commandFailed(commandArguments: readonly string[], result: GitResult): Error {
+	const detail = withoutProgress(result.stderr) || result.stdout.trim()
+	return new Error(`\`${formatCommand(commandArguments)}\` failed (exit ${String(result.exitCode)})${detail === '' ? '' : `: ${detail}`}`)
 }
 
 /**
