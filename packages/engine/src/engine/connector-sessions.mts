@@ -1,6 +1,6 @@
 import { duration, type Duration } from '@mesh-flow/duration'
 import type { ConnectorSession } from '@mesh-flow/gateway'
-import type { ConnectorSite } from '@mesh-flow/protocol'
+import type { ConnectorSite, Site } from '@mesh-flow/protocol'
 import { abortable } from '@mesh-flow/sandbox'
 import type { LoadedConnector } from '../connectors/load-connectors.mts'
 import type { ShownConnector, ShownSession, ShownSite } from '../control/shown-connector.mts'
@@ -53,12 +53,16 @@ export function connectorSessionsOf(
 		}
 	}
 
-	const shownSite = async ({ name, signIn, session }: SessionConnector, url: string, abortSignal: AbortSignal): Promise<ShownSite> => ({
-		url,
-		...(signIn === undefined || session === undefined
-			? {}
-			: { session: await shownSession(`${name} at ${url}`, (checkAbortSignal) => session(checkAbortSignal, url), abortSignal) }),
-	})
+	/** A site, with its session where it signs in, which takes a client ID, and the connector can tell. */
+	const shownSite = async ({ name, signIn, session }: SessionConnector, site: Site, abortSignal: AbortSignal): Promise<ShownSite> => {
+		const signsIn = signIn !== undefined && site.clientId !== undefined
+		const listed = { url: site.url, signsIn }
+		if (!signsIn || session === undefined) return listed
+		return {
+			...listed,
+			session: await shownSession(`${name} at ${site.url}`, (checkAbortSignal) => session(checkAbortSignal, site), abortSignal),
+		}
+	}
 
 	const shown = async (
 		connector: SessionConnector,
@@ -68,7 +72,7 @@ export function connectorSessionsOf(
 		const { name, package: from, signIn, session } = connector
 		const listed = { name, package: from, signsIn: signIn !== undefined }
 		const sites = sitesOf(connector, declared)
-		if (sites.length > 0) return { ...listed, sites: await Promise.all(sites.map((url) => shownSite(connector, url, abortSignal))) }
+		if (sites.length > 0) return { ...listed, sites: await Promise.all(sites.map((site) => shownSite(connector, site, abortSignal))) }
 		if (signIn === undefined || session === undefined) return listed
 		return { ...listed, session: await shownSession(name, session, abortSignal) }
 	}
@@ -84,7 +88,8 @@ export function connectorSessionsOf(
 	})
 }
 
-/** The sites of `connector`: its own, then those `declared` for it, each once. */
-function sitesOf({ name, sites = [] }: SessionConnector, declared: readonly ConnectorSite[]): string[] {
-	return [...new Set([...sites, ...declared.flatMap(({ connector, url }) => (connector === name ? [url] : []))])]
+/** The sites of `connector`: its own, then those `declared` for it, each once. A site the app declares goes by its declaration. */
+function sitesOf({ name, sites = [] }: SessionConnector, declared: readonly ConnectorSite[]): Site[] {
+	const ofApp = declared.flatMap(({ connector, ...site }) => (connector === name ? [site] : []))
+	return [...new Map([...sites, ...ofApp].map((site) => [site.url, site] as const)).values()]
 }

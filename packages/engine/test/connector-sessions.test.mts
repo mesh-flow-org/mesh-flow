@@ -47,15 +47,16 @@ describe('connectorSessionsOf', () => {
 		const asked: (string | undefined)[] = []
 		const forge: SessionConnector = {
 			...signingIn('forge', (_abortSignal, site) => {
-				asked.push(site)
-				return Promise.resolve({ status: site === 'https://forge.example.com' ? 'signed-in' : 'sign-in-needed' })
+				asked.push(site?.url)
+				return Promise.resolve({ status: site?.url === 'https://forge.example.com' ? 'signed-in' : 'sign-in-needed' })
 			}),
-			sites: ['https://forge.example.com'],
+			sites: [{ url: 'https://forge.example.com', clientId: 'forge-app' }],
 		}
 		const sessions = connectorSessionsOf([forge, signingIn('cloud', () => Promise.resolve({ status: 'signed-in' }))])
 		const declared = [
-			{ connector: 'forge', url: 'https://forge.example.org' },
-			{ connector: 'forge', url: 'https://forge.example.com' },
+			{ connector: 'forge', url: 'https://forge.example.org', clientId: 'team-app' },
+			{ connector: 'forge', url: 'https://forge.example.com', clientId: 'forge-app' },
+			{ connector: 'forge', url: 'https://tokens.example.com' },
 			{ connector: 'tracker', url: 'https://tracker.example.com' },
 		]
 
@@ -69,8 +70,9 @@ describe('connectorSessionsOf', () => {
 				package: '@team/forge',
 				signsIn: true,
 				sites: [
-					{ url: 'https://forge.example.com', session: { status: 'signed-in' } },
-					{ url: 'https://forge.example.org', session: { status: 'sign-in-needed' } },
+					{ url: 'https://forge.example.com', signsIn: true, session: { status: 'signed-in' } },
+					{ url: 'https://forge.example.org', signsIn: true, session: { status: 'sign-in-needed' } },
+					{ url: 'https://tokens.example.com', signsIn: false },
 				],
 			},
 			{ name: 'cloud', package: '@team/cloud', signsIn: true, session: { status: 'signed-in' } },

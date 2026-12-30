@@ -3,7 +3,7 @@ import { gitRemote as sharedGitRemote, type GitRemote } from '@mesh-flow/code-re
 import type { HostToolContext } from '@mesh-flow/gateway'
 import { basicAuthHeaderEnvironment } from '@mesh-flow/git'
 import { siteKey } from '../site.mts'
-import { gitlabSite, readSite } from './site.mts'
+import { gitlabSite, siteAccess, type ReadSite } from './site.mts'
 
 /** Where the host clones live and how it reaches GitLab over git. */
 export interface GitRemoteOptions {
@@ -19,9 +19,9 @@ export type GitRemotes = (site: string, context: HostToolContext) => GitRemote
 /**
  * Clones of GitLab projects on the host, one set per site under `options.directory`, so two GitLabs
  * with a project of the same path never share a clone. Each site's are fetched and pushed with the
- * token of that site, and only for a site the run's app declares, or gitlab.com.
+ * token of that site, or the session of its sign-in, and only for a site the run's app declares, or gitlab.com.
  */
-export function gitRemotes(options: GitRemoteOptions): GitRemotes {
+export function gitRemotes(options: GitRemoteOptions, readSite: ReadSite = siteAccess()): GitRemotes {
 	const remotes = new Map<string, GitRemote>()
 	return (url, context) => {
 		const site = gitlabSite(context, url)

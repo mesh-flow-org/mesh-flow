@@ -22,18 +22,39 @@ A GitLab's URL is config, in the workflow repository's code: connect to it once,
 // utils/gitlab/hosts.mts
 import { gitlab } from '@mesh-flow/gitlab'
 
-export const companyGitlab = gitlab.connect('https://gitlab.example.com')
+export const companyGitlab = gitlab.connect('https://gitlab.example.com', {
+	clientId: '2b1c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6',
+})
 ```
 
-Install the package where `mesh-flow serve` runs, add it as a connector and set a token for each GitLab the app connects to: a personal, group or project access token with the `api` scope. Each GitLab's token is a credential of its own, named after its host and path, so a token only ever goes to the GitLab it was set for. `mesh-flow deploy` and the UI's settings name the ones still missing.
+Install the package where `mesh-flow serve` runs and add it as a connector:
 
 ```sh
 pnpm add @mesh-flow/gitlab
 mesh-flow connector add @mesh-flow/gitlab
+```
+
+### Signing in
+
+With a `clientId`, you sign in to the GitLab, as with GitLab's own CLI: a run that needs it and finds no session waits for the sign-in, and the UI and `mesh-flow show <run>` say where to approve it and with which code. Signing in up front works too:
+
+```sh
+mesh-flow login gitlab https://gitlab.example.com
+```
+
+The client ID is the application ID of an OAuth application on that GitLab, which an admin registers once for the team, or you register under your own profile: not confidential, with the `api` scope and the device authorization grant. The device sign-in needs GitLab 17.3 or later. An application ID isn't a secret, so it lives in git with the URL. The session goes to the credential store under `gitlab/<host>/session`, and is renewed with its refresh token before it runs out; once GitLab ends it, the next run that needs it waits for a sign-in again.
+
+`gitlab.public` signs in with mesh-flow's own OAuth application on gitlab.com. Until that application is registered, gitlab.com takes a token, as below. To sign in to gitlab.com with an application of your own, connect to it with `gitlab.connect('https://gitlab.com', { clientId })`.
+
+### Tokens
+
+Without a `clientId`, set a token for the GitLab instead: a personal, group or project access token with the `api` scope. `mesh-flow deploy` and the UI's settings name the ones still missing.
+
+```sh
 mesh-flow credential set gitlab/gitlab.example.com/token < token.txt
 ```
 
-A run reaches the GitLabs its app connects to with `gitlab.connect` in a module, so at load time rather than inside a workflow, and gitlab.com; a call for any other GitLab is refused before anything is sent. The sandbox image needs `git` next to `node`.
+Each GitLab's token or session is a credential of its own, named after its host and path, so it only ever goes to the GitLab it was set for. A run reaches the GitLabs its app connects to with `gitlab.connect` in a module, so at load time rather than inside a workflow, and gitlab.com; a call for any other GitLab is refused before anything is sent. The sandbox image needs `git` next to `node`.
 
 ## Usage
 
@@ -130,7 +151,7 @@ Set the webhook's secret with `mesh-flow webhook secret <webhook> --generate` an
 
 ## The host half
 
-`@mesh-flow/gitlab/host` is what the engine loads: `connector`, with the host halves of every tool. Each call names its GitLab, which has to be one the run's app connects to, or gitlab.com, and they take that GitLab's token from the gateway's credential store (`tokenCredentialOf(url)`, such as `gitlab/gitlab.example.com/token`) on every call, so a changed credential counts at once, try reads again when the connection drops or GitLab answers 500, 502, 503, 504 or 429 (never a write, which may have gone through), report what may still pass after that as transient, and keep one bare clone per GitLab and project in the connector's directory in the engine's home. They speak to GitLab's REST API through a small `fetch` client of the connector's own rather than gitbeaker, which can't take a call's abort signal and retries writes: [decisions.md](../../docs/decisions.md#connectors) has the reasons. For a test, `gitlabHostTools` points them at servers of your own:
+`@mesh-flow/gitlab/host` is what the engine loads: `connector`, with the host halves of every tool. Each call names its GitLab, which has to be one the run's app connects to, or gitlab.com, and they take that GitLab's session (`sessionCredentialOf(url)`, for a GitLab with a client ID, renewed when it is about to run out) or token (`tokenCredentialOf(url)`, such as `gitlab/gitlab.example.com/token`) from the gateway's credential store on every call, so a changed credential counts at once, ask for a sign-in when a GitLab with a client ID has no session or ended it, try reads again when the connection drops or GitLab answers 500, 502, 503, 504 or 429 (never a write, which may have gone through), report what may still pass after that as transient, and keep one bare clone per GitLab and project in the connector's directory in the engine's home. They speak to GitLab's REST API through a small `fetch` client of the connector's own rather than gitbeaker, which can't take a call's abort signal and retries writes: [decisions.md](../../docs/decisions.md#connectors) has the reasons. For a test, `gitlabHostTools` points them at servers of your own:
 
 ```ts
 import { defaultFetchRetry, gitlabHostTools } from '@mesh-flow/gitlab/host'

@@ -203,9 +203,13 @@ describe('sign-ins', () => {
 		const signIns = testSignIns({ connectors: [{ name: 'forge', signIn }] })
 		const companyForge = { connector: 'forge', site: 'https://forge.example.com' }
 		const otherForge = { connector: 'forge', site: 'https://forge.example.org' }
+		const declared = [
+			{ connector: 'forge', url: companyForge.site, clientId: 'company-app' },
+			{ connector: 'forge', url: otherForge.site, clientId: 'other-app' },
+		]
 
 		// Act
-		const waits = [signIns.waitFor(companyForge, abortSignal), signIns.waitFor(otherForge, abortSignal)]
+		const waits = [signIns.waitFor(companyForge, abortSignal, declared), signIns.waitFor(otherForge, abortSignal, declared)]
 		await vi.waitFor(() => {
 			expect(signIns.list().filter(({ prompt: shown }) => shown !== undefined)).toHaveLength(2)
 		})
@@ -215,25 +219,34 @@ describe('sign-ins', () => {
 		await Promise.all(waits)
 
 		// Assert
-		expect(signIn.mock.calls.map(([context]) => context.site)).toEqual([companyForge.site, otherForge.site])
+		expect(signIn.mock.calls.map(([context]) => context.site)).toEqual([
+			{ url: companyForge.site, clientId: 'company-app' },
+			{ url: otherForge.site, clientId: 'other-app' },
+		])
 		expect(listed).toEqual([companyForge, otherForge])
 	})
 
-	test('signs in only to a site the connector names, or one the app declares', () => {
+	test('signs in only to a site the connector names, or one the app declares, with a client ID', () => {
 		// Arrange
 		const { signIn } = approvableSignIn()
-		const signIns = testSignIns({ connectors: [{ name: 'forge', signIn, sites: ['https://forge.example.com'] }] })
-		const declared = [{ connector: 'forge', url: 'https://forge.example.org' }]
+		const signIns = testSignIns({
+			connectors: [{ name: 'forge', signIn, sites: [{ url: 'https://forge.example.com', clientId: 'forge-app' }] }],
+		})
+		const declared = [
+			{ connector: 'forge', url: 'https://forge.example.org', clientId: 'forge-app' },
+			{ connector: 'forge', url: 'https://tokens.example.org' },
+		]
 
 		// Act
 		const own = signIns.has({ connector: 'forge', site: 'https://forge.example.com' })
 		const declaredByApp = signIns.has({ connector: 'forge', site: 'https://forge.example.org' }, declared)
 		const undeclared = signIns.has({ connector: 'forge', site: 'https://forge.example.org' })
 		const ofAnother = signIns.has({ connector: 'forge', site: 'https://forge.example.org' }, [
-			{ connector: 'tracker', url: 'https://forge.example.org' },
+			{ connector: 'tracker', url: 'https://forge.example.org', clientId: 'forge-app' },
 		])
+		const withToken = signIns.has({ connector: 'forge', site: 'https://tokens.example.org' }, declared)
 
 		// Assert
-		expect([own, declaredByApp, undeclared, ofAnother]).toEqual([true, true, false, false])
+		expect([own, declaredByApp, undeclared, ofAnother, withToken]).toEqual([true, true, false, false, false])
 	})
 })

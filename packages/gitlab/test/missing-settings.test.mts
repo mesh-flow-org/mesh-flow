@@ -8,14 +8,22 @@ import { connector } from '../src/host/connector.mts'
 const testKey = Buffer.alloc(32, 1)
 
 describe('the connector', () => {
-	test('says the token of each GitLab the app connects to is missing until it is set', async ({ abortSignal }) => {
+	test('says the token of each GitLab the app connects to without a client ID is missing until it is set', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const credentials = openCredentialStore(path.join(directory, 'credentials.json'), {
 			where: 'test',
 			read: async () => testKey,
 		})
-		const options = { directory, credentials, sites: ['https://gitlab.example.com', 'https://example.com:8443/gitlab'] }
+		const options = {
+			directory,
+			credentials,
+			sites: [
+				{ url: 'https://gitlab.example.com' },
+				{ url: 'https://example.com:8443/gitlab' },
+				{ url: 'https://gitlab.example.org', clientId: 'team-app' },
+			],
+		}
 
 		// Act
 		const before = await connector.missingSettings?.(options, abortSignal)

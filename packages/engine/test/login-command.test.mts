@@ -150,6 +150,21 @@ describe('mesh-flow login', () => {
 		])
 	})
 
+	test("signs in here to a connector's own site with its client ID, and leaves a site an app declares to the engine", async () => {
+		// Arrange
+		const signIn = vi.fn((_context: SignInContext) => Promise.resolve())
+		const ownSite = { url: 'https://forge.example.com', clientId: 'forge-app' }
+		const { program } = await loginProgram(() => [{ package: '@team/forge', name: 'forge', tools: [], signIn, sites: [ownSite] }])
+
+		// Act
+		await program.parseAsync(['login', 'forge', ownSite.url], { from: 'user' })
+		const declared = program.parseAsync(['login', 'forge', 'https://forge.example.org'], { from: 'user' })
+
+		// Assert
+		expect(signIn.mock.calls.map(([context]) => context.site)).toEqual([ownSite])
+		await expect(declared).rejects.toThrow('only through the engine')
+	})
+
 	test('signs in here when the engine that serves has no such connector', async ({ abortSignal }) => {
 		// Arrange
 		const engine: EngineSignIns = {

@@ -50,6 +50,8 @@ export type ShownSession = z.infer<typeof ShownSession>
 /** A site of a connector with a session per site, such as one GitLab: `ShownSite` in `@mesh-flow/engine`. */
 export const ShownSite = z.object({
 	url: z.string(),
+	/** Whether the user signs in to it, which takes a client ID, rather than setting a token. */
+	signsIn: z.boolean(),
 	session: ShownSession.optional(),
 })
 export type ShownSite = z.infer<typeof ShownSite>

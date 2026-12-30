@@ -142,12 +142,18 @@ async function signInHere(
 		throw new Error(`There is no connector ${name}. Added connectors: ${known}. Add one with \`mesh-flow connector add\`.`)
 	}
 	if (connector.signIn === undefined) throw new Error(`Connector ${name} has nothing to sign in to.`)
+	// Only the engine knows the sites the deployed app declares, with their client IDs.
+	const site = target.site === undefined ? undefined : connector.sites?.find(({ url }) => url === target.site)
+	if (target.site !== undefined && site?.clientId === undefined)
+		throw new Error(
+			`Connector ${name} signs in to ${target.site} only through the engine, which knows the app that declares it: start it with \`mesh-flow serve\` or \`mesh-flow dev\`, and try again.`,
+		)
 	await connector.signIn({
 		show: (prompt) => {
 			log(signInPromptMessage(signInName(target), shownSignInPrompt(prompt)))
 		},
 		abortSignal,
-		...(target.site === undefined ? {} : { site: target.site }),
+		...(site === undefined ? {} : { site }),
 	})
 }
 

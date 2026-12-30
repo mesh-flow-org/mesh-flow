@@ -1,3 +1,4 @@
+import type { Site } from '@mesh-flow/protocol'
 import type { CredentialStore } from '../credentials/credential-store.mts'
 
 /** Where the user signs in, as a device flow hands it out: open the URL, then enter the code. */
@@ -23,9 +24,10 @@ export interface ConnectorSignInContext {
 	readonly abortSignal: AbortSignal
 	/**
 	 * The site to sign in to, for a connector with a session per site, such as one GitLab of several:
-	 * one the app declares, or one of the connector's own `sites`. Absent for a connector with one session.
+	 * one the app declares, or one of the connector's own `sites`, with the OAuth client to sign in
+	 * with. Absent for a connector with one session.
 	 */
-	readonly site?: string
+	readonly site?: Site
 }
 
 /**

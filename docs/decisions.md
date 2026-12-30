@@ -264,6 +264,12 @@ Came out of building `@mesh-flow/engine` in November 2026; its
   was set, or to gitlab.com when none was, so a token meant for one GitLab could be sent to
   another. Now the app's build lists the sites its modules connect to, each has a token (or
   sign-in) of its own, and a host tool refuses any site its app doesn't list.
+- **A token as the only way into a GitLab.** Superseded in December 2026: a GitLab connected to
+  with a client ID signs in with OAuth's device flow, as AWS does with Identity Center, which
+  needs no secret on the machine, only the application ID, and renews its session with the
+  refresh token. A token stays for a GitLab without an OAuth application, such as one older than
+  17.3. Borrowing another tool's OAuth application, such as GitLab CLI's, was rejected: its users
+  approve that tool, not mesh-flow, and its owners can change or end it.
 - **A provider key that isn't tied to where it goes, or is tied to the whole base URL.**
   Rejected (#67): untied, a reviewed change to a base URL in git would send every user's existing
   key to the new server. Tied to the full base URL, moving a proxy's path on the same server would

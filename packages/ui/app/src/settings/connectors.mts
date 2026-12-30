@@ -126,7 +126,7 @@ export const ConnectorsPage = component({
 		const loadedRows = ({ name, package: from, signsIn, session, sites }: ShownConnector) =>
 			sites === undefined
 				? [sessionRow({ connector: name }, from, signsIn, session)]
-				: sites.map((site) => sessionRow({ connector: name, site: site.url }, from, signsIn, site.session))
+				: sites.map((site) => sessionRow({ connector: name, site: site.url }, from, signsIn && site.signsIn, site.session))
 
 		const loadedView = (connectors: Answer<ShownConnector[]>) => {
 			if (!connectors.ok)

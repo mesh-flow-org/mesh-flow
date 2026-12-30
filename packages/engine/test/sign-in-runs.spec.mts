@@ -208,7 +208,7 @@ await mailbox.answer('never', abortSignal)
 		await deployTestApp(
 			deployment,
 			{ declared: signingInScript('cloud', declared), undeclared: signingInScript('cloud', 'https://cloud.example.org') },
-			{ sites: [{ connector: 'cloud', url: declared }] },
+			{ sites: [{ connector: 'cloud', url: declared, clientId: 'cloud-app' }] },
 		)
 		const { id: declaredRun } = await engine.startRun({ ...userRun('declared'), abortSignal })
 		await untilCalled(signIn)
@@ -222,7 +222,7 @@ await mailbox.answer('never', abortSignal)
 
 		// Assert
 		expect(shown.map(({ connector, site }) => ({ connector, site }))).toEqual([{ connector: 'cloud', site: declared }])
-		expect(signIn.mock.calls.map(([context]) => context.site)).toEqual([declared])
-		expect(failed.error).toContain('a site has to be one the app declares')
+		expect(signIn.mock.calls.map(([context]) => context.site)).toEqual([{ url: declared, clientId: 'cloud-app' }])
+		expect(failed.error).toContain('a site has to be one the app declares, with a client ID')
 	})
 })
