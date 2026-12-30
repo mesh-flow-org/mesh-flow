@@ -4,17 +4,20 @@ import { z } from 'zod'
 import { read } from '../_shared/api.mts'
 import { followStream } from '../_shared/follow-stream.mts'
 import { announce, withOwnStream } from '../_shared/live-events.mts'
+import { poll } from '../_shared/poll.mts'
 import { refresher } from '../_shared/refresher.mts'
 import { RunEvent, RunRecord, runPath } from '../_shared/runs.mts'
 import { callViews } from '../connector-views/call-views.mts'
 import { toolViews } from '../connector-views/load-tool-views.mts'
 import { noToolViews } from '../connector-views/tool-views.mts'
 import { RunLogRoute } from './_routes.mts'
+import { callLog } from './call-log.mts'
 import { followBottom } from './follow-bottom.mts'
 import { isFinished, oneActionPerRun, runActions, type RunAction } from './run-actions.mts'
 import { RunFacts } from './run-facts.mts'
 import { runFeed } from './run-feed.mts'
 import { RunInput } from './run-input.mts'
+import { runLogReader } from './run-log-reader.mts'
 import { RunRequestView } from './run-requests.mts'
 import { attemptsOf, type Attempt, type Step } from './run-steps.mts'
 import { RunUsage } from './run-usage.mts'
@@ -32,7 +35,8 @@ const pageActions: readonly RunAction[] = ['stop', 'resume', 'restart', 'archive
 /**
  * One run: its status, what it waits on with the forms that answer it, and its steps as bars, by
  * attempt. Live: it follows the run's own stream, in place of the engine's (see `withOwnStream`),
- * and fetches the run every `pollInterval` while that stream is down.
+ * and fetches the run every `pollInterval` while that stream is down. It reads the run's log every
+ * `pollInterval` too, while the run isn't over, for what its running host tool calls say.
  */
 export const RunPage = component<RunPageOptions>({
 	name: 'run-page',
@@ -88,6 +92,7 @@ export const RunPage = component<RunPageOptions>({
 		append(heading, facts, logLink, buttons, status, input, steps, waiting, usage, tailButton)
 
 		let views = callViews(noToolViews)
+		const calls = callLog()
 		const opened = new Map<string, boolean>()
 		const open: OpenState = {
 			isOpen: (step, otherwise) => opened.get(step) ?? otherwise,
@@ -142,6 +147,7 @@ export const RunPage = component<RunPageOptions>({
 					latest: index === bars.length - 1,
 					open,
 					views,
+					callLog: calls,
 				}),
 			)
 
@@ -238,6 +244,18 @@ export const RunPage = component<RunPageOptions>({
 			}
 			if (feed.fetched(started, { record: fetchedRecord.value, events: fetchedEvents.value })) draw()
 		}
+
+		// What host tools' calls write to the run's log, for the running calls' bars, while the run isn't over.
+		const readLog = runLogReader(id, abortSignal)
+		let logRead = false
+		poll(async () => {
+			const { record } = feed.snapshot()
+			if (logRead && record !== undefined && isFinished(record)) return
+			const answer = await readLog()
+			if (!answer.ok || abortSignal.aborted) return
+			logRead = true
+			calls.add(answer.value)
+		}, abortSignal)
 
 		const refreshRun = refresher(fetchRun, abortSignal)
 		withOwnStream(abortSignal)

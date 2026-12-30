@@ -923,6 +923,29 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await takeScreenshot(page, 'run-log')
 	})
 
+	test("shows the newest line a running call wrote to the log on the call's bar, and nothing once the run stopped", async ({ browser }) => {
+		// Arrange
+		const clone = { id: '1-1', type: 'tool-call', at: eventAt, tool: 'gitlabClone', from: 'code', input: { repository: 'team/app' } }
+		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running', events: [clone] }] })
+		const run = standInRunId(1)
+		engine.writeLog(run, 'gitlabClone', '$ git fetch --progress --prune origin', clone.id)
+		const bar = page.locator('summary', { hasText: 'gitlabClone' })
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${run}/`, url).href)
+		await expect.poll(() => bar.textContent()).toContain('$ git fetch --progress --prune origin')
+
+		// Act
+		engine.writeLog(run, 'engine', 'Paused the sandbox.')
+		engine.writeLog(run, 'gitlabClone', 'Receiving objects: 53%', clone.id)
+		await expect.poll(() => bar.textContent()).toContain('Receiving objects: 53%')
+		await takeScreenshot(page, 'call-progress')
+		engine.setStatus(run, 'stopped')
+
+		// Assert
+		await expect.poll(() => bar.textContent()).not.toContain('Receiving objects')
+		expect(await bar.textContent()).not.toContain('Paused the sandbox.')
+	})
+
 	test("shows the sandbox's output while the run runs, and says so once it doesn't", async ({ browser }) => {
 		// Arrange
 		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running', output: 'Checking out team/app.' }] })

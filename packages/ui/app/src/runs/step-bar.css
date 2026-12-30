@@ -5,6 +5,7 @@
 
 .heading {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--space-s);
 	padding: var(--space-xs) var(--space-s);
 	background: var(--color-fill);
@@ -24,6 +25,15 @@ summary.heading {
 
 .meta {
 	color: var(--color-muted);
+}
+
+/* A running call's newest log line, on a line of its own under the title. */
+.progress {
+	flex-basis: 100%;
+	color: var(--color-muted);
+	font-family: monospace;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 .body {

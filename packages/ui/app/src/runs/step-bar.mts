@@ -1,7 +1,9 @@
 import { choice, component, cssClass, type CssClass } from '@rooted/components'
 import { shownTime } from '../_shared/shown-time.mts'
+import type { RunLogLine } from '../_shared/runs.mts'
 import type { CallViews } from '../connector-views/call-views.mts'
 import { CaptionedView } from '../connector-views/captioned-view.mts'
+import type { CallLog } from './call-log.mts'
 import { statusLabel } from './run-labels.mts'
 import type { Call, Step, StreamItem } from './run-steps.mts'
 import styles from './step-bar.css'
@@ -22,6 +24,8 @@ export interface StepBarOptions {
 	readonly open: OpenState
 	/** The views the installed connectors ship for calls. */
 	readonly views: CallViews
+	/** What host tools' calls write to the run's log: a running call's bar shows the newest line. */
+	readonly callLog: CallLog
 }
 
 /**
@@ -32,12 +36,15 @@ export interface StepBarOptions {
  *
  * When a call's connector ships a view for it, that view shows instead of the bar, always in full,
  * with only the call's title and time above it.
+ *
+ * While a tool's call runs, its bar shows the newest line the call wrote to the run's log, such as
+ * git's progress on a clone, so a call that takes long shows what it's doing without opening it.
  */
 export const StepBar = component<StepBarOptions>({
 	name: 'step-bar',
 	styles,
-	onMount({ append, element, create, options }) {
-		const { step, latest, open, views } = options
+	onMount({ append, element, create, options, signal: abortSignal }) {
+		const { step, latest, open, views, callLog } = options
 
 		const detail = (label: string, value: unknown) =>
 			value === undefined
@@ -127,8 +134,24 @@ export const StepBar = component<StepBarOptions>({
 					latest: index === step.steps.length - 1,
 					open,
 					views,
+					callLog,
 				}),
 			)
+
+		const progress = () => {
+			if (step.kind !== 'tool' || step.status !== 'running') return undefined
+			const line = element('span', {
+				classes: styles.progress,
+			})
+			const show = (logged: RunLogLine | undefined) => {
+				line.hidden = logged === undefined
+				line.textContent = logged === undefined ? '' : `${new Date(logged.at).toLocaleTimeString()}  ${logged.text}`
+			}
+			show(callLog.latest(step.id))
+			callLog.onLine(step.id, show, abortSignal)
+			return line
+		}
+		const progressLine = progress()
 
 		// A poll's bar is a wait to the reader, whatever it looked at.
 		const shownKind = choice(step.kind === 'poll', 'wait', step.kind)
@@ -143,6 +166,7 @@ export const StepBar = component<StepBarOptions>({
 					classes: styles.meta,
 					textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
 				}),
+				progressLine,
 			]
 			const body = [...callDetails(step.call), ...step.stream.map(streamItem), ...innerBars()]
 			// With nothing to open, such as a note, a bar is only its heading.
@@ -186,6 +210,7 @@ export const StepBar = component<StepBarOptions>({
 						},
 					},
 				}),
+				progressLine,
 				...innerBars(),
 			],
 		})

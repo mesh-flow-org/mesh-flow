@@ -2,9 +2,10 @@ import { component } from '@rooted/components'
 import { href, Link } from '@rooted/router'
 import { read } from '../_shared/api.mts'
 import { poll } from '../_shared/poll.mts'
-import { RunLogAnswer, runPath, RuntimeOutput, type RunLogLine } from '../_shared/runs.mts'
+import { runPath, RuntimeOutput, type RunLogLine } from '../_shared/runs.mts'
 import { RunRoute } from './_routes.mts'
 import { followBottom } from './follow-bottom.mts'
+import { runLogReader } from './run-log-reader.mts'
 import styles from './run-log.css'
 
 /** Which run's log the page shows. */
@@ -104,24 +105,18 @@ export const RunLogPage = component<RunLogPageOptions>({
 			tailButton,
 		)
 
-		let cursor = 0
-		/** Reads the log from the cursor on, page after page until it has the newest line. */
+		const readLines = runLogReader(id, abortSignal)
 		const readLog = async () => {
-			let more = false
-			do {
-				const answer = await read(`${runPath(id)}/log?after=${String(cursor)}`, RunLogAnswer, abortSignal)
-				if (abortSignal.aborted) return
-				if (!answer.ok) {
-					status.textContent = answer.error
-					return
-				}
-				status.textContent = ''
-				cursor = answer.value.cursor
-				more = answer.value.more
-				if (answer.value.lines.length === 0) continue
-				noLines.hidden = true
-				log.append(...answer.value.lines.map(shownLine))
-			} while (more)
+			const answer = await readLines()
+			if (abortSignal.aborted) return
+			if (!answer.ok) {
+				status.textContent = answer.error
+				return
+			}
+			status.textContent = ''
+			if (answer.value.length === 0) return
+			noLines.hidden = true
+			log.append(...answer.value.map(shownLine))
 		}
 
 		let shownOutput: string | undefined

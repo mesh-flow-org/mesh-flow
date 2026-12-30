@@ -98,6 +98,8 @@ export const RunLogLine = z.looseObject({
 	source: z.string(),
 	/** What it said: one line, without its line break. */
 	text: z.string(),
+	/** For a host tool's line, the run event of the call that wrote it. */
+	event: z.string().optional(),
 })
 export type RunLogLine = z.infer<typeof RunLogLine>
 
