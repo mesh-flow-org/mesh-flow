@@ -1,10 +1,10 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { PackageRegistry } from '@mesh-flow/core'
-import { describe, expect, test, vi } from 'vitest'
-import { configureRegistries } from '../src/configure-registries.mts'
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
+import { describe, expect, vi } from 'vitest'
+import { configureRegistries, registriesTitle, type RegistriesOptions } from '../src/configure-registries.mts'
 import { npmRegistry } from '../src/npm-registry.mts'
-import { temporaryDirectory } from '@mesh-flow/test-support'
 
 /** A private registry, as a connector's would be. */
 const privateRegistry: PackageRegistry = {
@@ -15,9 +15,6 @@ const privateRegistry: PackageRegistry = {
 	urls: { npm: 'https://packages.example.com/npm/packages/' },
 	settings: { repository: 'packages' },
 }
-
-/** A signal nothing aborts, for calls from code outside a run. */
-const context = () => ({ abortSignal: new AbortController().signal })
 
 /** A home folder of the test's own, where the user-level `.npmrc` goes. */
 async function temporaryHome(): Promise<string> {
@@ -30,13 +27,13 @@ async function temporaryHome(): Promise<string> {
 }
 
 describe('configureRegistries', () => {
-	test('writes a user-level .npmrc with the default registry and one for each scope', async () => {
+	test('writes a user-level .npmrc with the default registry and one for each scope', async ({ abortSignal }) => {
 		// Arrange
 		const home = await temporaryHome()
 		await writeFile(path.join(home, '.npmrc'), 'registry=https://elsewhere.example.com/\n')
 
 		// Act
-		const file = await configureRegistries({ default: npmRegistry, scopes: { '@example': privateRegistry } }, context())
+		const file = await configureRegistries({ default: npmRegistry, scopes: { '@example': privateRegistry } }, { abortSignal })
 
 		// Assert
 		expect(file).toBe(path.join(home, '.npmrc'))
@@ -45,33 +42,33 @@ describe('configureRegistries', () => {
 		)
 	})
 
-	test('writes the .npmrc that npm_config_userconfig names', async () => {
+	test('writes the .npmrc that npm_config_userconfig names', async ({ abortSignal }) => {
 		// Arrange
 		await temporaryHome()
 		const userConfig = path.join(await temporaryDirectory(), 'npmrc')
 		vi.stubEnv('npm_config_userconfig', userConfig)
 
 		// Act
-		const file = await configureRegistries({ default: privateRegistry }, context())
+		const file = await configureRegistries({ default: privateRegistry }, { abortSignal })
 
 		// Assert
 		expect(file).toBe(userConfig)
 		expect(await readFile(file, 'utf8')).toBe('registry=https://packages.example.com/npm/packages/\n')
 	})
 
-	test.each([
+	test.for<[what: string, options: RegistriesOptions, message: string]>([
 		[
 			'a registry without an npm URL',
 			{ default: { ...npmRegistry, name: 'nuget only', urls: { nuget: 'https://registry.npmjs.org/v3/index.json' } } },
 			'nuget only has no npm URL',
 		],
 		['a scope that is no scope', { scopes: { example: privateRegistry } }, 'Use an npm scope'],
-	])('refuses %s, and writes nothing', async (_what, options, message) => {
+	])('refuses %s, and writes nothing', async ([_what, options, message], { abortSignal }) => {
 		// Arrange
 		const home = await temporaryHome()
 
 		// Act
-		const configuring = configureRegistries(options, context())
+		const configuring = configureRegistries(options, { abortSignal })
 
 		// Assert
 		await expect(configuring).rejects.toThrow(message)
@@ -90,5 +87,30 @@ describe('configureRegistries', () => {
 		// Assert
 		await expect(configuring).rejects.toThrow('The run stopped.')
 		await expect(readFile(path.join(home, '.npmrc'))).rejects.toThrow()
+	})
+})
+
+describe('registriesTitle', () => {
+	test.each([
+		[
+			'the default and a scope',
+			{
+				default: { name: npmRegistry.name, url: 'https://registry.npmjs.org/' },
+				scopes: [{ scope: '@example', name: privateRegistry.name, url: 'https://packages.example.com/npm/packages/' }],
+			},
+			'npm, cloud packages for @example',
+		],
+		[
+			'a scope only',
+			{ scopes: [{ scope: '@example', name: privateRegistry.name, url: 'https://packages.example.com/npm/packages/' }] },
+			'cloud packages for @example',
+		],
+		['no registry', { scopes: [] }, "npm's default registry"],
+	])('titles a call that sets %s as %j', (_what, input, expected) => {
+		// Act
+		const title = registriesTitle(input)
+
+		// Assert
+		expect(title).toBe(expected)
 	})
 })
