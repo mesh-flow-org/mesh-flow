@@ -1,3 +1,4 @@
+import type { RunEventId } from '@mesh-flow/protocol'
 import { RunId } from './run-id.mts'
 import type { RunStore } from './run-store.mts'
 
@@ -5,7 +6,7 @@ import type { RunStore } from './run-store.mts'
 export interface RunLogEntry {
 	readonly source: string
 	readonly text: string
-	readonly eventId?: string | undefined
+	readonly eventId?: RunEventId | undefined
 }
 
 /** Writes a line to a run's log: see {@link runLogWriter}. */

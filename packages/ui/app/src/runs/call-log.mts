@@ -21,14 +21,14 @@ export function callLog(): CallLog {
 		latest: (eventId) => latest.get(eventId),
 		onLine(eventId, listener, abortSignal) {
 			if (abortSignal.aborted) return
-			const own = listeners.get(eventId) ?? new Set()
-			listeners.set(eventId, own)
-			own.add(listener)
+			const callListeners = listeners.get(eventId) ?? new Set()
+			listeners.set(eventId, callListeners)
+			callListeners.add(listener)
 			abortSignal.addEventListener(
 				'abort',
 				() => {
-					own.delete(listener)
-					if (own.size === 0) listeners.delete(eventId)
+					callListeners.delete(listener)
+					if (callListeners.size === 0) listeners.delete(eventId)
 				},
 				{ once: true },
 			)
