@@ -332,7 +332,7 @@ import { projectsDefinition, projectsOf } from './tools/projects.mts'
 const listProjects = hostTool(projectsDefinition, async (input, context) => {
 	const site = declaredSite(context, 'forge', input.site)
 	const session = await context.credentials.get(`forge/${new URL(site).host}/session`, context.abortSignal)
-	if (session === undefined) throw new SignInNeededError('forge', undefined, { site })
+	if (session === undefined) throw new SignInNeededError('forge', { site })
 	return projectsOf(site, session, context.abortSignal)
 })
 ```

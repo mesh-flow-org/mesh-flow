@@ -158,5 +158,8 @@ export function siteAccess(options: SiteAccessOptions = {}): ReadSite {
 
 /** The error that makes the run wait for the user to sign in to `site` again, saying `why`. */
 export function signInAgain(site: string, why: string): SignInNeededError {
-	return new SignInNeededError(gitlabConnector, `${why} at ${site}. Sign in: \`mesh-flow login ${gitlabConnector} ${site}\`.`, { site })
+	return new SignInNeededError(gitlabConnector, {
+		message: `${why} at ${site}. Sign in: \`mesh-flow login ${gitlabConnector} ${site}\`.`,
+		site,
+	})
 }

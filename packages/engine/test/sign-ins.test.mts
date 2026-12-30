@@ -229,22 +229,23 @@ describe('sign-ins', () => {
 	test('signs in only to a site the connector names, or one the app declares, with a client ID', () => {
 		// Arrange
 		const { signIn } = approvableSignIn()
-		const signIns = testSignIns({
-			connectors: [{ name: 'forge', signIn, sites: [{ url: 'https://forge.example.com', clientId: 'forge-app' }] }],
-		})
+		const ownSite = 'https://forge.example.com'
+		const declaredSite = 'https://forge.example.org'
+		const tokenSite = 'https://tokens.example.org'
+		const signIns = testSignIns({ connectors: [{ name: 'forge', signIn, sites: [{ url: ownSite, clientId: 'forge-app' }] }] })
 		const declared = [
-			{ connector: 'forge', url: 'https://forge.example.org', clientId: 'forge-app' },
-			{ connector: 'forge', url: 'https://tokens.example.org' },
+			{ connector: 'forge', url: declaredSite, clientId: 'forge-app' },
+			{ connector: 'forge', url: tokenSite },
 		]
 
 		// Act
-		const own = signIns.has({ connector: 'forge', site: 'https://forge.example.com' })
-		const declaredByApp = signIns.has({ connector: 'forge', site: 'https://forge.example.org' }, declared)
-		const undeclared = signIns.has({ connector: 'forge', site: 'https://forge.example.org' })
-		const ofAnother = signIns.has({ connector: 'forge', site: 'https://forge.example.org' }, [
-			{ connector: 'tracker', url: 'https://forge.example.org', clientId: 'forge-app' },
+		const own = signIns.has({ connector: 'forge', site: ownSite })
+		const declaredByApp = signIns.has({ connector: 'forge', site: declaredSite }, declared)
+		const undeclared = signIns.has({ connector: 'forge', site: declaredSite })
+		const ofAnother = signIns.has({ connector: 'forge', site: declaredSite }, [
+			{ connector: 'tracker', url: declaredSite, clientId: 'forge-app' },
 		])
-		const withToken = signIns.has({ connector: 'forge', site: 'https://tokens.example.org' }, declared)
+		const withToken = signIns.has({ connector: 'forge', site: tokenSite }, declared)
 
 		// Assert
 		expect([own, declaredByApp, undeclared, ofAnother, withToken]).toEqual([true, true, false, false, false])

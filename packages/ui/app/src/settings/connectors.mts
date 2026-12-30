@@ -6,7 +6,8 @@ import { read, send, type Answer } from '../_shared/api.mts'
 import { errorText } from '../_shared/error-text.mts'
 import { onChange } from '../_shared/live-events.mts'
 import { refresher } from '../_shared/refresher.mts'
-import { ConnectorPackage, ShownConnector, signInKey, signInName, type ShownSession, type SignInTarget } from '../_shared/settings.mts'
+import { ConnectorPackage, ShownConnector, type ShownSession } from '../_shared/settings.mts'
+import { signInKey, signInName, type SignInTarget } from '../_shared/sign-in-target.mts'
 import { prepareSignInWindow } from '../_shared/sign-in-window.mts'
 import { MissingHere } from './missing-here.mts'
 import styles from './settings.css'
@@ -52,8 +53,8 @@ export const ConnectorsPage = component({
 		})
 
 		const signIn = async (target: SignInTarget) => {
-			const what = signInName(target)
-			status.textContent = `Waiting for you to sign in to ${what}: the code shows below.`
+			const targetName = signInName(target)
+			status.textContent = `Waiting for you to sign in to ${targetName}: the code shows below.`
 			// The click may open the sign-in window, which shows the sign-in page once the code is there.
 			const untilAnswered = new AbortController()
 			prepareSignInWindow(signInKey(target), AbortSignal.any([abortSignal, untilAnswered.signal]))
@@ -67,7 +68,7 @@ export const ConnectorsPage = component({
 				untilAnswered.abort()
 			})
 			if (abortSignal.aborted) return
-			status.textContent = answer.ok ? `Signed in to ${what}.` : answer.error
+			status.textContent = answer.ok ? `Signed in to ${targetName}.` : answer.error
 		}
 
 		const packagesView = (listed: Answer<ConnectorPackage[]>) => {

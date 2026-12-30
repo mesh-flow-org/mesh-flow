@@ -7,6 +7,7 @@ import {
 	type Answer,
 	type CallAnswer,
 	type CallMessage,
+	type ConnectorSite,
 	type LoginAnswer,
 	type LoginRequest,
 	type RunStart,
@@ -41,8 +42,9 @@ import { reconcile } from './reconcile.mts'
 import { defaultSandboxLayout, type SandboxLayout } from './sandbox-layout.mts'
 import { setUpRuntime } from './set-up-runtime.mts'
 import { settleWithin } from './settle-within.mts'
+import { signInName } from './sign-in-lines.mts'
 import type { SignInState, SignInTarget } from './sign-in-state.mts'
-import { noSignInError, signInName, type SignIns } from './sign-ins.mts'
+import { noSignInError, type SignIns } from './sign-ins.mts'
 import { wakeAt } from './wake-at.mts'
 
 /** How many lines of the runtime's output {@link Engine.output} reads. */
@@ -282,8 +284,7 @@ export class Engine {
 
 	/** The connectors the engine loaded, with each one's session where the connector can tell. */
 	async connectors(abortSignal: AbortSignal): Promise<ShownConnector[]> {
-		const declared = this.#deployment.current()?.manifest.description.sites ?? []
-		return (await this.#connectors?.list(this.#withLifetime(abortSignal), declared)) ?? []
+		return (await this.#connectors?.list(this.#withLifetime(abortSignal), this.#declaredSites())) ?? []
 	}
 
 	/**
@@ -303,12 +304,14 @@ export class Engine {
 	/**
 	 * Waits until the user signed in to `target`, joining the sign-in runs wait for, if one is under
 	 * way, so `mesh-flow login` and the runs share one code. A site has to be one of the connector's
-	 * own, or one the deployed app declares. Aborting `abortSignal` stops waiting.
+	 * own, one the deployed app declares, or one a run waits for a sign-in to, such as a run of an
+	 * app deployed before that declared it. Aborting `abortSignal` stops waiting.
 	 */
 	async waitForSignIn(target: SignInTarget, abortSignal: AbortSignal): Promise<void> {
 		this.#assertOpen()
-		const declared = this.#deployment.current()?.manifest.description.sites ?? []
-		if (this.#signIns === undefined || !this.#signIns.has(target, declared)) throw noSignInError(target)
+		const declared = this.#declaredSites()
+		const underWay = this.#signIns?.list().some((signIn) => signIn.connector === target.connector && signIn.site === target.site) === true
+		if (this.#signIns === undefined || !(underWay || this.#signIns.has(target, declared))) throw noSignInError(target)
 		await this.#signIns.waitFor(target, this.#withLifetime(abortSignal), declared)
 	}
 
@@ -1000,14 +1003,14 @@ export class Engine {
 		const declared = this.get(id).app.sites
 		if (this.#signIns?.has(target, declared) !== true) {
 			// Nothing would ever answer it: the run would wait until it's stopped.
-			const what = signInName(target)
-			this.#logRun(id, `Run ${id} needs a sign-in to ${what}, which no connector of this engine does for its app.`)
+			const targetName = signInName(target)
+			this.#logRun(id, `Run ${id} needs a sign-in to ${targetName}, which no connector of this engine does for its app.`)
 			try {
 				await this.#halt(id, this.#cleanupAbortSignal())
 				await this.#fail(
 					id,
 					new Error(
-						`The run needs a sign-in to ${what}, and this engine has no connector ${request.connector} that signs in to it: a site has to be one the app declares, with a client ID to sign in with.`,
+						`The run needs a sign-in to ${targetName}, and this engine has no connector ${request.connector} that signs in to it: a site has to be one the app declares with a client ID to sign in with, or one of the connector's own sites.`,
 					),
 				)
 			} catch (error) {
@@ -1168,6 +1171,11 @@ export class Engine {
 	/** Runs don't start or continue while a deploy builds the sandbox image they may need. */
 	#assertNotBuilding(): void {
 		if (this.#deployment.building() !== undefined) throw imageBuildingError()
+	}
+
+	/** The sites the deployed app declares, for its sign-ins and its connectors' rows. */
+	#declaredSites(): readonly ConnectorSite[] {
+		return this.#deployment.current()?.manifest.description.sites ?? []
 	}
 
 	/** Refuses new work once a shutdown has begun. */

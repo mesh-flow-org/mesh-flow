@@ -5,7 +5,7 @@ import type { LoadedConnector } from '../connectors/load-connectors.mts'
 import { messageOf } from '../errors.mts'
 import { EngineError } from './engine-error.mts'
 import { fanOut } from '../fan-out.mts'
-import { signInFailedLine, signInPromptMessage } from './sign-in-lines.mts'
+import { signInFailedLine, signInName, signInPromptMessage } from './sign-in-lines.mts'
 import { shownSignInPrompt, type SignInState, type SignInTarget } from './sign-in-state.mts'
 
 /**
@@ -24,8 +24,9 @@ export interface SignIns {
 	 * Waits until the user signed in to `target`: starts its sign-in, or joins the one under way.
 	 * A try that fails, such as a code that ran out, is followed by another. Once nobody waits for
 	 * it any more, the sign-in goes on for a while, until the code it showed runs out: a package
-	 * manager that timed out tries again, and the user is still approving that code. A site has to
-	 * be one {@link SignIns.has} takes, with the same `declared`.
+	 * manager that timed out tries again, and the user is still approving that code. A site to start
+	 * a sign-in to has to be one {@link SignIns.has} takes, with the same `declared`; one under way
+	 * is joined whatever `declared` holds.
 	 */
 	readonly waitFor: (target: SignInTarget, abortSignal: AbortSignal, declared?: readonly ConnectorSite[]) => Promise<void>
 	/** The sign-ins under way. */
@@ -63,7 +64,7 @@ export function noSignInError(target: SignInTarget): EngineError {
 	if (target.site === undefined) return new EngineError('not-found', `There is no connector ${target.connector} that signs in.`)
 	return new EngineError(
 		'not-found',
-		`There is no connector ${target.connector} that signs in to ${target.site}: a site has to be one the deployed app declares, with a client ID to sign in with.`,
+		`There is no connector ${target.connector} that signs in to ${target.site}: a site has to be one the deployed app declares with a client ID to sign in with, or one of the connector's own sites.`,
 	)
 }
 
@@ -129,7 +130,7 @@ export function openSignIns(options: SignInsOptions): SignIns {
 	/** Drops `signIn` from those under way, with its idle timer. */
 	const forget = (signIn: SignIn) => {
 		clearTimeout(signIn.idle)
-		const key = targetKey(signIn.target)
+		const key = signInKey(signIn.target)
 		if (underWay.get(key) !== signIn) return
 		underWay.delete(key)
 		signInChanges.announce(signIn.target)
@@ -144,7 +145,7 @@ export function openSignIns(options: SignInsOptions): SignIns {
 		const controller = new AbortController()
 		const abortSignal = controller.signal
 		const shown: Shown = {}
-		const what = signInName(target)
+		const targetName = signInName(target)
 		const tryUntilSignedIn = async () => {
 			let failedTries = 0
 			for (;;) {
@@ -154,19 +155,19 @@ export function openSignIns(options: SignInsOptions): SignIns {
 							failedTries = 0
 							delete shown.error
 							shown.prompt = shownSignInPrompt(prompt)
-							log(signInPromptMessage(what, shown.prompt))
+							log(signInPromptMessage(targetName, shown.prompt))
 							signInChanges.announce(target)
 						},
 						abortSignal,
 						...(site === undefined ? {} : { site }),
 					})
-					log(`Signed in to ${what}.`)
+					log(`Signed in to ${targetName}.`)
 					return
 				} catch (error) {
 					abortSignal.throwIfAborted()
 					const message = messageOf(error)
 					// The same failure again says nothing new.
-					if (message !== shown.error) log(signInFailedLine(what, message))
+					if (message !== shown.error) log(signInFailedLine(targetName, message))
 					shown.error = message
 					delete shown.prompt
 					signInChanges.announce(target)
@@ -181,7 +182,7 @@ export function openSignIns(options: SignInsOptions): SignIns {
 			forget(signIn)
 		}
 		void signIn.settled.then(forgetThisSignIn, forgetThisSignIn)
-		underWay.set(targetKey(target), signIn)
+		underWay.set(signInKey(target), signIn)
 		signInChanges.announce(target)
 		return signIn
 	}
@@ -189,18 +190,22 @@ export function openSignIns(options: SignInsOptions): SignIns {
 	return Object.freeze<SignIns>({
 		has: (target, declared = []) => signInTo.has(target.connector) && (target.site === undefined || siteOf(target, declared) !== undefined),
 		waitFor: async (target, abortSignal, declared = []) => {
-			const signInOnce = signInTo.get(target.connector)
-			const site = target.site === undefined ? undefined : siteOf(target, declared)
-			if (signInOnce === undefined || (target.site !== undefined && site === undefined)) throw noSignInError(target)
+			const startSignIn = () => {
+				const signInOnce = signInTo.get(target.connector)
+				const site = target.site === undefined ? undefined : siteOf(target, declared)
+				if (signInOnce === undefined || (target.site !== undefined && site === undefined)) throw noSignInError(target)
+				return start(target, site, signInOnce)
+			}
 			abortSignal.throwIfAborted()
-			const signIn = underWay.get(targetKey(target)) ?? start(target, site, signInOnce)
+			// One under way was checked when it started, with the sites of the app that asked for it.
+			const signIn = underWay.get(signInKey(target)) ?? startSignIn()
 			clearTimeout(signIn.idle)
 			signIn.waiters++
 			try {
 				await abortable(signIn.settled, abortSignal)
 			} finally {
 				signIn.waiters--
-				if (signIn.waiters === 0 && underWay.get(targetKey(target)) === signIn) {
+				if (signIn.waiters === 0 && underWay.get(signInKey(target)) === signIn) {
 					const now = new Date()
 					const idleUntil = idle.after(now)
 					const codeUntil = signIn.shown.prompt === undefined ? now : new Date(signIn.shown.prompt.expiresAt)
@@ -221,11 +226,6 @@ export function openSignIns(options: SignInsOptions): SignIns {
 }
 
 /** Tells sign-ins apart: one per connector, or per site of a connector with a session per site. */
-function targetKey({ connector, site }: SignInTarget): string {
+function signInKey({ connector, site }: SignInTarget): string {
 	return site === undefined ? connector : `${connector} ${site}`
-}
-
-/** What a sign-in is to, as lines name it: the connector, or its site. */
-export function signInName({ connector, site }: SignInTarget): string {
-	return site === undefined ? connector : `${connector} at ${site}`
 }

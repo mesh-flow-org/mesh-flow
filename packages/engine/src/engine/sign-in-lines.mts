@@ -6,14 +6,19 @@ export function signInPromptLine(prompt: ShownSignInPrompt): string {
 	return `open ${prompt.url} and check that it shows ${prompt.code}, until ${new Date(prompt.expiresAt).toLocaleTimeString()}`
 }
 
-/** What the engine logs, and `mesh-flow login` shows, once a sign-in to `what` has a code. */
-export function signInPromptMessage(what: string, prompt: ShownSignInPrompt): string {
-	return `Sign in to ${what}: ${signInPromptLine(prompt)}.`
+/** What a sign-in is to, as lines name it: the connector, or its site. */
+export function signInName({ connector, site }: SignInTarget): string {
+	return site === undefined ? connector : `${connector} at ${site}`
 }
 
-/** What the engine logs, and `mesh-flow login` shows, when a try of a sign-in to `what` failed. */
-export function signInFailedLine(what: string, error: string): string {
-	return `Signing in to ${what} failed, trying again: ${error}`
+/** What the engine logs, and `mesh-flow login` shows, once a sign-in to `targetName` has a code. */
+export function signInPromptMessage(targetName: string, prompt: ShownSignInPrompt): string {
+	return `Sign in to ${targetName}: ${signInPromptLine(prompt)}.`
+}
+
+/** What the engine logs, and `mesh-flow login` shows, when a try of a sign-in to `targetName` failed. */
+export function signInFailedLine(targetName: string, error: string): string {
+	return `Signing in to ${targetName} failed, trying again: ${error}`
 }
 
 /** The other way to sign in, for `mesh-flow show`. */

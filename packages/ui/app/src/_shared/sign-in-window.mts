@@ -18,8 +18,9 @@ interface SignInWindow {
 }
 
 /**
- * The open sign-in window of each sign-in, by `signInKey`: one per connector, or per site of a connector with a session per site. Module-level because the connectors page opens one
- * on Sign in and the layout's sign-in light box, a separate component, shows the page in it.
+ * The open sign-in window of each sign-in, by `signInKey`: one per connector, or per site of a
+ * connector with a session per site. Module-level because the connectors page opens one on Sign in
+ * and the layout's sign-in light box, a separate component, shows the page in it.
  */
 const signInWindows = new Map<string, SignInWindow>()
 

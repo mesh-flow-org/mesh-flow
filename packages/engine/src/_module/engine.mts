@@ -10,9 +10,9 @@ export { controlClient, ControlError, DeployedApp, DeployOutcome, type ControlCl
 export {
 	AnswerBody,
 	controlApi,
-	SignInBody,
 	engineErrorStatus,
 	LogCursor,
+	SignInBody,
 	StartRunBody,
 	type ControlApiOptions,
 } from '../control/control-api.mts'

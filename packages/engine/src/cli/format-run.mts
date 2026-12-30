@@ -1,6 +1,5 @@
-import { signInCommandLine, signInPromptLine } from '../engine/sign-in-lines.mts'
+import { signInCommandLine, signInName, signInPromptLine } from '../engine/sign-in-lines.mts'
 import type { SignInState, SignInTarget } from '../engine/sign-in-state.mts'
-import { signInName } from '../engine/sign-ins.mts'
 import type { RunRecord } from '../runs/run-record.mts'
 
 /** One line per run, for `list`. */

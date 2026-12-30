@@ -16,6 +16,7 @@ import { neverSettles } from '@mesh-flow/test-support'
 import { Hono } from 'hono'
 import { onTestFinished } from 'vitest'
 import { z } from 'zod'
+import { signInKey } from '../../app/src/_shared/sign-in-target.mts'
 import { stepTimeout } from './step-timeout.mts'
 
 /** The cron of the stand-in app's schedule. */
@@ -468,7 +469,7 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 			found(id).log.push(eventId === undefined ? { at, source, text } : { at, source, text, eventId })
 		},
 		setSignIns: (underWay) => {
-			const targets = new Map([...signIns, ...underWay].map(({ connector, site }) => [`${connector} ${site ?? ''}`, { connector, site }]))
+			const targets = new Map([...signIns, ...underWay].map(({ connector, site }) => [signInKey({ connector, site }), { connector, site }]))
 			signIns = underWay
 			for (const target of targets.values()) {
 				for (const signInListener of signInListeners) signInListener(target)
