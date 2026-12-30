@@ -105,11 +105,18 @@ describe('hooks', () => {
 		const fromOther = mergeRequestNote.safeParse({ ...note('MergeRequest'), project: elsewhere })
 
 		// Assert
-		expect(companyGitlab.url).toBe('https://gitlab.example.com')
 		expect(fromOwn.success).toBe(true)
 		expect(fromOther.success).toBe(false)
 		expect(fitsStructure(project.web_url)).toBe(true)
 		expect(fitsStructure(elsewhere.web_url)).toBe(false)
+	})
+
+	test("keeps the GitLab's URL in one way of writing it, without the slash at the end", () => {
+		// Act
+		const { url } = connect('https://GitLab.example.com/')
+
+		// Assert
+		expect(url).toBe('https://gitlab.example.com')
 	})
 
 	test('takes a pipeline event of the status asked for', () => {

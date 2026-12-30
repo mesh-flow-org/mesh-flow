@@ -19,15 +19,20 @@ export interface ConnectorSiteOptions {
  * site: the engine asks for its credential or sign-in, and a run's gateway reaches only the sites
  * its app lists.
  *
+ * @param connector - The connector the site is of, such as `gitlab`.
+ * @param url - The site's URL, such as `https://gitlab.example.com`.
+ * @returns The site, its URL with the host in lower case and without a slash at the end.
+ * @throws When `url` isn't an https URL of a site (or http on this machine), such as one with a
+ * password or a query in it,
+ * or when the site was declared with another client ID already.
+ *
+ * @example
  * ```ts
  * export function connect(url: string, options: ConnectOptions = {}): Connection {
  * 	const site = connectorSite('gitlab', url, options)
  * 	return connectionTo(site.url)
  * }
  * ```
- *
- * @throws When `url` isn't an http(s) URL of a site, such as one with a password or a query in it,
- * or when the site was declared with another client ID already.
  */
 export function connectorSite(connector: string, url: string, options: ConnectorSiteOptions = {}): ConnectorSite {
 	const site = ConnectorSite.parse({ connector, url, ...(options.clientId === undefined ? {} : { clientId: options.clientId }) })

@@ -48,7 +48,7 @@ The client ID is the application ID of an OAuth application on that GitLab, whic
 
 ### Tokens
 
-Without a `clientId`, set a token for the GitLab instead: a personal, group or project access token with the `api` scope. `mesh-flow deploy` and the UI's settings name the ones still missing.
+Without a `clientId`, set a token for the GitLab instead: a personal, group or project access token with the `api` scope. `mesh-flow deploy` and the UI's settings name the ones still missing. `gitlab.public` declares no site, so they ask for gitlab.com's token (`gitlab/gitlab.com/token`) only when the app connects to no GitLab of its own. An app that connects to its own GitLab and also uses `gitlab.public` has to set gitlab.com's token too.
 
 ```sh
 mesh-flow credential set gitlab/gitlab.example.com/token < token.txt
@@ -94,8 +94,8 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 				Make these changes in ${repository}, as you planned them: ${changes}. Push with ${companyGitlab.push(repository)},
 				then reply to every item with what you did, using ${companyGitlab.reply(mergeRequest)}. When every item is done, ${succeed()}.
 			`
-			const updated = await companyGitlab.describe(writer, repository, { issue: story, mergeRequest })
-			await companyGitlab.updateMergeRequest(mergeRequest, updated)
+			const revisedText = await companyGitlab.describe(writer, repository, { issue: story, mergeRequest })
+			await companyGitlab.updateMergeRequest(mergeRequest, revisedText)
 		},
 	})
 
@@ -115,7 +115,7 @@ Each function below is one of a connection's, written here as `gitlab.public` or
 
 `companyGitlab.describe(agent, repository, { issue, mergeRequest, limit })` has the agent write the title and description, from the branch's commits and diff, the project's merge request templates (the Markdown files in `.gitlab/merge_request_templates/`), and its settings that lint commit messages or titles: commitlint's, or a job in `.gitlab-ci.yml` or `.gitlab/ci/*.yml` that runs commitlint or a title check. The title is at most 255 characters. `issue` is the issue the merge request closes, by its `key`: `Fixes PROJ-7` goes in the footer, which GitLab's Jira integration acts on.
 
-`companyGitlab.openMergeRequest(repository, text)` opens the merge request of the checkout's branch onto its default branch, or takes the one that is open already, and gives it the text unless it was written for the same commit, also when another run opened it at the same moment. GitLab keeps one open merge request per branch, so one onto another target fails the call, naming it. `companyGitlab.updateMergeRequest(mergeRequest, text)` writes new text, unless someone edited it since `describe` read it: then the person is asked whether to overwrite the edit first. A merged or closed merge request keeps its text. `companyGitlab.mergeRequest(ref)` reads one, and `companyGitlab.mergedMergeRequest(repository)` finds the one the run opened that merged the checkout's branch, for a run that starts over after it was delivered; a merge by another run or a person doesn't count. A merge request is named by its project and its iid, the number after `!`: `{ repository: 'team/backend/api', number: 7 }`.
+`companyGitlab.openMergeRequest(repository, text)` opens the merge request of the checkout's branch onto its default branch, or takes the one that is open already, and gives it the text unless it was written for the same commit, also when another run opened it at the same moment. GitLab keeps one open merge request per branch, so one onto another target fails the call, naming it. `companyGitlab.updateMergeRequest(mergeRequest, text)` writes new text, unless someone edited it since `describe` read it: then the person is asked whether to overwrite the edit first. A merged or closed merge request keeps its text. `companyGitlab.mergeRequest(reference)` reads one, and `companyGitlab.mergedMergeRequest(repository)` finds the one the run opened that merged the checkout's branch, for a run that starts over after it was delivered; a merge by another run or a person doesn't count. A merge request is named by its project and its iid, the number after `!`: `{ repository: 'team/backend/api', number: 7 }`.
 
 ### Review
 

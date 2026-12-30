@@ -3,7 +3,7 @@ import { gitRemote as sharedGitRemote, type GitRemote } from '@mesh-flow/code-re
 import type { HostToolContext } from '@mesh-flow/gateway'
 import { basicAuthHeaderEnvironment } from '@mesh-flow/git'
 import { siteKey } from '../site.mts'
-import { gitlabSite, siteAccess, type ReadSite } from './site.mts'
+import { declaredGitlabSite, siteAccess, type ReadSite } from './site.mts'
 
 /** Where the host clones live and how it reaches GitLab over git. */
 export interface GitRemoteOptions {
@@ -24,11 +24,13 @@ export type GitRemotes = (site: string, context: HostToolContext) => GitRemote
 export function gitRemotes(options: GitRemoteOptions, readSite: ReadSite = siteAccess()): GitRemotes {
 	const remotes = new Map<string, GitRemote>()
 	return (url, context) => {
-		const site = gitlabSite(context, url)
-		const known = remotes.get(site)
+		const site = declaredGitlabSite(context, url)
+		// By key, as the clones' folder is: one folder, one remote, one call at a time.
+		const key = siteKey(site)
+		const known = remotes.get(key)
 		if (known !== undefined) return known
 		const remote = sharedGitRemote({
-			directory: path.join(options.directory, ...siteKey(site).split('/')),
+			directory: path.join(options.directory, ...key.split('/')),
 			remoteUrl: (project, callContext) => options.remoteUrl?.(site, project, callContext) ?? `${site}/${project}.git`,
 			// The path's segments were checked by `ProjectPath`: none is `.` or `..`. GitLab ignores case in
 			// paths, so `Team/Api` and `team/api` share one clone, and one call at a time.
@@ -37,7 +39,7 @@ export function gitRemotes(options: GitRemoteOptions, readSite: ReadSite = siteA
 			credentialEnvironment: async (callContext) => basicAuthHeaderEnvironment('oauth2', (await readSite(callContext, site)).token),
 			codeHostName: `GitLab at ${site}`,
 		})
-		remotes.set(site, remote)
+		remotes.set(key, remote)
 		return remote
 	}
 }

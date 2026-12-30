@@ -59,7 +59,7 @@ const renewWithin = duration.of('30s')
  *
  * @throws When the app doesn't declare the site, and it isn't gitlab.com.
  */
-export function gitlabSite(context: Pick<HostToolContext, 'sites'>, url: string): string {
+export function declaredGitlabSite(context: Pick<HostToolContext, 'sites'>, url: string): string {
 	return declaredSite(context, gitlabConnector, url, [gitlabComUrl])
 }
 
@@ -143,7 +143,7 @@ export function siteAccess(options: SiteAccessOptions = {}): ReadSite {
 	}
 
 	return async (context, url) => {
-		const site = gitlabSite(context, url)
+		const site = declaredGitlabSite(context, url)
 		const clientId = clientIdOf(context, site, publicClientId)
 		if (clientId !== undefined) return { url: site, token: await signedInToken(context, site, clientId), signedIn: true }
 		const credential = tokenCredentialOf(site)

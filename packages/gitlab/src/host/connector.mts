@@ -64,11 +64,12 @@ export interface GitlabConnectorOptions extends GitlabApiOptions, Pick<GitlabHos
 export function gitlabConnectorHost(options: GitlabConnectorOptions = {}): ConnectorHost {
 	const publicClientId = Object.hasOwn(options, 'gitlabComClientId') ? options.gitlabComClientId : gitlabComClientId
 	const now = options.now ?? (() => new Date())
+	const publicSite = { url: gitlabComUrl, ...(publicClientId === undefined ? {} : { clientId: publicClientId }) }
 	return connectorHost(
 		gitlabConnector,
 		({ directory, credentials }) => gitlabHostTools({ ...options, directory, credentials, gitlabComClientId: publicClientId }),
 		{
-			sites: [{ url: gitlabComUrl, ...(publicClientId === undefined ? {} : { clientId: publicClientId }) }],
+			sites: [publicSite],
 			signIn: (context) => deviceSignIn(context, options),
 			session: async ({ credentials }, abortSignal, site) => {
 				const session = site === undefined ? undefined : await readOauthSession(credentials, site.url, abortSignal)
@@ -80,10 +81,14 @@ export function gitlabConnectorHost(options: GitlabConnectorOptions = {}): Conne
 				return expiresAt > now() ? { status: 'signed-in', expiresAt } : { status: 'sign-in-needed' }
 			},
 			// A token per site the app connects to without a client ID: one with a client ID signs in.
+			// `gitlab.public` declares no site, so an app that connects to no GitLab of its own is asked
+			// for gitlab.com's token, unless gitlab.com signs in.
 			missingSettings: ({ credentials, sites }, abortSignal) =>
 				missingCredentials(
 					credentials,
-					sites.filter((site) => site.clientId === undefined).map((site) => ({ name: tokenCredentialOf(site.url) })),
+					(sites.length === 0 ? [publicSite] : sites)
+						.filter((site) => site.clientId === undefined)
+						.map((site) => ({ name: tokenCredentialOf(site.url) })),
 					abortSignal,
 				),
 		},

@@ -1,4 +1,4 @@
-import type { Pushed } from '@mesh-flow/code-repository'
+import type { Pushed, ReplyInput } from '@mesh-flow/code-repository'
 import { connectorSite, type Agent, type Check, type Tool, type ToolContext } from '@mesh-flow/core'
 import { describe, type DescribeOptions as SiteDescribeOptions } from './merge-request/describe.mts'
 import type { MergeRequestContent } from './merge-request/merge-request-text.mts'
@@ -22,7 +22,6 @@ import { searchOn, type SearchInput, type SearchOutput } from './repository/sear
 import { gitlabComUrl, gitlabConnector } from './site.mts'
 import type { ReplyOutcome } from './tools/merge-request-tools.mts'
 import type { PackageType, PublishedPackage } from './tools/pipeline-tools.mts'
-import type { ReplyInput } from '@mesh-flow/code-repository'
 
 /**
  * Names a merge request: its project and its iid, the number after `!`, such as
@@ -595,9 +594,9 @@ function connectionTo(site: string): GitlabConnection {
 		searchRepositories,
 		push: (repository) => push(ownRepository(repository)),
 		describe: (agent, repository, options = {}) => {
-			const { mergeRequest: describedAgain, ...rest } = options
+			const { mergeRequest: describedAgain, ...describeOptions } = options
 			return describe(agent, ownRepository(repository), {
-				...rest,
+				...describeOptions,
 				...(describedAgain === undefined ? {} : { mergeRequest: ownMergeRequest(describedAgain) }),
 			})
 		},

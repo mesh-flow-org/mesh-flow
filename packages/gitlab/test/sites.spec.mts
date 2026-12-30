@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { runOnGateway } from '@mesh-flow/connector-test-support'
+import { runOnGateway, testGateway } from '@mesh-flow/connector-test-support'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 import { localRemote } from '@mesh-flow/test-support/local-remote'
 import { describe, expect, test } from 'vitest'
@@ -9,7 +9,13 @@ import { gitlabHostTools } from '../src/host/connector.mts'
 import { tokenCredentialOf } from '../src/host/site.mts'
 import { branch, changeLogin, firstMergeRequest, projectPath, sameSite } from './support/connected-gitlab.mts'
 import { fakeGitlab } from './support/fake-gitlab.mts'
-import { testGateway } from '@mesh-flow/connector-test-support'
+
+/** The remote of `site`, which a test that calls for another got wrong. */
+function remoteOf<Remote>(remotes: ReadonlyMap<string, Remote>, site: string): Remote {
+	const remote = remotes.get(site)
+	if (remote === undefined) throw new Error(`The test has no remote for ${site}.`)
+	return remote
+}
 
 /** The token of the first GitLab, and of the second. */
 const firstToken = 'glpat-first'
@@ -27,7 +33,7 @@ async function twoGitlabs() {
 	])
 	const tools = gitlabHostTools({
 		directory: await temporaryDirectory(),
-		remoteUrl: (site) => remotes.get(site)?.url ?? 'file:///nowhere.git',
+		remoteUrl: (site) => remoteOf(remotes, site).url,
 	})
 	const gateway = await testGateway(tools, {
 		[tokenCredentialOf(first.url)]: firstToken,

@@ -9,7 +9,7 @@ import {
 import type { ToolContext } from '@mesh-flow/core'
 import { duration, type Duration } from '@mesh-flow/duration'
 import { stubs } from '../stubs.mts'
-import type { MergeRequestReference } from '../tools/merge-request-tools.mts'
+import { mergeRequestWhere, type MergeRequestReference } from '../tools/merge-request-tools.mts'
 import type { PackageType, PublishedPackage } from '../tools/pipeline-tools.mts'
 
 /** How long GitLab may take to process uploaded packages, when no duration is given. */
@@ -69,7 +69,7 @@ export async function publishedPackages(
 	const mayProcess = lookBudget(options.processWithin ?? defaultProcessWithin, every)
 	const description = `packages published by the merge of ${on.repository}!${String(on.number)}`
 	const { look, pause } = polledLook(description, { every, toleratedOutage: options.toleratedOutage ?? defaultToleratedOutage })
-	const merged = await look(() => stubs.getMergeRequest({ site: on.site, repository: on.repository, number: on.number }, context))
+	const merged = await look(() => stubs.getMergeRequest(mergeRequestWhere(on), context))
 	if (!merged.merged || merged.mergedSha === undefined) throw new Error(`${merged.url} isn't merged, so it published nothing.`)
 	const { mergedSha } = merged
 	for (;;) {

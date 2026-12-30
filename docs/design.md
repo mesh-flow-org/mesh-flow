@@ -214,7 +214,8 @@ const research = await planner.loop`
 
 ### Building blocks
 
-Packages export three kinds of things, and nothing else:
+Packages export three kinds of things, and nothing else (`companyGitlab` is a connection the
+workflow repository makes with `gitlab.connect`):
 
 - **Functions** for code: `jira.collect`, `companyGitlab.openMergeRequest`, `dotnet.updatePackages`.
 - **Tools** for agents: `jira.search`, `companyGitlab.searchRepositories`, `companyGitlab.push(repository)`.
