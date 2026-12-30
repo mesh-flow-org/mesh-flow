@@ -144,9 +144,9 @@ function rightOf(box: { readonly x: number; readonly width: number } | null): nu
 	return box.x + box.width
 }
 
-/** The events of a call from code of `tool`, which gave `display`. */
-function callEvents(position: number, tool: string, display: unknown, title = `Called ${tool}`) {
-	const id = `1-${String(position)}`
+/** The events of a call from code of `tool`, which gave `display`, in `attempt` of the run. */
+function callEvents(position: number, tool: string, display: unknown, { title = `Called ${tool}`, attempt = '1' } = {}) {
+	const id = `${attempt}-${String(position)}`
 	return [
 		{ id, type: 'tool-call', at: eventAt, tool, from: 'code', input: { tool } },
 		{ id: `${id}0`, type: 'tool-call-succeeded', at: eventAt, parentId: id, title, result: `result of ${tool}`, display },
@@ -426,8 +426,8 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 					status: 'succeeded',
 					// The address is written in the sandbox, so it can be anything.
 					events: [
-						...callEvents(1, 'jiraIssue', issue, title),
-						...callEvents(2, 'jiraIssue', { ...issue, url: 'javascript:alert(1)', labels: [longLabel] }, title),
+						...callEvents(1, 'jiraIssue', issue, { title }),
+						...callEvents(2, 'jiraIssue', { ...issue, url: 'javascript:alert(1)', labels: [longLabel] }, { title }),
 					],
 				},
 			],
@@ -483,10 +483,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		expect(generic).toBe(0)
 	})
 
-	test('shows a step with nothing to open as a plain bar, in the attempt a restart started', async ({ browser }) => {
+	test('shows a step or call with nothing to open as plain, and a restart in the attempt it started', async ({ browser }) => {
 		// Arrange
 		const { page, url } = await openUi(browser, {
-			installed: [dice],
 			runs: [
 				{
 					status: 'succeeded',
@@ -494,8 +493,9 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 						{ id: '1-1', type: 'workflow', at: eventAt, workflow: 'dice' },
 						{ id: 'restart-1', type: 'run-restarted', at: eventAt },
 						{ id: '2-1', type: 'workflow', at: eventAt, workflow: 'dice' },
-						{ id: '2-2', type: 'tool-call', at: eventAt, tool: 'rollDie', from: 'code', input: { sides: 6 } },
-						{ id: '2-3', type: 'tool-call-succeeded', at: eventAt, parentId: '2-2', title: 'Called rollDie', result: 'A 4' },
+						...callEvents(2, 'rollDie', undefined, { attempt: '2' }),
+						{ id: '2-3', type: 'loop', at: eventAt, model: 'claude-sonnet-5-5' },
+						{ id: '2-4', type: 'exit-call', at: eventAt, parentId: '2-3', exit: 'succeed' },
 					],
 				},
 			],
@@ -508,10 +508,12 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await takeScreenshot(page, 'run-restarted-note')
 		const headings = await page.getByText(/^Attempt \d/).allTextContents()
 		const disclosures = await page.locator('details > summary').allTextContents()
+		const plainExitChips = await page.locator('span', { hasText: 'succeed · interrupted' }).count()
 
 		// Assert
 		expect(headings).toEqual(['Attempt 1', 'Attempt 2, the current one'])
-		expect(disclosures).toEqual([expect.stringContaining('Called rollDie')])
+		expect(disclosures).toEqual([expect.stringContaining('Called rollDie'), expect.stringContaining('Agent on claude-sonnet-5-5')])
+		expect(plainExitChips).toBe(1)
 	})
 
 	test("loads the connectors' views again for the next run when they didn't load for the first", async ({ browser }) => {

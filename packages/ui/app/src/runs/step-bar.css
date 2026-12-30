@@ -47,13 +47,12 @@ summary.heading {
 	vertical-align: top;
 }
 
-.chip > summary {
+.label {
 	padding: 0 var(--space-s);
-	cursor: pointer;
 }
 
-.chip.plain {
-	padding: 0 var(--space-s);
+summary.label {
+	cursor: pointer;
 }
 
 .chip[open] {

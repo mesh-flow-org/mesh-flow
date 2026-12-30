@@ -49,10 +49,12 @@ export const StepBar = component<StepBarOptions>({
 
 		const callDetails = (call: Call | undefined) => {
 			if (call === undefined) return []
-			return [detail('Input', call.input), detail('Result', call.result), detail('Error', call.error)]
+			return [detail('Input', call.input), detail('Result', call.result), detail('Error', call.error)].filter(
+				(shownDetail) => shownDetail !== undefined,
+			)
 		}
 
-		const remembered = (id: string, otherwise: boolean, classes: CssClass[], children: (HTMLElement | undefined)[]) => {
+		const remembered = (id: string, otherwise: boolean, classes: CssClass[], children: HTMLElement[]) => {
 			const details = element('details', {
 				classes,
 				open: open.isOpen(id, otherwise),
@@ -69,11 +71,11 @@ export const StepBar = component<StepBarOptions>({
 		const chip = (call: Call, id: string) => {
 			const genericChip = () => {
 				const label = `${call.title} · ${statusLabel(call.status)}`
-				const details = callDetails(call).filter((shownDetail) => shownDetail !== undefined)
+				const details = callDetails(call)
 				// With nothing to open, a chip is only its label.
 				if (details.length === 0)
 					return element('span', {
-						classes: [styles.chip, styles.plain],
+						classes: [styles.chip, styles.label],
 						textContent: label,
 					})
 				return remembered(
@@ -82,6 +84,7 @@ export const StepBar = component<StepBarOptions>({
 					[styles.chip],
 					[
 						element('summary', {
+							classes: styles.label,
 							textContent: label,
 						}),
 						...details,
@@ -131,7 +134,7 @@ export const StepBar = component<StepBarOptions>({
 		const shownKind = choice(step.kind === 'poll', 'wait', step.kind)
 		const genericBar = () => {
 			const barClasses = [styles.bar, cssClass(step.status === 'failed', styles.failed)]
-			const heading = () => [
+			const headingParts = [
 				element('span', {
 					classes: styles.title,
 					textContent: step.title,
@@ -141,7 +144,7 @@ export const StepBar = component<StepBarOptions>({
 					textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
 				}),
 			]
-			const body = [...callDetails(step.call), ...step.stream.map(streamItem), ...innerBars()].filter((bodyPart) => bodyPart !== undefined)
+			const body = [...callDetails(step.call), ...step.stream.map(streamItem), ...innerBars()]
 			// With nothing to open, such as a note, a bar is only its heading.
 			if (body.length === 0)
 				return element('div', {
@@ -149,14 +152,14 @@ export const StepBar = component<StepBarOptions>({
 					children: [
 						element('div', {
 							classes: styles.heading,
-							children: heading(),
+							children: headingParts,
 						}),
 					],
 				})
 			return remembered(step.id, latest || step.status === 'failed', barClasses, [
 				element('summary', {
 					classes: styles.heading,
-					children: heading(),
+					children: headingParts,
 				}),
 				element('div', {
 					classes: styles.body,
