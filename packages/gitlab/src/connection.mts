@@ -1,5 +1,6 @@
 import type { Pushed, ReplyInput } from '@mesh-flow/code-repository'
 import { connectorSite, type Agent, type Check, type Tool, type ToolContext } from '@mesh-flow/core'
+import { SiteUrl } from '@mesh-flow/protocol'
 import { describe, type DescribeOptions as SiteDescribeOptions } from './merge-request/describe.mts'
 import type { MergeRequestContent } from './merge-request/merge-request-text.mts'
 import {
@@ -19,7 +20,7 @@ import type { ProjectPath } from './project-path.mts'
 import { push } from './repository/push.mts'
 import { checkoutOn, type CheckoutInput, type Repository } from './repository/repository.mts'
 import { searchOn, type SearchInput, type SearchOutput } from './repository/search.mts'
-import { gitlabComUrl, gitlabConnector } from './site.mts'
+import { gitlabComClientId, gitlabComUrl, gitlabConnector } from './site.mts'
 import type { ReplyOutcome } from './tools/merge-request-tools.mts'
 import type { PackageType, PublishedPackage } from './tools/pipeline-tools.mts'
 
@@ -536,7 +537,8 @@ export interface ConnectOptions {
 	 * The application ID of an OAuth application on the GitLab, which the user signs in with, as
 	 * the device flow does: GitLab 17.3 or later, the application not confidential, with the `api`
 	 * scope and the device authorization grant. An application ID isn't a secret, so it may live in
-	 * git. Without it, the GitLab takes a token, set per GitLab, instead.
+	 * git. Without it, the GitLab takes a token, set per GitLab, instead. gitlab.com always signs
+	 * in with mesh-flow's own application, so it takes none.
 	 */
 	readonly clientId?: string
 }
@@ -575,8 +577,12 @@ export interface ConnectOptions {
  * })
  * ```
  */
-export function connect({ url, ...options }: ConnectOptions): GitlabConnection {
-	return connectionTo(connectorSite(gitlabConnector, url, options).url)
+export function connect({ url, clientId }: ConnectOptions): GitlabConnection {
+	const site = SiteUrl.parse(url)
+	if (site !== gitlabComUrl) return connectionTo(connectorSite(gitlabConnector, site, clientId === undefined ? {} : { clientId }).url)
+	if (clientId !== undefined)
+		throw new Error(`${gitlabComUrl} signs in with mesh-flow's own application: connect to it without a client ID, or use gitlab.public.`)
+	return connectionTo(connectorSite(gitlabConnector, site, { clientId: gitlabComClientId }).url)
 }
 
 /** The connection to `site`, a GitLab's URL as `connectorSite` gave it back. */
@@ -630,8 +636,8 @@ function otherSite(what: string, itsSite: string, site: string): string {
  * The connection to gitlab.com: `gitlab.public`, for a workflow on gitlab.com that has no URL to
  * write down. Its runs reach gitlab.com whether the app declares it or not, as it's the GitLab
  * everyone has. They sign in with mesh-flow's own OAuth application there, when a run first needs
- * gitlab.com. `gitlab.connect({ url: 'https://gitlab.com', clientId })` signs in with an application of your own
- * instead, and also lists gitlab.com in the app's settings before a run needs it.
+ * gitlab.com. `gitlab.connect({ url: 'https://gitlab.com' })` signs in the same way, and also lists
+ * gitlab.com in the app's settings before a run needs it.
  *
  * @example
  * ```ts

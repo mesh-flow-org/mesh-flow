@@ -1,7 +1,7 @@
 import { duration } from '@mesh-flow/duration'
 import { declaredSite, type CredentialStore, type HostToolContext } from '@mesh-flow/gateway'
 import { gitlabComUrl, gitlabConnector, siteKey } from '../site.mts'
-import { clientIdOf, publicClientIdOf } from './client-id.mts'
+import { clientIdOf } from './client-id.mts'
 import { readOauthSession } from './oauth-session.mts'
 import { sessionRenewal, type RenewSession, type SessionRenewalOptions } from './session-renewal.mts'
 import { signInAgainError } from './sign-in-again-error.mts'
@@ -34,8 +34,6 @@ export interface SiteAccessOptions extends Partial<Omit<SessionRenewalOptions, '
 	 * with tokens only, a session that ran out can't be renewed.
 	 */
 	readonly credentials?: CredentialStore
-	/** The client ID gitlab.com signs in with when the app doesn't declare one. Default: `gitlabComClientId`. */
-	readonly gitlabComClientId?: string | undefined
 }
 
 /** How long before its end an access token is renewed, so a call doesn't start with one that runs out on the way. */
@@ -60,7 +58,6 @@ export function declaredGitlabSite(context: Pick<HostToolContext, 'sites'>, url:
  */
 export function siteAccess(options: SiteAccessOptions = {}): ReadSiteAccess {
 	const now = options.now ?? (() => new Date())
-	const publicClientId = publicClientIdOf(options)
 	const renewed: RenewSession | undefined =
 		options.credentials === undefined ? undefined : sessionRenewal({ ...options, credentials: options.credentials })
 
@@ -77,7 +74,7 @@ export function siteAccess(options: SiteAccessOptions = {}): ReadSiteAccess {
 
 	return async (context, url) => {
 		const site = declaredGitlabSite(context, url)
-		const clientId = clientIdOf(context, site, publicClientId)
+		const clientId = clientIdOf(context, site)
 		if (clientId !== undefined) return { url: site, token: await signedInToken(context, site, clientId), signedIn: true }
 		const credential = tokenCredentialOf(site)
 		const token = await context.credentials.get(credential, context.abortSignal)

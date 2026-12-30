@@ -7,6 +7,12 @@ export const gitlabConnector = 'gitlab'
 export const gitlabComUrl = 'https://gitlab.com'
 
 /**
+ * The client ID gitlab.com always signs in with: the application ID of mesh-flow's own OAuth
+ * application there, of the mesh-flow-org group, public and with the `api` scope.
+ */
+export const gitlabComClientId = 'd51699d27f0e38939487d9821fd82a953245da64ae156cf73aa952b3fb078de4'
+
+/**
  * The GitLab a host tool's call is for, by its URL, such as `https://gitlab.example.com`. The
  * connection fills it in, never an agent; the host checks it is a site the app declares.
  */

@@ -92,17 +92,6 @@ describe('siteAccess', () => {
 		expect(site).toEqual({ url: companySite, token: 'glpat-1', signedIn: false })
 	})
 
-	test('reaches gitlab.com without the app declaring it, with a token while it has no client ID', async ({ abortSignal }) => {
-		// Arrange
-		const credentials = await storeWith({ 'gitlab/gitlab.com/token': 'glpat-2' }, abortSignal)
-
-		// Act
-		const site = await siteAccess({ gitlabComClientId: undefined })(contextOf(credentials, abortSignal), 'https://gitlab.com')
-
-		// Assert
-		expect(site).toEqual({ url: 'https://gitlab.com', token: 'glpat-2', signedIn: false })
-	})
-
 	test("refuses a site the app doesn't declare, before any token is read", async ({ abortSignal }) => {
 		// Arrange
 		const credentials = await storeWith({ 'gitlab/gitlab.example.com/token': 'glpat-1' }, abortSignal)
