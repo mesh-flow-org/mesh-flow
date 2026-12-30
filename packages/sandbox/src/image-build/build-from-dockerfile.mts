@@ -3,12 +3,16 @@ import {
 	copyPatternMatches,
 	copySourcePath,
 	expandDockerfileValue,
+	followFileGrowth,
+	followTask,
 	isCopyPattern,
 	leavesBuildContext,
+	noProgress,
 	writeOciArchive,
 	type Dockerfile,
 	type DockerfileStep,
 	type ImageStart,
+	type ProgressListener,
 } from '@mesh-flow/sandbox-image'
 import { messageOf } from '../message-of.mts'
 import { afterRunScript } from './after-run-script.mts'
@@ -17,6 +21,7 @@ import { scriptName, shell } from './build-shell.mts'
 import { resolveUser, rootUser, type BuildUser } from './build-user.mts'
 import { copyIntoFolder, copyOntoPath, copyScript } from './copy-script.mts'
 import { platformArguments } from './platform-arguments.mts'
+import { rootfsBytes } from './rootfs-bytes.mts'
 import { workdirScript } from './workdir-script.mts'
 
 /** The line a step from the base image's config is on: it's on none of the Dockerfile's. */
@@ -63,6 +68,8 @@ export interface BuildFromDockerfileOptions extends StepContext {
 	readonly dockerfile: Dockerfile
 	/** The OCI archive to write. */
 	readonly archive: string
+	/** Hears how far packing the image has come. Default: nothing hears it. */
+	readonly progress?: ProgressListener
 }
 
 /** What the steps so far left for the next one, and for the image once they're all done. */
@@ -82,6 +89,7 @@ interface BuildState {
  */
 export async function buildFromDockerfile(options: BuildFromDockerfileOptions): Promise<void> {
 	const { dockerfile, sandbox, log, abortSignal } = options
+	const progress = options.progress ?? noProgress
 	const baseUser = sandbox.base.user
 	let state: BuildState = {
 		environment: new Map(sandbox.base.environment.map(splitEntry)),
@@ -106,22 +114,37 @@ export async function buildFromDockerfile(options: BuildFromDockerfileOptions): 
 	}
 
 	log('Packing the image.')
-	await sandbox.run(
-		{
-			command: ['tar', ...sandbox.backendFolders.map(leftOut), ...packArguments],
-			environment: {},
-			workingDirectory: '/',
-			...rootUser,
-			network: false,
-		},
+	// Counting can take a while on a big image too, so it's a task of its own.
+	const totalBytes = await followTask({
+		task: 'Sizing the root filesystem',
+		work: rootfsBytes(sandbox, [...buildMounts, ...sandbox.backendFolders], abortSignal),
+		progress,
 		abortSignal,
-	)
+	})
+	await followFileGrowth({
+		file: path.join(sandbox.outputFolder, layerFile),
+		task: 'Packing the root filesystem',
+		...(totalBytes === undefined ? {} : { totalBytes }),
+		work: sandbox.run(
+			{
+				command: ['tar', ...sandbox.backendFolders.map(leftOut), ...packArguments],
+				environment: {},
+				workingDirectory: '/',
+				...rootUser,
+				network: false,
+			},
+			abortSignal,
+		),
+		progress,
+		abortSignal,
+	})
 	await writeOciArchive({
 		layer: path.join(sandbox.outputFolder, layerFile),
 		environment: [...state.environment].map(([name, value]) => `${name}=${value}`),
 		workingDirectory: state.workingDirectory,
 		...(state.user === undefined ? {} : { user: state.user.text }),
 		archive: options.archive,
+		progress,
 		abortSignal,
 	})
 }
@@ -209,6 +232,9 @@ async function copySources(sources: readonly string[], context: StepContext): Pr
 	return paths
 }
 
+/** The build's own mounts, which the image goes without. */
+const buildMounts = [buildContextMount, buildOutputMount, forwarderMount, proxySocketMount]
+
 /**
  * How GNU tar packs the sandbox's root filesystem into {@link layerFile}, with owners by number, and
  * without what the sandbox has mounted: the contents of `/proc`, `/sys` and `/dev`, and the build's own folders.
@@ -217,7 +243,7 @@ const packArguments = [
 	'-cf',
 	`${buildOutputMount}/${layerFile}`,
 	'--numeric-owner',
-	...[buildContextMount, buildOutputMount, forwarderMount, proxySocketMount].map(leftOut),
+	...buildMounts.map(leftOut),
 	'--exclude=./proc/*',
 	'--exclude=./sys/*',
 	'--exclude=./dev/*',

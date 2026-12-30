@@ -15,11 +15,14 @@ import {
 import { abortable, builtImageReference, SandboxSpecification, type BackendImageBuild, type SandboxBackend } from '@mesh-flow/sandbox'
 import {
 	baseImageDigest,
+	followTask,
 	internetOnly,
+	noProgress,
 	readDockerfile,
 	startBuildProxy,
 	type BaseImageDigest,
 	type Dockerfile,
+	type ProgressListener,
 } from '@mesh-flow/sandbox-image'
 import * as tar from 'tar'
 import type { ImageBuilding } from '../control/image-building.mts'
@@ -71,6 +74,8 @@ export interface SandboxImagesOptions {
 	readonly folder: string
 	/** Where each build's output, and what went wrong, is reported. */
 	readonly log: (message: string) => void
+	/** Hears how far the long tasks of a build have come, such as packing and importing the image. Default: nothing hears it. */
+	readonly progress?: ProgressListener
 	/**
 	 * A stand-in for the backend's own builder, for tests. Default: `backend.buildImage`, so a build
 	 * is the same on every machine and reaches the network only through the build proxy.
@@ -118,6 +123,7 @@ const removeTimeout = duration.of('1m')
  */
 export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 	const { backend, log } = options
+	const progress = options.progress ?? noProgress
 	const build = options.build ?? ((request) => backend.buildImage(request))
 	const lookUpBaseDigest = options.lookUpBaseDigest ?? baseImageDigest
 	const now = options.now ?? (() => new Date())
@@ -162,6 +168,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 					...resources,
 					proxy,
 					log,
+					progress,
 					abortSignal,
 				}),
 				abortSignal,
@@ -172,7 +179,7 @@ export function sandboxImages(options: SandboxImagesOptions): SandboxImages {
 			await proxy.close()
 		}
 		const record: BuiltImage = { reference: specification.image, ...(baseDigest === undefined ? {} : { baseDigest }), network }
-		await importChecked({ backend, archive, specification, remember: () => remember(record), layout, abortSignal })
+		await importChecked({ backend, archive, specification, remember: () => remember(record), layout, progress, abortSignal })
 		log(`Built the sandbox image ${specification.image}.`)
 		return specification
 	}
@@ -282,6 +289,7 @@ interface ImportCheckedOptions {
 	readonly specification: SandboxSpecification
 	readonly remember: () => Promise<void>
 	readonly layout: SandboxLayout
+	readonly progress: ProgressListener
 	readonly abortSignal: AbortSignal
 }
 
@@ -291,10 +299,21 @@ interface ImportCheckedOptions {
  * it's never taken for one that passed, nor left behind with nothing that names it. One whose import
  * goes on for longer than {@link removeTimeout} after an abort is removed with the unused images.
  */
-async function importChecked({ backend, archive, specification, remember, layout, abortSignal }: ImportCheckedOptions): Promise<void> {
+async function importChecked(options: ImportCheckedOptions): Promise<void> {
+	const { backend, archive, specification, remember, layout, progress, abortSignal } = options
 	try {
-		await backend.importImage(archive, specification.image, abortSignal)
-		const problem = await checkSandboxImage(backend, specification, layout, abortSignal)
+		await followTask({
+			task: 'Importing the image',
+			work: backend.importImage(archive, specification.image, abortSignal),
+			progress,
+			abortSignal,
+		})
+		const problem = await followTask({
+			task: 'Checking the image',
+			work: checkSandboxImage(backend, specification, layout, abortSignal),
+			progress,
+			abortSignal,
+		})
 		if (problem !== undefined) throw new EngineError('invalid', problem)
 		await remember()
 	} catch (error) {

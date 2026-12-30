@@ -9,6 +9,7 @@ import { describe, expect, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { writeOciArchive } from '../src/oci-archive.mts'
 import { ociBlobPath } from '../src/oci-blob.mts'
+import type { Progress } from '../src/progress.mts'
 
 const run = promisify(execFile)
 
@@ -118,6 +119,29 @@ describe('writeOciArchive', () => {
 				size: descriptor.size,
 			})
 		}
+	})
+
+	test('reports each task of packing a layer, from the first update to the one it ended with', async ({ abortSignal }) => {
+		// Arrange
+		const { directory, rootfs, archive } = await packing()
+		const layer = path.join(directory, 'layer.tar')
+		await run('tar', ['-cf', layer, '-C', rootfs, '.'], { signal: abortSignal })
+		const updates: Progress[] = []
+
+		// Act
+		await writeOciArchive({
+			layer,
+			...start,
+			archive,
+			progress: (update) => {
+				updates.push(update)
+			},
+			abortSignal,
+		})
+
+		// Assert
+		const ends = updates.filter(({ state }) => state !== 'running').map(({ task, state }) => `${task}: ${state}`)
+		expect(ends).toEqual(['Copying the layer: done', 'Hashing the layer: done', 'Writing the image archive: done'])
 	})
 
 	test('stops when its abort signal aborts, and leaves nothing behind', async () => {

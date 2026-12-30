@@ -95,7 +95,15 @@ async function buildOnMicrosandbox(lifetime: BackendLifetime, build: BackendImag
 				return { output: written }
 			},
 		}
-		await buildFromDockerfile({ dockerfile, sandbox, context: build.context, archive: build.archive, log: build.log, abortSignal })
+		await buildFromDockerfile({
+			dockerfile,
+			sandbox,
+			context: build.context,
+			archive: build.archive,
+			log: build.log,
+			...(build.progress === undefined ? {} : { progress: build.progress }),
+			abortSignal,
+		})
 	} finally {
 		// The SDK goes on with a pull and a start after an abort, so there is something to remove only
 		// once that's over. The build's caller doesn't wait for it, and a close goes on without it.

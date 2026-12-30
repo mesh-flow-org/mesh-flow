@@ -7,6 +7,7 @@ import { duration } from '@mesh-flow/duration'
 import { undeclaredModels, type CredentialStore, type MissingSetting } from '@mesh-flow/gateway'
 import { AppPlatform, TriggerKind, type UiSettings, type WorkflowsDescription } from '@mesh-flow/protocol'
 import { BackendName } from '@mesh-flow/sandbox'
+import { isCI } from 'ci-info'
 import { Command, InvalidArgumentError, Option } from 'commander'
 import envPaths from 'env-paths'
 import { openConnectorSettings } from '../connectors/connector-settings.mts'
@@ -26,6 +27,7 @@ import { formatDescription } from './format-description.mts'
 import { formatRun, formatRunLine } from './format-run.mts'
 import { addLoginCommand } from './login-command.mts'
 import { openBackend } from './open-backend.mts'
+import { progressOutput } from './progress-output.mts'
 import { addProviderCommands } from './provider-commands.mts'
 import { serveInForeground, type ForegroundEngine } from './serve-in-foreground.mts'
 import { addUiCommand, uiListening } from './ui-command.mts'
@@ -65,8 +67,18 @@ const actionDescriptions = {
 	unarchive: 'Takes a run out of the archive.',
 } as const
 
+/**
+ * Where this process reports what it does and how far an engine it serves has come with an image
+ * build: a bar in a terminal, and a line now and then in CI, where nothing is drawn again.
+ */
+const output = progressOutput({
+	stream: process.stderr,
+	// A CI log can look like a terminal, but nothing in it is drawn again.
+	interactive: process.stderr.isTTY && !isCI,
+})
+
 function log(message: string): void {
-	console.error(message)
+	output.log(message)
 }
 
 function requestAbortSignal(): AbortSignal {
@@ -407,10 +419,12 @@ async function startEngine(home: string, keychain: boolean, options: EngineOptio
 	const { webhookPort, webhookHost, ...backendOptions } = options
 	const backend = await openBackend({ home, log, ...backendOptions })
 	const webhooks = webhookPort === undefined ? {} : { webhooks: { port: webhookPort, host: webhookHost } }
-	const served = await serveWithConnectors(home, { backend, log, keychain, abortSignal, ...webhooks }).catch(async (error: unknown) => {
-		await backend.close(closeTimeout.toAbortSignal())
-		throw error
-	})
+	const served = await serveWithConnectors(home, { backend, log, progress: output.progress, keychain, abortSignal, ...webhooks }).catch(
+		async (error: unknown) => {
+			await backend.close(closeTimeout.toAbortSignal())
+			throw error
+		},
+	)
 	const releasePower = await keepAwake({ abortSignal, log })
 	log(`Engine ready on ${served.socketPath}.`)
 	if (served.webhookUrl) log(`Webhooks go to ${served.webhookUrl}/webhooks/<webhook>.`)

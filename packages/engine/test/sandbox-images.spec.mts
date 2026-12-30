@@ -6,7 +6,7 @@ import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { appImageContext, appImageDockerfile } from '@mesh-flow/protocol'
 import { isBuiltImage, type SandboxBackend, type SandboxSpecification } from '@mesh-flow/sandbox'
-import { digestPrefix, type BaseImageDigest } from '@mesh-flow/sandbox-image'
+import { digestPrefix, type BaseImageDigest, type Progress } from '@mesh-flow/sandbox-image'
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { builtImagesFile } from '../src/app/built-images.mts'
@@ -135,6 +135,25 @@ describe('sandboxImages', () => {
 		expect(duringBuild).toEqual({ since: '2026-12-28T12:00:00.000Z' })
 		expect(images.building()).toBeUndefined()
 		expect(changes).toHaveBeenCalledTimes(2)
+	})
+
+	test('hands the build its progress listener, and reports importing and checking the image to it', async ({ abortSignal }) => {
+		// Arrange
+		const build = countingBuild()
+		const updates: Progress[] = []
+		const progress = (update: Progress) => {
+			updates.push(update)
+		}
+		const images = await testSandboxImages({ build, progress })
+		const folder = await dockerfileApp(hello)
+
+		// Act
+		await preparePacked(images, folder, abortSignal)
+
+		// Assert
+		expect(build.mock.calls[0]?.[0].progress).toBe(progress)
+		const ends = updates.filter(({ state }) => state !== 'running').map(({ task, state }) => `${task}: ${state}`)
+		expect(ends).toEqual(['Importing the image: done', 'Checking the image: done'])
 	})
 
 	test('uses the image built before from the same files when the base image cannot be looked up', async ({ abortSignal }) => {

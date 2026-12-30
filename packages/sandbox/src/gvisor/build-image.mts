@@ -145,7 +145,15 @@ async function buildOnGvisor(backend: GvisorBuildBackend, build: BackendImageBui
 				return await execInBuild(flags, command.command, { execAbortSignal: lifetime.bind(runAbortSignal) })
 			},
 		}
-		await buildFromDockerfile({ dockerfile, sandbox, context: build.context, archive: build.archive, log: build.log, abortSignal })
+		await buildFromDockerfile({
+			dockerfile,
+			sandbox,
+			context: build.context,
+			archive: build.archive,
+			log: build.log,
+			...(build.progress === undefined ? {} : { progress: build.progress }),
+			abortSignal,
+		})
 	} finally {
 		lifetime.untrack(id)
 		await lifetime.keep(removeBuild(config, id, directory, cleanupTimeout.toAbortSignal())).catch((error: unknown) => {

@@ -1,4 +1,4 @@
-import type { BuildProxyEndpoints } from '@mesh-flow/sandbox-image'
+import type { BuildProxyEndpoints, ProgressListener } from '@mesh-flow/sandbox-image'
 import type { BackendName } from './backend-name.mts'
 import type { PausedSandbox } from './paused-sandbox.mts'
 import type { Sandbox } from './sandbox.mts'
@@ -32,6 +32,8 @@ export interface BackendImageBuild {
 	readonly proxy: BuildProxyEndpoints
 	/** Hears what the build does, a line at a time, such as the engine's log. */
 	readonly log: (line: string) => void
+	/** Hears how far packing the built image has come. Default: nothing hears it. */
+	readonly progress?: ProgressListener
 	/** Stops the build, and removes its sandbox, promptly. */
 	readonly abortSignal: AbortSignal
 }
