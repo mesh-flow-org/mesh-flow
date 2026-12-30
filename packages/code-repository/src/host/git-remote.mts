@@ -59,7 +59,8 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 	/**
 	 * Runs a fetch or push against the remote. A refusal says what to check before what git said:
 	 * git's own "could not read Username" or "Repository not found" doesn't say that the token, the
-	 * path or the address is wrong.
+	 * path or the address is wrong. Git's error stays in the message, since the code host may say
+	 * more, such as that the branch is protected.
 	 */
 	async function runAgainstRemote(command: GitCommand, repository: string, operation: 'fetch' | 'push'): Promise<void> {
 		const result = await command.run()
@@ -67,7 +68,6 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 		const failure = commandFailed(command.commandArguments, result)
 		if (!remoteRefused(result)) throw failure
 		const access = operation === 'fetch' ? 'read' : 'push to'
-		// Git's own error stays in the message: the code host may say more, such as that the branch is protected.
 		throw new Error(
 			`${capitalized(codeHostName)} refused access to ${repository} with the token. Check that the token can ${access} it, ` +
 				`that ${repository} is the repository's path on ${codeHostName}, and that the address of ${codeHostName} is right. ` +
