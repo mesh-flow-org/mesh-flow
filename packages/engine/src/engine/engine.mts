@@ -7,6 +7,7 @@ import {
 	type Answer,
 	type CallAnswer,
 	type CallMessage,
+	type ConnectorSite,
 	type LoginAnswer,
 	type LoginRequest,
 	type RunStart,
@@ -42,7 +43,8 @@ import { defaultSandboxLayout, type SandboxLayout } from './sandbox-layout.mts'
 import { setUpRuntime } from './set-up-runtime.mts'
 import { settleWithin } from './settle-within.mts'
 import type { SignInState, SignInTarget } from './sign-in-state.mts'
-import { noSignInError, signInName, type SignIns } from './sign-ins.mts'
+import { signInName } from './sign-in-lines.mts'
+import { noSignInError, type SignIns } from './sign-ins.mts'
 import { wakeAt } from './wake-at.mts'
 
 /** How many lines of the runtime's output {@link Engine.output} reads. */
@@ -282,8 +284,7 @@ export class Engine {
 
 	/** The connectors the engine loaded, with each one's session where the connector can tell. */
 	async connectors(abortSignal: AbortSignal): Promise<ShownConnector[]> {
-		const declared = this.#deployment.current()?.manifest.description.sites ?? []
-		return (await this.#connectors?.list(this.#withLifetime(abortSignal), declared)) ?? []
+		return (await this.#connectors?.list(this.#withLifetime(abortSignal), this.#declaredSites())) ?? []
 	}
 
 	/**
@@ -307,8 +308,7 @@ export class Engine {
 	 */
 	async waitForSignIn(target: SignInTarget, abortSignal: AbortSignal): Promise<void> {
 		this.#assertOpen()
-		const declared = this.#deployment.current()?.manifest.description.sites ?? []
-		if (this.#signIns === undefined || !this.#signIns.has(target, declared)) throw noSignInError(target)
+		if (this.#signIns === undefined || !this.#signIns.has(target, this.#declaredSites())) throw noSignInError(target)
 		await this.#signIns.waitFor(target, this.#withLifetime(abortSignal))
 	}
 
@@ -999,14 +999,14 @@ export class Engine {
 		const target: SignInTarget = { connector: request.connector, ...(request.site === undefined ? {} : { site: request.site }) }
 		if (this.#signIns?.has(target, this.get(id).app.sites) !== true) {
 			// Nothing would ever answer it: the run would wait until it's stopped.
-			const what = signInName(target)
-			this.#logRun(id, `Run ${id} needs a sign-in to ${what}, which no connector of this engine does for its app.`)
+			const targetName = signInName(target)
+			this.#logRun(id, `Run ${id} needs a sign-in to ${targetName}, which no connector of this engine does for its app.`)
 			try {
 				await this.#halt(id, this.#cleanupAbortSignal())
 				await this.#fail(
 					id,
 					new Error(
-						`The run needs a sign-in to ${what}, and this engine has no connector ${request.connector} that signs in to it: a site has to be one the app declares.`,
+						`The run needs a sign-in to ${targetName}, and this engine has no connector ${request.connector} that signs in to it: a site has to be one the app declares, or one of the connector's own sites.`,
 					),
 				)
 			} catch (error) {
@@ -1170,6 +1170,11 @@ export class Engine {
 	}
 
 	/** Refuses new work once a shutdown has begun. */
+	/** The sites the deployed app declares, for its sign-ins and its connectors' rows. */
+	#declaredSites(): readonly ConnectorSite[] {
+		return this.#deployment.current()?.manifest.description.sites ?? []
+	}
+
 	#assertOpen(): void {
 		if (this.#lifetime.signal.aborted) throw new EngineError('conflict', 'The engine is shutting down.')
 	}

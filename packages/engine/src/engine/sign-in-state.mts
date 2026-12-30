@@ -10,11 +10,7 @@ export function shownSignInPrompt(prompt: SignInPrompt): ShownSignInPrompt {
 	return { url: prompt.url, code: prompt.code, expiresAt: prompt.expiresAt.toISOString() }
 }
 
-/** What the user signs in to: a connector, and for a connector with a session per site, which site. */
-export interface SignInTarget {
-	readonly connector: string
-	readonly site?: string | undefined
-}
+export type { SignInTarget } from '@mesh-flow/gateway'
 
 /** A sign-in under way, as `mesh-flow show` and `mesh-flow login` show it. */
 export const SignInState = z.object({

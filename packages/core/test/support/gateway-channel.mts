@@ -82,7 +82,8 @@ export function gatewayChannel(
 					slot(id).resolve({ value: resumedAnswer })
 					return
 				}
-				;(site === undefined ? options.signIn?.(connector) : options.signIn?.(connector, site))?.then(
+				const signedIn = site === undefined ? options.signIn?.(connector) : options.signIn?.(connector, site)
+				signedIn?.then(
 					() => {
 						slot(id).resolve({})
 					},

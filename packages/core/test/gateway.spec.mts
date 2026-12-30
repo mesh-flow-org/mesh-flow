@@ -54,8 +54,11 @@ const unlisted = hostToolStub({ name: 'unlisted', input: z.object({}) })
 
 /** Whether the user signed in to `cloud`, for {@link cloudSession}, and how often it was called. */
 const cloud = { signedIn: false, calls: 0 }
-/** The sites of `forge` the user signed in to, for {@link forgeSession}. */
-const forge = { signedInTo: [] as string[] }
+/**
+ * The sites of `forge` the user signed in to, for {@link forgeSession}, how often it was called
+ * per site, and the calls held back until a test lets them go on, by site.
+ */
+const forge = { signedInTo: [] as string[], calls: new Map<string, number>(), held: new Map<string, Promise<void>>() }
 
 /** Started, and never settles until its call is stopped. */
 const neverStarted = vi.fn<(abortSignal: AbortSignal) => void>()
@@ -66,9 +69,13 @@ const hostTools: readonly HostTool[] = [
 		if (!cloud.signedIn) return Promise.reject(new SignInNeededError('cloud'))
 		return Promise.resolve({ session: 'live' })
 	}),
-	hostTool(siteSessionDefinition, ({ site }) => {
-		if (!forge.signedInTo.includes(site)) return Promise.reject(new SignInNeededError('forge', undefined, { site }))
-		return Promise.resolve({ session: site })
+	hostTool(siteSessionDefinition, async ({ site }) => {
+		forge.calls.set(site, (forge.calls.get(site) ?? 0) + 1)
+		const held = forge.held.get(site)
+		forge.held.delete(site)
+		await held
+		if (!forge.signedInTo.includes(site)) throw new SignInNeededError('forge', { site })
+		return { session: site }
 	}),
 	hostTool(neverDefinition, (_input, context) => {
 		neverStarted(context.abortSignal)
@@ -98,6 +105,8 @@ async function withGateway({
 		cloud.signedIn = false
 		cloud.calls = 0
 		forge.signedInTo = []
+		forge.calls.clear()
+		forge.held.clear()
 	})
 	const home = await temporaryDirectory()
 	const credentials = openCredentialStore(path.join(home, 'credentials.json'), keyFile(path.join(home, 'store.key')))
@@ -273,7 +282,7 @@ describe('gateway', () => {
 		expect(cloud.calls).toBe(4)
 	})
 
-	test('waits for a sign-in to each site a host tool needs, apart', async () => {
+	test('waits for a separate sign-in to each site a host tool needs', async () => {
 		// Arrange
 		const signIn = vi.fn((_connector: string, site?: string) => {
 			if (site !== undefined) forge.signedInTo.push(site)
@@ -288,6 +297,39 @@ describe('gateway', () => {
 		// Assert
 		expect(await run.result).toEqual(sites.map((site) => ({ session: site })))
 		expect(signIn.mock.calls).toEqual(sites.map((site) => ['forge', site]))
+	})
+
+	test('waits for the sign-in a call needs, though one to another site was answered while it was on its way', async () => {
+		// Arrange
+		const [first, second] = ['https://forge.example.com', 'https://forge.example.org'] as const
+		const signIn = vi.fn((_connector: string, site?: string) => {
+			if (site !== undefined) forge.signedInTo.push(site)
+			return Promise.resolve()
+		})
+		const { client } = await withGateway({ signIn })
+		const { promise: secondHeld, resolve: letSecondGoOn } = Promise.withResolvers<undefined>()
+		forge.held.set(second, secondHeld)
+
+		// Act
+		const run = await runBody(
+			() =>
+				Promise.all([
+					forgeSession({ site: first }).then((session) => {
+						letSecondGoOn(undefined)
+						return session
+					}),
+					forgeSession({ site: second }),
+				]),
+			{ gateway: client },
+		)
+
+		// Assert
+		expect(await run.result).toEqual([{ session: first }, { session: second }])
+		expect(signIn.mock.calls).toEqual([
+			['forge', first],
+			['forge', second],
+		])
+		expect(forge.calls.get(second)).toBe(2)
 	})
 
 	test('fails a call whose host tool still asks for a sign-in after the user signed in', async () => {

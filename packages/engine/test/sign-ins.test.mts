@@ -222,18 +222,35 @@ describe('sign-ins', () => {
 	test('signs in only to a site the connector names, or one the app declares', () => {
 		// Arrange
 		const { signIn } = approvableSignIn()
-		const signIns = testSignIns({ connectors: [{ name: 'forge', signIn, sites: ['https://forge.example.com'] }] })
-		const declared = [{ connector: 'forge', url: 'https://forge.example.org' }]
+		const ownSite = 'https://forge.example.com'
+		const declaredSite = 'https://forge.example.org'
+		const signIns = testSignIns({ connectors: [{ name: 'forge', signIn, sites: [ownSite] }] })
+		const declared = [{ connector: 'forge', url: declaredSite }]
 
 		// Act
-		const own = signIns.has({ connector: 'forge', site: 'https://forge.example.com' })
-		const declaredByApp = signIns.has({ connector: 'forge', site: 'https://forge.example.org' }, declared)
-		const undeclared = signIns.has({ connector: 'forge', site: 'https://forge.example.org' })
-		const ofAnother = signIns.has({ connector: 'forge', site: 'https://forge.example.org' }, [
-			{ connector: 'tracker', url: 'https://forge.example.org' },
-		])
+		const own = signIns.has({ connector: 'forge', site: ownSite })
+		const declaredByApp = signIns.has({ connector: 'forge', site: declaredSite }, declared)
+		const undeclared = signIns.has({ connector: 'forge', site: declaredSite })
+		const ofAnother = signIns.has({ connector: 'forge', site: declaredSite }, [{ connector: 'tracker', url: declaredSite }])
 
 		// Assert
 		expect([own, declaredByApp, undeclared, ofAnother]).toEqual([true, true, false, false])
+	})
+
+	test('still signs in to a site the deployed app dropped while a run of an earlier version waits for it', async ({ abortSignal }) => {
+		// Arrange
+		const { signIn, approve } = approvableSignIn()
+		const signIns = testSignIns({ connectors: [{ name: 'forge', signIn }] })
+		const dropped = { connector: 'forge', site: 'https://forge.example.org' }
+		const runWaits = signIns.waitFor(dropped, abortSignal)
+
+		// Act
+		const whileUnderWay = signIns.has(dropped)
+		approve()
+		await runWaits
+		const afterwards = signIns.has(dropped)
+
+		// Assert
+		expect([whileUnderWay, afterwards]).toEqual([true, false])
 	})
 })

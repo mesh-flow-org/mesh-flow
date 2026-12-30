@@ -7,7 +7,7 @@ import type { LoadedConnector } from '../connectors/load-connectors.mts'
 import { ControlError, type ControlClient } from '../control/control-client.mts'
 import { signInFailedLine, signInPromptMessage } from '../engine/sign-in-lines.mts'
 import { shownSignInPrompt, type SignInTarget } from '../engine/sign-in-state.mts'
-import { signInName } from '../engine/sign-ins.mts'
+import { signInName } from '../engine/sign-in-lines.mts'
 
 /** How long `mesh-flow login` waits for the approval: longer than a device code lasts. */
 const loginTimeout = duration.of('15m')
@@ -53,7 +53,7 @@ export function addLoginCommand(program: Command, options: LoginCommandOptions):
 		.argument('[site]', 'for a connector with a session per site, which one, such as https://gitlab.example.com')
 		.action(async (connector: string, site: string | undefined) => {
 			const target: SignInTarget = { connector, ...(site === undefined ? {} : { site: siteOf(site) }) }
-			const what = signInName(target)
+			const targetName = signInName(target)
 			const stop = new AbortController()
 			const interrupt = () => {
 				stop.abort(new Error('Stopped waiting for the sign-in.'))
@@ -63,7 +63,7 @@ export function addLoginCommand(program: Command, options: LoginCommandOptions):
 				const abortSignal = AbortSignal.any([stop.signal, loginTimeout.toAbortSignal()])
 				const joined = await signInThroughEngine(options.engine(), target, log, abortSignal)
 				if (!joined) await signInHere(options, target, log, abortSignal)
-				log(`Signed in to ${what}.`)
+				log(`Signed in to ${targetName}.`)
 			} finally {
 				process.off('SIGINT', interrupt)
 			}
@@ -87,7 +87,7 @@ async function signInThroughEngine(
 	log: (line: string) => void,
 	abortSignal: AbortSignal,
 ): Promise<boolean> {
-	const what = signInName(target)
+	const targetName = signInName(target)
 	try {
 		await engine.signIns(abortSignal)
 	} catch (error) {
@@ -99,7 +99,7 @@ async function signInThroughEngine(
 		(error: unknown) => {
 			if (!(error instanceof ControlError) || error.status !== notFoundStatus) throw error
 			log(
-				`The engine that serves doesn't sign in to ${what}; signing in here. Restart it to load the connector, or deploy the app that declares the site.`,
+				`The engine that serves doesn't sign in to ${targetName}; signing in here. Restart it to load the connector, or deploy the app that declares the site.`,
 			)
 			return false
 		},
@@ -119,9 +119,9 @@ async function signInThroughEngine(
 		const prompt = signIn?.prompt
 		if (prompt !== undefined && prompt.code !== shownCode) {
 			shownCode = prompt.code
-			log(signInPromptMessage(what, prompt))
+			log(signInPromptMessage(targetName, prompt))
 		}
-		if (signIn?.error !== undefined && signIn.error !== shownError) log(signInFailedLine(what, signIn.error))
+		if (signIn?.error !== undefined && signIn.error !== shownError) log(signInFailedLine(targetName, signIn.error))
 		shownError = signIn?.error
 	}
 }
