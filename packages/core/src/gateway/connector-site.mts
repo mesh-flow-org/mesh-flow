@@ -27,8 +27,8 @@ export interface ConnectorSiteOptions {
  *
  * @example
  * ```ts
- * export function connect(url: string, options: ConnectOptions = {}): Connection {
- * 	const site = connectorSite('gitlab', url, options)
+ * export function connect({ url, clientId }: ConnectOptions): Connection {
+ * 	const site = connectorSite('gitlab', url, clientId === undefined ? {} : { clientId })
  * 	return connectionTo(site.url)
  * }
  * ```

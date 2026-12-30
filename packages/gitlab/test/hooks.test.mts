@@ -119,6 +119,11 @@ describe('hooks', () => {
 		expect(url).toBe('https://gitlab.example.com')
 	})
 
+	test('refuses gitlab.com, whose events come from gitlab.public', () => {
+		// Act and assert
+		expect(() => connect({ url: 'https://gitlab.com' })).toThrow('Use gitlab.public for https://gitlab.com, not gitlab.connect.')
+	})
+
 	test('takes a pipeline event of the status asked for', () => {
 		// Arrange
 		const failed = { object_kind: 'pipeline', project, object_attributes: { id: 5, ref: 'main', sha: 'a'.repeat(40), status: 'failed' } }

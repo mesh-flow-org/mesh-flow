@@ -38,17 +38,23 @@ describe('the connector', () => {
 		expect(after?.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'gitlab/example.com_8443/-/gitlab/token' }])
 	})
 
-	test("asks for no token for gitlab.public, as gitlab.com signs in with mesh-flow's own client ID", async ({ abortSignal }) => {
+	test("asks for no token for gitlab.com, which signs in with mesh-flow's own client ID, also where the app declares it", async ({
+		abortSignal,
+	}) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const credentials = openCredentialStore(path.join(directory, 'credentials.json'), {
 			where: 'test',
 			read: async () => testKey,
 		})
+		const declaringGitlabCom = [{ connector: 'gitlab', url: 'https://gitlab.com' }]
+
 		// Act
 		const missing = await connector.missingSettings?.({ directory, credentials, sites: [] }, abortSignal)
+		const declared = await connector.missingSettings?.({ directory, credentials, sites: declaringGitlabCom }, abortSignal)
 
 		// Assert
 		expect(missing).toEqual([])
+		expect(declared).toEqual([])
 	})
 })

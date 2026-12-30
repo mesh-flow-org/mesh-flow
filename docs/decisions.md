@@ -270,6 +270,12 @@ Came out of building `@mesh-flow/engine` in November 2026; its
   refresh token. A token stays for a GitLab without an OAuth application, such as one older than
   17.3. Borrowing another tool's OAuth application, such as GitLab CLI's, was rejected: its users
   approve that tool, not mesh-flow, and its owners can change or end it.
+- **An OAuth application of your own, or a token, for gitlab.com** (`gitlab.connect({ url:
+  'https://gitlab.com', clientId })`, a `gitlabComClientId` option, `gitlab/gitlab.com/token`).
+  Rejected in December 2026: there is no reason to run your own application on the public GitLab.
+  gitlab.com is reached only through `gitlab.public`, which always signs in with mesh-flow's own
+  application; `gitlab.connect` refuses gitlab.com, and a site of a connector's own goes by the
+  connector, whatever an app declares for it.
 - **A provider key that isn't tied to where it goes, or is tied to the whole base URL.**
   Rejected (#67): untied, a reviewed change to a base URL in git would send every user's existing
   key to the new server. Tied to the full base URL, moving a proxy's path on the same server would

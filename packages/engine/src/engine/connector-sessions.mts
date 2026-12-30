@@ -74,9 +74,13 @@ export function connectorSessionsOf(
 		const sites = sitesOf(connector, declared)
 		if (sites.length > 0) {
 			const shownSites = await Promise.all(sites.map((site) => shownSite(connector, site, abortSignal)))
-			// A site of the connector's own that the app doesn't use, such as gitlab.com, only shows once signed in to.
-			const used = shownSites.filter((site) => declaredFor(name, declared).has(site.url) || site.session?.status === 'signed-in')
-			return used.length > 0 ? { ...listed, sites: used } : listed
+			const declaredUrls = declaredFor(name, declared)
+			// A site of the connector's own that the app doesn't declare, such as gitlab.com, shows once
+			// signed in to, or when its session can't be read, so a problem with it isn't hidden.
+			const declaredOrSignedIn = shownSites.filter(
+				(site) => declaredUrls.has(site.url) || (site.session !== undefined && site.session.status !== 'sign-in-needed'),
+			)
+			return declaredOrSignedIn.length > 0 ? { ...listed, sites: declaredOrSignedIn } : listed
 		}
 		if (signIn === undefined || session === undefined) return listed
 		return { ...listed, session: await shownSession(name, session, abortSignal) }
@@ -93,10 +97,14 @@ export function connectorSessionsOf(
 	})
 }
 
-/** The sites of `connector`: its own, then those `declared` for it, each once. A site the app declares goes by its declaration. */
+/**
+ * The sites of `connector`: its own, then those `declared` for it, each once. A site of the
+ * connector's own goes by the connector, whatever the app declares.
+ */
 function sitesOf({ name, sites = [] }: SessionConnector, declared: readonly ConnectorSite[]): Site[] {
 	const ofApp = declared.flatMap(({ connector, ...site }) => (connector === name ? [site] : []))
-	return [...new Map([...sites, ...ofApp].map((site) => [site.url, site] as const)).values()]
+	const own = new Set(sites.map(({ url }) => url))
+	return [...sites, ...ofApp.filter(({ url }) => !own.has(url))]
 }
 
 /** The URLs of the sites `declared` for the connector `name`. */

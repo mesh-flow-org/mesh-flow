@@ -543,10 +543,10 @@ export interface ConnectOptions {
 }
 
 /**
- * Connects workflow code to the GitLab at `options.url`, such as a GitLab of your own: what a workflow does
- * there goes through the connection it gives. The URL is config in code, not a setting: the app's
- * build lists it, and a run's host tools reach this GitLab and the others the app connects to, and
- * no other. With a `clientId`, the user signs in to it: a run that needs it and finds no session
+ * Connects workflow code to the GitLab at `options.url`, such as a GitLab of your own: what a
+ * workflow does there goes through the connection it gives. The URL is config in code, not a
+ * setting: the app's build lists it, and a run's host tools reach this GitLab and the others the app
+ * connects to, and no other. With a `clientId`, the user signs in to it: a run that needs it and finds no session
  * waits for the sign-in, and the UI says where to sign in, as for AWS. Without one, `mesh-flow
  * deploy` and the UI ask for its token. Connect once, in a module of the workflow repository's own,
  * and import the connection where it's used. Connecting twice to one GitLab gives connections to

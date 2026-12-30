@@ -10,9 +10,7 @@ import { searchHostTools } from './search-tools.mts'
 import { readOauthSession } from './oauth-session.mts'
 import { siteAccess, tokenCredentialOf } from './site-access.mts'
 
-/**
- * What the GitLab host tools run on: `credentials` keeps a renewed sign-in session.
- */
+/** What the GitLab host tools run on: `credentials` keeps a renewed sign-in session. */
 export interface GitlabHostOptions extends GitlabApiOptions, GitRemoteOptions {}
 
 /**
@@ -92,11 +90,13 @@ export function gitlabConnectorHost(options: GitlabConnectorOptions = {}): Conne
 			const expiresAt = new Date(session.expiresAt)
 			return expiresAt > now() ? { status: 'signed-in', expiresAt } : { status: 'sign-in-needed' }
 		},
-		// A token per site the app connects to without a client ID: one with a client ID signs in, as gitlab.com does.
+		// A token per site the app connects to without a client ID: one with a client ID signs in, as gitlab.com always does.
 		missingSettings: ({ credentials, sites }, abortSignal) =>
 			missingCredentials(
 				credentials,
-				sites.filter((site) => site.clientId === undefined).map((site) => ({ name: tokenCredentialOf(site.url) })),
+				sites
+					.filter((site) => site.url !== gitlabComUrl && site.clientId === undefined)
+					.map((site) => ({ name: tokenCredentialOf(site.url) })),
 				abortSignal,
 			),
 	})
