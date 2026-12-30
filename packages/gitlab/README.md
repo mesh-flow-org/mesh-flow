@@ -45,7 +45,7 @@ mesh-flow login gitlab https://gitlab.example.com
 
 The client ID is the application ID of an OAuth application on that GitLab, which an admin registers once for the team, or you register under your own profile: not confidential, with the `api` scope and the device authorization grant. The device sign-in needs GitLab 17.3 or later. An application ID isn't a secret, so it lives in git with the URL. The session goes to the credential store under `gitlab/<host>/session`, and is renewed with its refresh token before it runs out; once GitLab ends it, the next run that needs it waits for a sign-in again.
 
-`gitlab.public` signs in with mesh-flow's own OAuth application on gitlab.com, once a run first needs it. gitlab.com always signs in with that application. To list gitlab.com in the app's settings before a run needs it, so you can sign in up front, connect to it: `gitlab.connect({ url: 'https://gitlab.com' })`.
+`gitlab.public` signs in with mesh-flow's own OAuth application on gitlab.com, once a run first needs it. To sign in up front, run `mesh-flow login gitlab https://gitlab.com`. `gitlab.public` is the only way to gitlab.com: `gitlab.connect` refuses it.
 
 ### Tokens
 
