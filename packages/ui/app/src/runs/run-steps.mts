@@ -54,15 +54,45 @@ const framing = new Set(['workflow', 'in-dependency-order'])
 
 /** One attempt of a run, which a restart adds: its steps, and whether it is the run's current one. */
 export interface Attempt {
-	/** The attempt's id, the part of its events' ids before the `-`. */
+	/**
+	 * The attempt's id: the part of its events' ids before the first `-`, or, for a restart whose
+	 * attempt sent nothing, the restart note's id.
+	 */
 	readonly id: string
 	readonly current: boolean
 	readonly steps: readonly Step[]
 }
 
-/** The attempt an event belongs to: its id up to the first `-`, as the runtime numbers them. */
+/** The attempt an event's id names: its id up to the first `-`, as the runtime numbers them. */
 function attemptOf(event: RunEvent): string {
 	return event.id.split('-', 1)[0] ?? event.id
+}
+
+/** An event, with the attempt it belongs to. */
+interface EventInAttempt {
+	readonly attempt: string
+	readonly event: RunEvent
+}
+
+/**
+ * Each event with the attempt it belongs to, in order. A `run-restarted` note comes from the engine,
+ * not the runtime, so its id names no attempt. It belongs to the attempt that follows it. While that
+ * attempt has sent nothing, or never will because the run was restarted again, the note is an
+ * attempt of its own.
+ */
+function withAttempts(events: readonly RunEvent[]): EventInAttempt[] {
+	return events
+		.reduceRight<EventInAttempt[]>((later, event) => {
+			if (event.type !== 'run-restarted') {
+				later.push({ attempt: attemptOf(event), event })
+				return later
+			}
+			const next = later.at(-1)
+			const nextSentNothing = next === undefined || next.event.type === 'run-restarted'
+			later.push({ attempt: nextSentNothing ? event.id : next.attempt, event })
+			return later
+		}, [])
+		.toReversed()
 }
 
 /** Statuses in which none of a run's steps go on: it's over, or can only be restarted. */
@@ -75,15 +105,14 @@ const overStatuses: ReadonlySet<RunStatus> = new Set(['succeeded', 'failed', 'st
  * isn't over.
  */
 export function attemptsOf(events: readonly RunEvent[], status: RunStatus): Attempt[] {
-	const byAttempt = Map.groupBy(events, attemptOf)
-	const latest = events.at(-1)
-	const current = latest === undefined || status === 'starting' ? undefined : attemptOf(latest)
+	const eventsInAttempts = withAttempts(events)
+	const byAttempt = Map.groupBy(eventsInAttempts, ({ attempt }) => attempt)
+	const current = status === 'starting' ? undefined : eventsInAttempts.at(-1)?.attempt
 	const over = overStatuses.has(status)
-	return [...byAttempt].map(([id, attemptEvents]) => ({
-		id,
-		current: id === current,
-		steps: stepsOf(attemptEvents, over || id !== current),
-	}))
+	return [...byAttempt].map(([id, inAttempt]) => {
+		const attemptEvents = inAttempt.map(({ event }) => event)
+		return { id, current: id === current, steps: stepsOf(attemptEvents, over || id !== current) }
+	})
 }
 
 /**

@@ -49,10 +49,12 @@ export const StepBar = component<StepBarOptions>({
 
 		const callDetails = (call: Call | undefined) => {
 			if (call === undefined) return []
-			return [detail('Input', call.input), detail('Result', call.result), detail('Error', call.error)]
+			return [detail('Input', call.input), detail('Result', call.result), detail('Error', call.error)].filter(
+				(shownDetail) => shownDetail !== undefined,
+			)
 		}
 
-		const remembered = (id: string, otherwise: boolean, classes: CssClass[], children: (HTMLElement | undefined)[]) => {
+		const remembered = (id: string, otherwise: boolean, classes: CssClass[], children: HTMLElement[]) => {
 			const details = element('details', {
 				classes,
 				open: open.isOpen(id, otherwise),
@@ -67,18 +69,28 @@ export const StepBar = component<StepBarOptions>({
 		}
 
 		const chip = (call: Call, id: string) => {
-			const genericChip = () =>
-				remembered(
+			const genericChip = () => {
+				const label = `${call.title} · ${statusLabel(call.status)}`
+				const details = callDetails(call)
+				// With nothing to open, a chip is only its label.
+				if (details.length === 0)
+					return element('span', {
+						classes: [styles.chip, styles.label],
+						textContent: label,
+					})
+				return remembered(
 					id,
 					false,
 					[styles.chip],
 					[
 						element('summary', {
-							textContent: `${call.title} · ${statusLabel(call.status)}`,
+							classes: styles.label,
+							textContent: label,
 						}),
-						...callDetails(call),
+						...details,
 					],
 				)
+			}
 			const shown = views.viewOf(id, call)
 			if (shown === undefined) return genericChip()
 			const view = create(CaptionedView, {
@@ -120,30 +132,41 @@ export const StepBar = component<StepBarOptions>({
 
 		// A poll's bar is a wait to the reader, whatever it looked at.
 		const shownKind = choice(step.kind === 'poll', 'wait', step.kind)
-		const genericBar = () =>
-			remembered(
-				step.id,
-				latest || step.status === 'failed',
-				[styles.bar, cssClass(step.status === 'failed', styles.failed)],
-				[
-					element('summary', {
-						children: [
-							element('span', {
-								classes: styles.title,
-								textContent: step.title,
-							}),
-							element('span', {
-								classes: styles.meta,
-								textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
-							}),
-						],
-					}),
-					element('div', {
-						classes: styles.body,
-						children: [...callDetails(step.call), ...step.stream.map(streamItem), ...innerBars()],
-					}),
-				],
-			)
+		const genericBar = () => {
+			const barClasses = [styles.bar, cssClass(step.status === 'failed', styles.failed)]
+			const headingParts = [
+				element('span', {
+					classes: styles.title,
+					textContent: step.title,
+				}),
+				element('span', {
+					classes: styles.meta,
+					textContent: `${shownKind} · ${statusLabel(step.status)} · ${shownTime(step.at)}`,
+				}),
+			]
+			const body = [...callDetails(step.call), ...step.stream.map(streamItem), ...innerBars()]
+			// With nothing to open, such as a note, a bar is only its heading.
+			if (body.length === 0)
+				return element('div', {
+					classes: barClasses,
+					children: [
+						element('div', {
+							classes: styles.heading,
+							children: headingParts,
+						}),
+					],
+				})
+			return remembered(step.id, latest || step.status === 'failed', barClasses, [
+				element('summary', {
+					classes: styles.heading,
+					children: headingParts,
+				}),
+				element('div', {
+					classes: styles.body,
+					children: body,
+				}),
+			])
+		}
 
 		const shown = step.call === undefined ? undefined : views.viewOf(step.id, step.call)
 		if (shown === undefined) {
