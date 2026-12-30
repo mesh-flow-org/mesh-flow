@@ -86,9 +86,9 @@ async function requestPipeline(client: GitlabClient, project: string, sha: strin
 /** The host halves of the pipeline and package tools. */
 export function pipelineHostTools(api: ApiClient): HostTool[] {
 	return [
-		hostTool(pipelineOnCommit, async ({ repository, sha, ref, mergeRequest }, context) => {
+		hostTool(pipelineOnCommit, async ({ site, repository, sha, ref, mergeRequest }, context) => {
 			if (isNoCommit(sha)) return { status: 'pending' as const, failures: [] }
-			const client = await api(context)
+			const client = await api(context, site)
 			const project = projectSegment(repository)
 			const latest = await latestPipeline(client, project, { sha, ref, mergeRequest })
 			if (latest === undefined) return { status: 'none' as const, failures: [] }
@@ -114,8 +114,8 @@ export function pipelineHostTools(api: ApiClient): HostTool[] {
 			return { status, failures: findings, pipeline }
 		}),
 
-		hostTool(pipelinePackages, async ({ repository, pipeline, type }, context) => {
-			const client = await api(context)
+		hostTool(pipelinePackages, async ({ site, repository, pipeline, type }, context) => {
+			const client = await api(context, site)
 			const ofPipeline = async (status?: string) => {
 				const query = { package_type: type, order_by: 'created_at', sort: 'desc', ...(status === undefined ? {} : { status }) }
 				const packages = await client.all(`${projectSegment(repository)}/packages`, ApiPackage, query)

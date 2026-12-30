@@ -25,6 +25,7 @@ const description: WorkflowsDescription = {
 	workflows: [{ name: 'greet', parameters: { type: 'object' } }],
 	triggers: [{ kind: 'user', id: 'greet', workflow: 'greet' }],
 	tools: [],
+	sites: [],
 	providers: [],
 	models: [],
 	ui: {},

@@ -47,6 +47,7 @@ export { missingCredentials, type WantedCredential } from '../settings/missing-c
 export { MissingSetting, SettingFix } from '../settings/missing-setting.mts'
 export type { ConnectorSession } from '../tools/connector-session.mts'
 export type { ConnectorSignIn, ConnectorSignInContext, SignInPrompt } from '../tools/connector-sign-in.mts'
+export { declaredSite } from '../tools/declared-site.mts'
 export {
 	connectorHost,
 	hostTool,

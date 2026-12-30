@@ -29,6 +29,7 @@ function record(status: RunRecord['status'], usage: Pick<RunRecord, 'usage' | 'l
 			sandbox: { image: 'node:26-slim', cpus: 1, memoryMb: 512 },
 			tools: [],
 			registries: [],
+			sites: [],
 			providers: [],
 		},
 		status,

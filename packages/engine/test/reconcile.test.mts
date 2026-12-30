@@ -31,7 +31,7 @@ function run(id: string, status: RunStatus, sandbox?: string, backend: BackendNa
 		id,
 		workflow: 'develop',
 		trigger: { kind: 'user', id: 'develop' },
-		app: { version: '0123456789ab', entry: 'main.mjs', sandbox: specification, tools: [], registries: [], providers: [] },
+		app: { version: '0123456789ab', entry: 'main.mjs', sandbox: specification, tools: [], registries: [], sites: [], providers: [] },
 		status,
 		cursor: 0,
 		pending: [],

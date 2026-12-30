@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { definedHostTools, gatewayClient, runWorkflow, workflow, type RunChannel, type RunOutcome } from '@mesh-flow/core'
+import { definedHostTools, definedSites, gatewayClient, runWorkflow, workflow, type RunChannel, type RunOutcome } from '@mesh-flow/core'
 import type { Gateway } from '@mesh-flow/gateway'
 import type { Answer, RuntimeMessage } from '@mesh-flow/protocol'
 import { temporaryDirectory } from '@mesh-flow/test-support'
@@ -34,9 +34,9 @@ export function askedForInput(messages: readonly RuntimeMessage[]): boolean {
 }
 
 /**
- * Runs `body` as a workflow with its host tools on `gateway`, on a channel that answers every
- * wake at once, so a polling loop runs on, and every `input` request with the next of `inputs`.
- * The run is stopped when the test ends.
+ * Runs `body` as a workflow with its host tools on `gateway`, reaching the connector sites its
+ * modules declared, on a channel that answers every wake at once, so a polling loop runs on, and
+ * every `input` request with the next of `inputs`. The run is stopped when the test ends.
  */
 export async function runOnGateway<Result>(
 	gateway: Gateway,
@@ -82,7 +82,7 @@ export async function runOnGateway<Result>(
 		},
 	}
 	const runId = `run-${String(Date.now())}`
-	const grant = await gateway.openRun(runId, { tools: definedHostTools() }, controller.signal)
+	const grant = await gateway.openRun(runId, { tools: definedHostTools(), sites: definedSites() }, controller.signal)
 	const { promise: result, resolve, reject } = Promise.withResolvers<Result>()
 	result.catch(() => undefined)
 	const definition = workflow('test', async ({ abortSignal }) => {

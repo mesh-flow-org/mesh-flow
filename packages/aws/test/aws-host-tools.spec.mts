@@ -26,7 +26,7 @@ async function setUp() {
 	for (const [name, value] of Object.entries(settings)) await credentials.set(name, value, abortSignal)
 	const aws = await fakeAws(now, {})
 	const tools = new Map(awsHostTools(openAwsSession({ credentials, endpoints: aws.endpoints, now })).map((tool) => [tool.name, tool]))
-	const context: HostToolContext = { abortSignal, credentials, runId: 'run-1', log: () => undefined }
+	const context: HostToolContext = { abortSignal, credentials, runId: 'run-1', sites: [], log: () => undefined }
 	const signInUser = () =>
 		signIn({ credentials, show: () => undefined, abortSignal }, { endpoints: aws.endpoints, now, wait: () => Promise.resolve() })
 	return { tools, context, signInUser }

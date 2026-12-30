@@ -14,9 +14,13 @@ const segmentPattern = /^(?!\.\.?$)[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}$/
  * import { succeed, workflow } from '@mesh-flow/core'
  * import { gitlab } from '@mesh-flow/gitlab'
  * import { developer } from '../agents.mts'
+ * import { companyGitlab } from '../utils/gitlab/hosts.mts'
  *
  * export const fix = workflow('fix', { repository: gitlab.ProjectPath, ...JiraIssueParameters }, async ({ parameters }) => {
- * 	const repository = await gitlab.checkout({ repository: parameters.repository, branch: `fix/${parameters.key.toLowerCase()}` })
+ * 	const repository = await companyGitlab.checkout({
+ * 		repository: parameters.repository,
+ * 		branch: `fix/${parameters.key.toLowerCase()}`,
+ * 	})
  * 	await developer.loop`Fix ${parameters.key} in ${repository}, then ${succeed()}.`
  * })
  * ```
@@ -36,10 +40,11 @@ export function sameProjectPath(one: string, other: string): boolean {
 }
 
 /**
- * What a checkout's `origin` is set to. The sandbox never fetches from it, since clones and pushes
- * go through the host, so it names the project rather than a URL, which only the host knows.
+ * What a checkout's `origin` is set to: the site's key and the project's path. The sandbox never
+ * fetches from it, since clones and pushes go through the host, so it names the project rather than
+ * a URL, and a checkout of a project on another GitLab is never taken for this one.
  */
-export function gitlabRemoteName(project: ProjectPath): string {
+export function gitlabRemoteName(siteKey: string, project: ProjectPath): string {
 	// GitLab ignores case in paths: a checkout of `Team/Api` is one of `team/api`.
-	return `gitlab:${project.toLowerCase()}`
+	return `gitlab:${siteKey}/${project.toLowerCase()}`
 }

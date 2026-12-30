@@ -14,7 +14,7 @@ packages together while on alpha: alphas may break each other. Setting up an app
 
 ## Usage
 
-Everything takes a checkout by where it is on disk, `{ directory }`, which a connector's checkout is, such as `gitlab.checkout`'s:
+Everything takes a checkout by where it is on disk, `{ directory }`, which a connector's checkout is, such as a GitLab connection's `checkout` gives:
 
 ```ts
 // workflows/develop.mts
@@ -29,7 +29,7 @@ declare const developer: Agent
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
 	await dotnet.requireSdk()
 	const story = await jira.collect(parameters.key)
-	const repository = await gitlab.checkout({ repository: 'team/backend/api', branch: `feature/${story.key}` })
+	const repository = await gitlab.public.checkout({ repository: 'team/backend/api', branch: `feature/${story.key}` })
 	await dotnet.updatePackages(repository, [{ name: 'Team.Contracts', version: '2.4.0' }])
 	const dependencies = await dotnet.installDependencies(repository)
 
@@ -67,7 +67,7 @@ await developer.loop`
 
 ### Packages
 
-`dotnet.updatePackages(repository, packages)` moves each project that references one of `packages` directly to its version, with `dotnet add package`, which writes `Directory.Packages.props` under central package management. A reference already at the version is left alone, so a rerun changes nothing; it resolves to what it changed, `{ project, name, from, to }` each. It takes what `gitlab.publishedPackages` resolves to, and `{ target }` as the checks do.
+`dotnet.updatePackages(repository, packages)` moves each project that references one of `packages` directly to its version, with `dotnet add package`, which writes `Directory.Packages.props` under central package management. A reference already at the version is left alone, so a rerun changes nothing; it resolves to what it changed, `{ project, name, from, to }` each. It takes what a GitLab connection's `publishedPackages` resolves to, and `{ target }` as the checks do.
 
 ### Restoring from nuget.org
 

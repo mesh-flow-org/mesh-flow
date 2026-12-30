@@ -17,6 +17,7 @@ export {
 export { appSourceMapMarker } from '../app-source-map.mts'
 export { BuildNetworkRule, buildNetworkDecision, type BuildNetworkDecision, type BuildNetworkRefusal } from '../build-network.mts'
 export { ConnectorName } from '../connector-name.mts'
+export { ConnectorSite, SiteUrl } from '../connector-site.mts'
 export {
 	CallAnswer,
 	CallMessage,

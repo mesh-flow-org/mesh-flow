@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { defaultFetchRetry, type FetchRetryOptions } from '@mesh-flow/gateway'
+import { connect } from '../../src/connection.mts'
 import { gitlabHostTools } from '../../src/host/connector.mts'
 import type { Repository } from '../../src/repository/repository.mts'
 import { fakeGitlab } from './fake-gitlab.mts'
@@ -27,7 +28,10 @@ export const firstMergeRequest = 1
 /** How soon a run that stopped has to settle. */
 export const promptly = duration.of('1s')
 
-/** A fake GitLab, a local remote standing in for its git side, and a gateway with the connector's host tools on them. */
+/**
+ * A fake GitLab, a local remote standing in for its git side, a gateway with the connector's host
+ * tools on them, and the workflow's connection to the fake, which the app's runs then reach.
+ */
 export async function connectedGitlab(retry: FetchRetryOptions = defaultFetchRetry) {
 	const api = await fakeGitlab()
 	const remote = await localRemote()
@@ -36,7 +40,7 @@ export async function connectedGitlab(retry: FetchRetryOptions = defaultFetchRet
 		api.url,
 	)
 	api.project(projectPath, { description: 'The backend API' })
-	return { api, remote, gateway }
+	return { api, remote, gateway, gitlab: connect(api.url) }
 }
 
 /** Changes the checkout's `login.txt`, the file the tests' fixes touch. */

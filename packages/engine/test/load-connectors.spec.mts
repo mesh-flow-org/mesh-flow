@@ -62,6 +62,7 @@ describe('loadConnectors', () => {
 			abortSignal: new AbortController().signal,
 			credentials: { get: () => Promise.resolve(undefined) },
 			runId: 'run-1',
+			sites: [],
 			log: () => undefined,
 		}
 		await expect(loaded[0]?.tools[0]?.run({}, context)).resolves.toBe(path.join(directory, 'github'))
@@ -117,7 +118,7 @@ describe('loadConnectors', () => {
 		// Act
 		const [cloud] = await loadConnectors({ connectors: [{ package: 'cloud' }], from, directory, credentials })
 		const where = await cloud?.registries?.({ registry, path: '/npm/left-pad' }, abortSignal)
-		const missing = await cloud?.missingSettings?.(abortSignal)
+		const missing = await cloud?.missingSettings?.([], abortSignal)
 
 		// Assert
 		expect(where).toEqual({ url: 'https://packages.cloud.example/npm/left-pad', headers: { authorization: 'Bearer cloud-token' } })
@@ -139,7 +140,7 @@ describe('loadConnectors', () => {
 
 		// Act
 		const [wiki] = await loadConnectors({ connectors: [{ package: 'wiki' }], from, directory, credentials })
-		const missing = await wiki?.missingSettings?.(abortSignal)
+		const missing = await wiki?.missingSettings?.([], abortSignal)
 
 		// Assert
 		expect(missing).toEqual([])
@@ -179,7 +180,7 @@ export const connector = {
 			directory: await temporaryDirectory(),
 			credentials: await credentialStore(),
 		})
-		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1', log: () => undefined }
+		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1', sites: [], log: () => undefined }
 
 		// Act
 		const fetching = cloud?.tools[0]?.run({}, context)
@@ -248,7 +249,7 @@ export const connector = {
 			directory: await temporaryDirectory(),
 			credentials: await credentialStore(),
 		})
-		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1', log: () => undefined }
+		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1', sites: [], log: () => undefined }
 
 		// Act
 		const searching = tracker?.tools[0]?.run({}, context)
@@ -304,7 +305,7 @@ export const connector = {
 		})
 		const changes: string[] = []
 		cloud?.onSessionChange?.(() => changes.push('changed'), abortSignal)
-		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1', log: () => undefined }
+		const context = { abortSignal, credentials: { get: () => Promise.resolve(undefined) }, runId: 'run-1', sites: [], log: () => undefined }
 
 		// Act
 		const before = await cloud?.session?.(abortSignal)

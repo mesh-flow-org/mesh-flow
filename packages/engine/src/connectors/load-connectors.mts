@@ -69,8 +69,11 @@ export interface LoadedConnector {
 	readonly onSessionChange?: (listener: () => void, abortSignal: AbortSignal) => void
 	/** How the gateway reaches the connector's package registries, when it has any. */
 	readonly registries?: ResolveRegistryTarget
-	/** The settings the connector still needs, each a line that says how to set it, and what sets it. */
-	readonly missingSettings?: (abortSignal: AbortSignal) => Promise<MissingSetting[]>
+	/**
+	 * The settings the connector still needs for an app that reaches `sites` of it, the URLs its code
+	 * declares: each a line that says how to set it, and what sets it.
+	 */
+	readonly missingSettings?: (sites: readonly string[], abortSignal: AbortSignal) => Promise<MissingSetting[]>
 }
 
 /** What `loadConnectors` takes. */
@@ -98,12 +101,13 @@ export async function loadConnectors(options: LoadConnectorsOptions): Promise<Lo
 		await mkdir(directory, { recursive: true, mode: 0o700 })
 		const credentials = connectorCredentials(options.credentials, host.name)
 		const hostOptions = { directory, credentials }
-		const settingsCheckOptions: MissingSettingsOptions = {
+		const settingsCheckOptions = (sites: readonly string[]): MissingSettingsOptions => ({
 			directory,
 			credentials: Object.freeze({
 				get: (credential: string, abortSignal: AbortSignal) => options.credentials.get(credential, abortSignal),
 			}),
-		}
+			sites,
+		})
 		const signInCount = { finished: 0 }
 		const sessionChanges = fanOut<undefined>()
 		const ownSignIns: OwnSignIns = {
@@ -138,8 +142,8 @@ export async function loadConnectors(options: LoadConnectorsOptions): Promise<Lo
 			...(missingSettings === undefined
 				? {}
 				: {
-						missingSettings: async (abortSignal: AbortSignal) =>
-							checkedMissingSettings(host.name, await missingSettings(settingsCheckOptions, abortSignal)),
+						missingSettings: async (sites: readonly string[], abortSignal: AbortSignal) =>
+							checkedMissingSettings(host.name, await missingSettings(settingsCheckOptions(sites), abortSignal)),
 					}),
 		})
 	}

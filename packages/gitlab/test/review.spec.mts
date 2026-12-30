@@ -1,10 +1,6 @@
 import { signed } from '@mesh-flow/code-repository/host'
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test } from 'vitest'
-import { reply } from '../src/merge-request/reply.mts'
-import { review } from '../src/merge-request/review.mts'
-import { triage } from '../src/merge-request/triage.mts'
-import { checkout } from '../src/repository/repository.mts'
 import type { ReviewItem } from '../src/tools/merge-request-tools.mts'
 import { branch, connectedGitlab, projectPath, promptly } from './support/connected-gitlab.mts'
 import type { FakeNote } from './support/fake-gitlab.mts'
@@ -23,7 +19,7 @@ function eyesKeyOf(note: FakeNote): string {
 describe('review', () => {
 	test("hands reviewers' notes to the handler with 👀 and a reading reply in their thread, leaves system notes and the run's own out, and ends when merged", async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		const request = api.mergeRequest(projectPath, 3)
 		const onLine = api.note(projectPath, 3, 'Rename this.', { position: { new_path: 'login.txt', new_line: 1 } })
 		const system = api.note(projectPath, 3, 'added 1 commit')
@@ -36,7 +32,7 @@ describe('review', () => {
 		}
 
 		// Act
-		const run = await runOnGateway(gateway, () => review(where, { comments }, { every: duration.of('0s') }))
+		const run = await runOnGateway(gateway, () => gitlab.review(where, { comments }, { every: duration.of('0s') }))
 		const outcome = await run.result
 
 		// Assert
@@ -52,7 +48,7 @@ describe('review', () => {
 
 	test('hands a failed pipeline of the head commit to its handler once, with the jobs that failed', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		const head = 'a'.repeat(40)
 		const request = api.mergeRequest(projectPath, 3, { sha: head })
 		api.pipeline(projectPath, {
@@ -75,7 +71,7 @@ describe('review', () => {
 
 		// Act
 		const run = await runOnGateway(gateway, () =>
-			review(where, { pipelineFailed: (pipeline) => Promise.resolve(failed.push(pipeline)) }, { every: duration.of('0s') }),
+			gitlab.review(where, { pipelineFailed: (pipeline) => Promise.resolve(failed.push(pipeline)) }, { every: duration.of('0s') }),
 		)
 		await run.result
 
@@ -87,7 +83,7 @@ describe('review', () => {
 
 	test("doesn't report the pipeline of a head that the comments handler replaced, as GitLab cancels it for the new push", async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		const replaced = 'a'.repeat(40)
 		const pushed = 'b'.repeat(40)
 		const request = api.mergeRequest(projectPath, 3, { sha: replaced })
@@ -111,7 +107,7 @@ describe('review', () => {
 		}
 
 		// Act
-		const run = await runOnGateway(gateway, () => review(where, handlers, { every: duration.of('0s') }))
+		const run = await runOnGateway(gateway, () => gitlab.review(where, handlers, { every: duration.of('0s') }))
 		await run.result
 
 		// Assert
@@ -120,7 +116,7 @@ describe('review', () => {
 
 	test('settles promptly when the run stops while GitLab never answers', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3)
 		const { promise: stalled, resolve } = Promise.withResolvers<undefined>()
 		api.hold = (_method, requestPath) => {
@@ -130,7 +126,7 @@ describe('review', () => {
 		}
 
 		// Act
-		const run = await runOnGateway(gateway, () => review(where, { comments: () => Promise.resolve() }))
+		const run = await runOnGateway(gateway, () => gitlab.review(where, { comments: () => Promise.resolve() }))
 		await stalled
 		const started = performance.now()
 		run.controller.abort(new Error('The run stopped.'))
@@ -144,7 +140,7 @@ describe('review', () => {
 describe('triage and reply', () => {
 	test('answers a question in place of the reading reply, plans a change, and answers the change as a reply of its own', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		const request = api.mergeRequest(projectPath, 3)
 		const question = api.note(projectPath, 3, 'Why SameSite?')
 		const change = api.note(projectPath, 3, 'Add a test.')
@@ -161,14 +157,14 @@ describe('triage and reply', () => {
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			let planned: unknown
-			await review(
+			await gitlab.review(
 				where,
 				{
 					comments: async (comments) => {
-						const changes = await triage(writer, repository, { mergeRequest: where, comments })
-						for (const { item } of changes) await reply(where)({ item: item.id, text: 'Added the test.' })
+						const changes = await gitlab.triage(writer, repository, { mergeRequest: where, comments })
+						for (const { item } of changes) await gitlab.reply(where)({ item: item.id, text: 'Added the test.' })
 						planned = changes.map(({ item, plan }) => ({ id: item.id, plan }))
 						request.state = 'merged'
 					},
@@ -194,7 +190,7 @@ describe('triage and reply', () => {
 
 	test('leaves out a change whose note was deleted since it was read', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3)
 		const change = api.note(projectPath, 3, 'Add a test.')
 		const item: ReviewItem = {
@@ -210,8 +206,8 @@ describe('triage and reply', () => {
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
-			return triage(writer, repository, { mergeRequest: where, comments: [item] })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
+			return gitlab.triage(writer, repository, { mergeRequest: where, comments: [item] })
 		})
 
 		// Assert

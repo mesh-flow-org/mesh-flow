@@ -1,13 +1,20 @@
 import { BranchName, GoneReply, ReplyStage, Sha, UpdateSkip } from '@mesh-flow/code-repository'
 import { z } from 'zod'
 import { ProjectPath } from '../project-path.mts'
+import { GitlabSite } from '../site.mts'
 
-/** Names a merge request: its project and its iid, the number it goes by in the project, as in `!7`. */
+/** Names a merge request: its GitLab, its project and its iid, the number it goes by in the project, as in `!7`. */
 export const MergeRequestReference = z.object({
+	site: GitlabSite,
 	repository: ProjectPath,
 	number: z.int().positive(),
 })
 export type MergeRequestReference = z.infer<typeof MergeRequestReference>
+
+/** Where the merge request `on` is, and nothing else of it, as the host tools take it. */
+export function mergeRequestWhere(on: MergeRequestReference): MergeRequestReference {
+	return { site: on.site, repository: on.repository, number: on.number }
+}
 
 /** A merge request as GitLab has it. */
 export const MergeRequestData = MergeRequestReference.extend({
@@ -65,6 +72,7 @@ export const openMergeRequest = {
 	description:
 		'Opens a merge request on GitLab; when the branch already has an open one, updates its title and description, unless it was already described for this commit',
 	input: z.object({
+		site: GitlabSite,
 		repository: ProjectPath,
 		head: BranchName,
 		base: BranchName,
@@ -103,7 +111,7 @@ export const updateMergeRequest = {
 export const findMergeRequest = {
 	name: 'gitlabFindMergeRequest',
 	description: 'Finds the open or the merged merge request of a branch on GitLab',
-	input: z.object({ repository: ProjectPath, head: BranchName, base: BranchName, state: z.enum(['opened', 'merged']) }),
+	input: z.object({ site: GitlabSite, repository: ProjectPath, head: BranchName, base: BranchName, state: z.enum(['opened', 'merged']) }),
 	output: MergeRequestData.nullable(),
 }
 

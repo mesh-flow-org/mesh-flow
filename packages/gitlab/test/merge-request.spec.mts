@@ -1,8 +1,5 @@
 import { signed } from '@mesh-flow/code-repository/host'
 import { describe, expect, test } from 'vitest'
-import { mergedMergeRequest, mergeRequest, openMergeRequest, updateMergeRequest } from '../src/merge-request/merge-request.mts'
-import { checkout } from '../src/repository/repository.mts'
-import { searchRepositories } from '../src/repository/search.mts'
 import {
 	branch,
 	changeLogin,
@@ -24,13 +21,13 @@ const secure = { title: 'Keep the session on Safari and Firefox', description: '
 describe('openMergeRequest', () => {
 	test('pushes the branch and opens a merge request signed with the run id, the issue it closes and the commit it describes', async () => {
 		// Arrange
-		const { api, remote, gateway } = await connectedGitlab()
+		const { gitlab, api, remote, gateway } = await connectedGitlab()
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			const opened = await openMergeRequest(repository, { ...sameSite, closes: story })
+			const opened = await gitlab.openMergeRequest(repository, { ...sameSite, closes: story })
 			return { opened, head: await remote.head(branch) }
 		})
 		const { opened, head } = await run.result
@@ -46,14 +43,14 @@ describe('openMergeRequest', () => {
 
 	test('keeps the text of the open merge request when it is opened again for the same commit', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			await openMergeRequest(repository, sameSite)
-			return openMergeRequest(repository, secure)
+			await gitlab.openMergeRequest(repository, sameSite)
+			return gitlab.openMergeRequest(repository, secure)
 		})
 		const reopened = await run.result
 
@@ -64,15 +61,15 @@ describe('openMergeRequest', () => {
 
 	test('gives the open merge request the new text when it is opened again for a new commit', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			await openMergeRequest(repository, sameSite)
+			await gitlab.openMergeRequest(repository, sameSite)
 			await changeLogin(repository, 'SameSite=None; Secure\n')
-			return openMergeRequest(repository, secure)
+			return gitlab.openMergeRequest(repository, secure)
 		})
 		await run.result
 
@@ -83,7 +80,7 @@ describe('openMergeRequest', () => {
 
 	test('takes the merge request another call opened for the branch meanwhile, and describes it for its own commit', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.hold = (method, requestPath) => {
 			if (method === 'POST' && requestPath.endsWith('/merge_requests') && api.project(projectPath).mergeRequests.size === 0)
 				api.mergeRequest(projectPath, firstMergeRequest, { source_branch: branch, target_branch: 'main', title: 'Opened meanwhile' })
@@ -92,9 +89,9 @@ describe('openMergeRequest', () => {
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			return openMergeRequest(repository, sameSite)
+			return gitlab.openMergeRequest(repository, sameSite)
 		})
 		const opened = await run.result
 
@@ -105,14 +102,14 @@ describe('openMergeRequest', () => {
 
 	test("opens its own merge request next to one from a fork's branch of the same name", async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, firstMergeRequest, { source_branch: branch, source_project_id: forkProjectId, title: 'From a fork' })
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			return openMergeRequest(repository, sameSite)
+			return gitlab.openMergeRequest(repository, sameSite)
 		})
 		const opened = await run.result
 
@@ -123,16 +120,16 @@ describe('openMergeRequest', () => {
 
 	test('keeps a merge request a person marked as a draft a draft when it gets new text', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			const opened = await openMergeRequest(repository, sameSite)
+			const opened = await gitlab.openMergeRequest(repository, sameSite)
 			api.mergeRequest(projectPath, opened.number, { title: `Draft: ${sameSite.title}` })
 			await changeLogin(repository, 'SameSite=None; Secure\n')
-			return openMergeRequest(repository, secure)
+			return gitlab.openMergeRequest(repository, secure)
 		})
 		await run.result
 
@@ -142,14 +139,14 @@ describe('openMergeRequest', () => {
 
 	test('fails, naming it, when the branch has an open merge request onto another branch', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		const other = api.mergeRequest(projectPath, firstMergeRequest, { source_branch: branch, target_branch: 'release' })
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			return openMergeRequest(repository, sameSite)
+			return gitlab.openMergeRequest(repository, sameSite)
 		})
 
 		// Assert
@@ -158,7 +155,7 @@ describe('openMergeRequest', () => {
 
 	test('settles promptly when the run stops while GitLab never answers', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		const { promise: stalled, resolve } = Promise.withResolvers<undefined>()
 		api.hold = (method, requestPath) => {
 			if (method !== 'POST' || !requestPath.endsWith('/merge_requests')) return undefined
@@ -168,9 +165,9 @@ describe('openMergeRequest', () => {
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			return openMergeRequest(repository, sameSite)
+			return gitlab.openMergeRequest(repository, sameSite)
 		})
 		await stalled
 		const started = performance.now()
@@ -185,15 +182,15 @@ describe('openMergeRequest', () => {
 describe('updateMergeRequest', () => {
 	test('writes the new text, and skips a merge request that already has it', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			const opened = await openMergeRequest(repository, sameSite)
-			const first = await updateMergeRequest(opened, secure)
-			const second = await updateMergeRequest(opened, secure)
+			const opened = await gitlab.openMergeRequest(repository, sameSite)
+			const first = await gitlab.updateMergeRequest(opened, secure)
+			const second = await gitlab.updateMergeRequest(opened, secure)
 			return { first, second }
 		})
 		const { first, second } = await run.result
@@ -206,13 +203,13 @@ describe('updateMergeRequest', () => {
 
 	test('leaves a merged merge request as it is', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 4, { state: 'merged', title: 'Merged', description: 'As reviewed.' })
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const updated = await updateMergeRequest({ repository: projectPath, number: 4 }, secure)
-			return { updated, read: await mergeRequest({ repository: projectPath, number: 4 }) }
+			const updated = await gitlab.updateMergeRequest({ repository: projectPath, number: 4 }, secure)
+			return { updated, read: await gitlab.mergeRequest({ repository: projectPath, number: 4 }) }
 		})
 		const { updated, read } = await run.result
 
@@ -225,16 +222,16 @@ describe('updateMergeRequest', () => {
 describe('mergedMergeRequest', () => {
 	test('finds the merge request the run opened once it merged, and none that another run or a person merged', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 1, { state: 'merged', source_branch: branch, description: signed('Earlier.', 'run-earlier', []) })
 		api.mergeRequest(projectPath, 2, { state: 'merged', source_branch: branch, description: 'Merged by a person.' })
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
-			const before = await mergedMergeRequest(repository)
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
+			const before = await gitlab.mergedMergeRequest(repository)
 			await changeLogin(repository, 'SameSite=None\n')
-			const opened = await openMergeRequest(repository, sameSite)
+			const opened = await gitlab.openMergeRequest(repository, sameSite)
 			const signedByRun = api.mergeRequest(projectPath, opened.number, { state: 'merged' }).description
 			// From a fork, onto another branch, and the branch open again: none of them is the delivery.
 			api.mergeRequest(projectPath, 4, {
@@ -245,7 +242,7 @@ describe('mergedMergeRequest', () => {
 			})
 			api.mergeRequest(projectPath, 5, { state: 'merged', source_branch: 'feature/PROJ-8', description: signedByRun })
 			api.mergeRequest(projectPath, 6, { state: 'opened', source_branch: branch, description: signedByRun })
-			return { before, opened, after: await mergedMergeRequest(repository) }
+			return { before, opened, after: await gitlab.mergedMergeRequest(repository) }
 		})
 		const { before, opened, after } = await run.result
 
@@ -256,11 +253,13 @@ describe('mergedMergeRequest', () => {
 
 	test('finds none for a branch that was never merged', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 2, { state: 'closed', source_branch: branch })
 
 		// Act
-		const run = await runOnGateway(gateway, async () => mergedMergeRequest(await checkout({ repository: projectPath, branch })))
+		const run = await runOnGateway(gateway, async () =>
+			gitlab.mergedMergeRequest(await gitlab.checkout({ repository: projectPath, branch })),
+		)
 		const found = await run.result
 
 		// Assert
@@ -271,11 +270,11 @@ describe('mergedMergeRequest', () => {
 describe('searchRepositories', () => {
 	test('finds repositories by their path, with what checkout takes', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.project('team/frontend/web', { description: 'The web app' })
 
 		// Act
-		const run = await runOnGateway(gateway, () => searchRepositories({ query: 'backend' }))
+		const run = await runOnGateway(gateway, () => gitlab.searchRepositories({ query: 'backend' }))
 		const found = await run.result
 
 		// Assert

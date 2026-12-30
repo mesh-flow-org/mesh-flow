@@ -34,6 +34,7 @@ function toolContext(abortSignal: AbortSignal): HostToolContext {
 	return {
 		abortSignal,
 		runId: 'run-1',
+		sites: [],
 		log: () => undefined,
 		credentials: {
 			get: () => Promise.resolve(undefined),

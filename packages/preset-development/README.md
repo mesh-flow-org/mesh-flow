@@ -36,7 +36,7 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 	`
 
 	await inDependencyOrder(deliveryOrder(plan), async (part) => {
-		const repository = await gitlab.checkout({ repository: part.repository, branch: `feature/${story.key}` })
+		const repository = await gitlab.public.checkout({ repository: part.repository, branch: `feature/${story.key}` })
 		await developer.loop`
 			Implement your part of ${plan.path}, as amended by ${deviations}, in ${repository}.
 			Record any deviation from the plan with ${deviations.record}.
@@ -58,7 +58,7 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 
 ### Code review
 
-`codeReview(reviewer, repository, plan)` is a check for `verify`: the reviewer reviews what the checkout changes against where its branch left the default branch, committed or not, and its untracked files, against the plan and its deviations, and each real problem it reports is a finding, `code review: <where>`. It takes any checkout that renders as its directory and has `name`, `directory` and `defaultBranch`, such as `gitlab.checkout` and `github.checkout` give. Each state of the checkout gets a review of its own, so a rerun never takes the review of other changes for this one.
+`codeReview(reviewer, repository, plan)` is a check for `verify`: the reviewer reviews what the checkout changes against where its branch left the default branch, committed or not, and its untracked files, against the plan and its deviations, and each real problem it reports is a finding, `code review: <where>`. It takes any checkout that renders as its directory and has `name`, `directory` and `defaultBranch`, such as a GitLab connection's `checkout` and `github.checkout` give. Each state of the checkout gets a review of its own, so a rerun never takes the review of other changes for this one.
 
 ### Deviations
 

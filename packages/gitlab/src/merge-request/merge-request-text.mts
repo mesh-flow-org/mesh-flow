@@ -16,7 +16,7 @@ const maxDescriptionCharacters = 1_048_576
  * @example
  * ```ts
  * const text = await writer.loop`Write the merge request for ${repository} in the team's style, then ${succeed(gitlab.MergeRequestText)}.`
- * const mergeRequest = await gitlab.openMergeRequest(repository, { ...text, closes: story })
+ * const mergeRequest = await companyGitlab.openMergeRequest(repository, { ...text, closes: story })
  * ```
  */
 export const MergeRequestText = changeTextSchema({

@@ -25,6 +25,7 @@ function context({
 	return {
 		abortSignal,
 		runId,
+		sites: [],
 		log,
 		credentials: {
 			get: (name) => Promise.resolve(name === 'github/token' ? testToken : undefined),

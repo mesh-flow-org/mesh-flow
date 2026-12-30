@@ -214,14 +214,15 @@ const research = await planner.loop`
 
 ### Building blocks
 
-Packages export three kinds of things, and nothing else:
+Packages export three kinds of things, and nothing else (`companyGitlab` is a connection the
+workflow repository makes with `gitlab.connect`):
 
-- **Functions** for code: `jira.collect`, `gitlab.openMergeRequest`, `dotnet.updatePackages`.
-- **Tools** for agents: `jira.search`, `gitlab.searchRepositories`, `gitlab.push(repository)`.
+- **Functions** for code: `jira.collect`, `companyGitlab.openMergeRequest`, `dotnet.updatePackages`.
+- **Tools** for agents: `jira.search`, `companyGitlab.searchRepositories`, `companyGitlab.push(repository)`.
   Every tool is also callable as a function. A tool validates its own arguments, retries its own
   transient failures and caps its own output ([Context](#context)).
 - **Checks** for `verify`: `dotnet.testsPass(repository)`, `codeReview(reviewer, repository, plan)`,
-  `gitlab.pipelinePasses(mergeRequest)`. Lazy: they run when `verify` asks. A check may wait on
+  `companyGitlab.pipelinePasses(mergeRequest)`. Lazy: they run when `verify` asks. A check may wait on
   something external (a pipeline).
 
 Primitives that create things are idempotent (reuse an existing checkout, branch, merge request,
@@ -528,6 +529,12 @@ export const aws = connector({
   report as missing. The settings schema comes with the settings UI (section 9); until then a
   connector's settings and credentials are named entries in the credential store, such as
   `github/token` or `aws/start-url`.
+- Where a connector's service lives is config in workflow code, not a setting: a connection such
+  as `gitlab.connect('https://gitlab.example.com')`, made when a module loads, so the build's
+  description lists the site (`connectorSite` in `@mesh-flow/core`). The engine asks for each
+  site's own credential or sign-in, a run's host tools reach only the sites its app lists, and a
+  credential is only ever sent to its own site. One workflow can reach several sites of one
+  connector.
 - Connectors with webhooks may export a zod schema per event with its signature scheme filled in
   (`github.issueLabeled({ label })`) and ready-made triggers built on them
   (`github.onIssueLabeled(workflow, label)`), as shortcuts for `webhook` triggers and for events

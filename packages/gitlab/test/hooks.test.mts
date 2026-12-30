@@ -1,13 +1,16 @@
 import { commentMarker } from '@mesh-flow/code-repository'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
-import { deliveryHeader, mergeRequestEvent, mergeRequestNote, pipelineEvent, signature, triggerOptions } from '../src/hooks.mts'
+import { connect, deliveryHeader, signature, triggerOptions } from '../src/hooks.mts'
 
-const project = { id: 12, path_with_namespace: 'team/backend/api', web_url: 'https://gitlab.example/team/backend/api' }
+const companyGitlab = connect('https://gitlab.example.com/')
+const { mergeRequestEvent, mergeRequestNote, pipelineEvent } = companyGitlab
+
+const project = { id: 12, path_with_namespace: 'team/backend/api', web_url: 'https://gitlab.example.com/team/backend/api' }
 const mergeRequest = {
 	iid: 3,
 	title: 'Keep the session',
-	url: 'https://gitlab.example/team/backend/api/-/merge_requests/3',
+	url: 'https://gitlab.example.com/team/backend/api/-/merge_requests/3',
 	source_branch: 'feature/PROJ-7',
 	target_branch: 'main',
 	state: 'merged',
@@ -84,6 +87,36 @@ describe('hooks', () => {
 		expect(fromConnector.success).toBe(false)
 		expect(fitsStructure(personNote)).toBe(true)
 		expect(fitsStructure(reply)).toBe(false)
+	})
+
+	test('leaves out a delivery from a project on another GitLab, also in the structure the engine checks before a sandbox', () => {
+		// Arrange
+		const elsewhere = { ...project, web_url: 'https://gitlab.example.org/team/backend/api' }
+		const projectPattern = z.object({
+			properties: z.object({
+				project: z.object({ properties: z.object({ web_url: z.object({ pattern: z.string() }) }) }),
+			}),
+		})
+		const { pattern } = projectPattern.parse(z.toJSONSchema(mergeRequestNote, { io: 'input' })).properties.project.properties.web_url
+		const fitsStructure = (url: string) => new RegExp(pattern, 'u').test(url)
+
+		// Act
+		const fromOwn = mergeRequestNote.safeParse(note('MergeRequest'))
+		const fromOther = mergeRequestNote.safeParse({ ...note('MergeRequest'), project: elsewhere })
+
+		// Assert
+		expect(fromOwn.success).toBe(true)
+		expect(fromOther.success).toBe(false)
+		expect(fitsStructure(project.web_url)).toBe(true)
+		expect(fitsStructure(elsewhere.web_url)).toBe(false)
+	})
+
+	test("keeps the GitLab's URL in one way of writing it, without the slash at the end", () => {
+		// Act
+		const { url } = connect('https://GitLab.example.com/')
+
+		// Assert
+		expect(url).toBe('https://gitlab.example.com')
 	})
 
 	test('takes a pipeline event of the status asked for', () => {

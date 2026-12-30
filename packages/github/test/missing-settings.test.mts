@@ -15,7 +15,7 @@ describe('the connector', () => {
 			where: 'test',
 			read: async () => testKey,
 		})
-		const options = { directory, credentials }
+		const options = { directory, credentials, sites: [] }
 
 		// Act
 		const before = await connector.missingSettings?.(options, abortSignal)

@@ -48,12 +48,13 @@ type ApiMergeRequest = z.infer<typeof ApiMergeRequest>
  * A merge request as the sandbox gets it, from GitLab's answer: a locked one counts as open, and a
  * fast-forward merge, which leaves no commit of its own, has the head as its merge commit.
  */
-function mergeRequestData(repository: string, data: ApiMergeRequest): MergeRequestData {
+function mergeRequestData(site: string, repository: string, data: ApiMergeRequest): MergeRequestData {
 	const merged = data.state === 'merged'
 	const head = data.sha ?? noCommit
 	// A fast-forward merge leaves no commit of its own: the head is what the target branch is at.
 	const mergedSha = data.merge_commit_sha ?? data.squash_commit_sha ?? (merged ? head : undefined)
 	return {
+		site,
 		repository,
 		number: data.iid,
 		title: data.title,
@@ -137,29 +138,30 @@ async function opened(
 export function mergeRequestHostTools(api: ApiClient): HostTool[] {
 	const perItem = oneAtATime()
 	return [
-		hostTool(openMergeRequest, async ({ repository, head, base, title, body, describedSha, closes }, context) => {
-			const client = await api(context)
+		hostTool(openMergeRequest, async ({ site, repository, head, base, title, body, describedSha, closes }, context) => {
+			const client = await api(context, site)
 			const signedBody = signedDescription(body, context.runId, { describedSha, closes })
 			const found = await openOnBranch(client, repository, head, base)
 			const { mergeRequest: existing, ours } =
 				found === undefined
 					? await opened(client, repository, { source_branch: head, target_branch: base, title, description: signedBody })
 					: { mergeRequest: found, ours: false }
-			if (ours) return mergeRequestData(repository, existing)
+			if (ours) return mergeRequestData(client.url, repository, existing)
 			// Already described for this commit, as on a rerun: the text stays as it was reviewed.
 			const closesAlready = closes === undefined || footerCloses(existing.description, closes)
-			if (descriptionOf(existing.description).describedSha === describedSha && closesAlready) return mergeRequestData(repository, existing)
+			if (descriptionOf(existing.description).describedSha === describedSha && closesAlready)
+				return mergeRequestData(client.url, repository, existing)
 			const updated = await client.request('PUT', mergeRequestPath(repository, existing.iid), ApiMergeRequest, {
 				body: { title: keepingDraft(existing.title, title), description: signedBody },
 			})
-			return mergeRequestData(repository, updated)
+			return mergeRequestData(client.url, repository, updated)
 		}),
 
-		hostTool(updateMergeRequest, async ({ repository, number, title, body, describedSha, closes, seen }, context) => {
-			const client = await api(context)
+		hostTool(updateMergeRequest, async ({ site, repository, number, title, body, describedSha, closes, seen }, context) => {
+			const client = await api(context, site)
 			const where = mergeRequestPath(repository, number)
 			const current = await client.request('GET', where, ApiMergeRequest)
-			const data = mergeRequestData(repository, current)
+			const data = mergeRequestData(client.url, repository, current)
 			// A closed merge request keeps the text it was reviewed with.
 			if (data.state === 'closed') return { ...data, skipped: 'closed' as const }
 			// Edited since the caller looked: the caller asks the person again rather than write over it.
@@ -172,25 +174,25 @@ export function mergeRequestHostTools(api: ApiClient): HostTool[] {
 			const written = keepingDraft(current.title, title)
 			if (current.title === written && sameBody(current.description, signedBody)) return { ...data, skipped: 'unchanged' as const }
 			const updated = await client.request('PUT', where, ApiMergeRequest, { body: { title: written, description: signedBody } })
-			return mergeRequestData(repository, updated)
+			return mergeRequestData(client.url, repository, updated)
 		}),
 
-		hostTool(findMergeRequest, async ({ repository, head, base, state }, context) => {
-			const client = await api(context)
+		hostTool(findMergeRequest, async ({ site, repository, head, base, state }, context) => {
+			const client = await api(context, site)
 			const found =
 				state === 'opened'
 					? await openOnBranch(client, repository, head, base)
 					: await mergedOnBranch(client, repository, { head, base, runId: context.runId })
-			return found === undefined ? null : mergeRequestData(repository, found)
+			return found === undefined ? null : mergeRequestData(client.url, repository, found)
 		}),
 
-		hostTool(getMergeRequest, async ({ repository, number }, context) => {
-			const client = await api(context)
-			return mergeRequestData(repository, await client.request('GET', mergeRequestPath(repository, number), ApiMergeRequest))
+		hostTool(getMergeRequest, async ({ site, repository, number }, context) => {
+			const client = await api(context, site)
+			return mergeRequestData(client.url, repository, await client.request('GET', mergeRequestPath(repository, number), ApiMergeRequest))
 		}),
 
-		hostTool(reviewActivity, async ({ repository, number, since }, context) => {
-			const client = await api(context)
+		hostTool(reviewActivity, async ({ site, repository, number, since }, context) => {
+			const client = await api(context, site)
 			const after = since === undefined ? undefined : new Date(since).getTime()
 			// At or after: an item at the moment of the last one seen comes again, and the caller keeps the ids it handled.
 			const items = reviewItemsOf(await discussionsOf(client, repository, number), client.url, repository, number)
@@ -201,10 +203,10 @@ export function mergeRequestHostTools(api: ApiClient): HostTool[] {
 			return { items, ...(until === undefined ? {} : { until }) }
 		}),
 
-		hostTool(replyToReviewItem, ({ repository, number, item, body, stage }, context) =>
+		hostTool(replyToReviewItem, ({ site, repository, number, item, body, stage }, context) =>
 			// One answer at a time per item: two at once would both find the reading reply, and one would overwrite the other.
-			perItem(`${repository}!${String(number)}#${item}`, context.abortSignal, async () => {
-				const comments = mergeRequestNotes(await api(context), repository, number)
+			perItem(`${site} ${repository}!${String(number)}#${item}`, context.abortSignal, async () => {
+				const comments = mergeRequestNotes(await api(context, site), repository, number)
 				return replyToItem(comments, {
 					item,
 					kind: 'note',
@@ -216,8 +218,8 @@ export function mergeRequestHostTools(api: ApiClient): HostTool[] {
 			}),
 		),
 
-		hostTool(showBeingRead, async ({ repository, number, items }, context) => {
-			const comments = mergeRequestNotes(await api(context), repository, number)
+		hostTool(showBeingRead, async ({ site, repository, number, items }, context) => {
+			const comments = mergeRequestNotes(await api(context, site), repository, number)
 			const toShow = items.map((item) => {
 				const commentId = noteIdOf(item)
 				return { item, kind: 'note' as const, commentId, note: readingWords, thread: () => comments.threadOf('note', commentId) }

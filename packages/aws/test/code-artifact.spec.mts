@@ -205,8 +205,8 @@ describe('restoring from CodeArtifact', () => {
 		const set = await setUp({ signedIn: false })
 
 		// Act
-		const missing = await unset.host.missingSettings?.(unset.hostOptions, abortSignal)
-		const none = await set.host.missingSettings?.(set.hostOptions, abortSignal)
+		const missing = await unset.host.missingSettings?.({ ...unset.hostOptions, sites: [] }, abortSignal)
+		const none = await set.host.missingSettings?.({ ...set.hostOptions, sites: [] }, abortSignal)
 
 		// Assert
 		expect(missing?.map(({ fix }) => fix)).toEqual([

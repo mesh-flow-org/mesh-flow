@@ -1,6 +1,6 @@
 # `@mesh-flow/gitlab`
 
-The GitLab connector for mesh-flow. A connector gives workflows one outside system; this one gives them GitLab, on gitlab.com and on a GitLab of your own: functions for code, tools for agents, a check for `verify`, and GitLab's webhooks for triggers. Whatever needs the token, API calls and git fetches and pushes, runs on the host through the gateway; the sandbox never has the token, and needs no network for git at all.
+The GitLab connector for mesh-flow. A connector gives workflows one outside system; this one gives them GitLab, on gitlab.com and on GitLabs of your own, several in one workflow if need be: functions for code, tools for agents, a check for `verify`, and GitLab's webhooks for triggers. Whatever needs a token, API calls and git fetches and pushes, runs on the host through the gateway; the sandbox never has one, and needs no network for git at all.
 
 ## Install
 
@@ -16,16 +16,24 @@ It shares its checkouts, `describe`, `review`, `triage` and `reply` with the oth
 
 ## Setup
 
-Install the package where `mesh-flow serve` runs, add it as a connector and set the token: a personal, group or project access token with the `api` scope. For a GitLab of your own, set its URL too; without one, the connector goes to gitlab.com.
+A GitLab's URL is config, in the workflow repository's code: connect to it once, in a module of your own, and import the connection where a workflow uses it. `gitlab.public` is gitlab.com, without a URL to write down.
+
+```ts
+// utils/gitlab/hosts.mts
+import { gitlab } from '@mesh-flow/gitlab'
+
+export const companyGitlab = gitlab.connect('https://gitlab.example.com')
+```
+
+Install the package where `mesh-flow serve` runs, add it as a connector and set a token for each GitLab the app connects to: a personal, group or project access token with the `api` scope. Each GitLab's token is a credential of its own, named after its host and path, so a token only ever goes to the GitLab it was set for. `mesh-flow deploy` and the UI's settings name the ones still missing. `gitlab.public` declares no site, so `mesh-flow deploy` and the settings ask for gitlab.com's token (`gitlab/gitlab.com/token`) only when the app connects to no GitLab of its own. An app that connects to its own GitLab and also uses `gitlab.public` has to set gitlab.com's token too.
 
 ```sh
 pnpm add @mesh-flow/gitlab
 mesh-flow connector add @mesh-flow/gitlab
-mesh-flow credential set gitlab/token < token.txt
-echo 'https://gitlab.example.com' | mesh-flow credential set gitlab/url
+mesh-flow credential set gitlab/gitlab.example.com/token < token.txt
 ```
 
-The sandbox image needs `git` next to `node`.
+A run reaches the GitLabs its app connects to with `gitlab.connect` in a module, so at load time rather than inside a workflow, and gitlab.com; a call for any other GitLab is refused before anything is sent. The sandbox image needs `git` next to `node`.
 
 ## Usage
 
@@ -35,7 +43,7 @@ The agents are the workflow repository's own; the package takes them as paramete
 // workflows/develop.mts
 import { jira, JiraIssueParameters } from '@mesh-flow/atlassian'
 import { succeed, verify, workflow, type Agent } from '@mesh-flow/core'
-import { gitlab } from '@mesh-flow/gitlab'
+import { companyGitlab } from '../utils/gitlab/hosts.mts'
 
 // The workflow repository's own agents: packages ship none.
 declare const developer: Agent
@@ -43,66 +51,76 @@ declare const writer: Agent
 
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
 	const story = await jira.collect(parameters.key)
-	const repository = await gitlab.checkout({ repository: 'team/backend/api', branch: `feature/${story.key}` })
+	const repository = await companyGitlab.checkout({
+		repository: 'team/backend/api',
+		branch: `feature/${story.key}`,
+	})
 
-	await developer.loop`Implement ${story} in ${repository}. Push with ${gitlab.push(repository)}, then ${succeed()}.`
+	await developer.loop`Implement ${story} in ${repository}. Push with ${companyGitlab.push(repository)}, then ${succeed()}.`
 
-	const mergeRequest = await gitlab.openMergeRequest(repository, await gitlab.describe(writer, repository, { issue: story }))
+	const text = await companyGitlab.describe(writer, repository, { issue: story })
+	const mergeRequest = await companyGitlab.openMergeRequest(repository, text)
 
-	await gitlab.review(mergeRequest, {
+	await companyGitlab.review(mergeRequest, {
 		pipelineFailed: ({ failures }) => developer.loop`
-			The pipeline of ${mergeRequest} failed: ${failures}. Fix it in ${repository}, push with ${gitlab.push(repository)},
-			and hand in with ${verify(gitlab.pipelinePasses(mergeRequest, { checkout: repository }))}.
+			The pipeline of ${mergeRequest} failed: ${failures}. Fix it in ${repository}, push with ${companyGitlab.push(repository)},
+			and hand in with ${verify(companyGitlab.pipelinePasses(mergeRequest, { checkout: repository }))}.
 		`,
 		async comments(comments) {
-			const changes = await gitlab.triage(developer, repository, { mergeRequest, comments })
+			const changes = await companyGitlab.triage(developer, repository, { mergeRequest, comments })
 			if (changes.length === 0) return
 			await developer.loop`
-				Make these changes in ${repository}, as you planned them: ${changes}. Push with ${gitlab.push(repository)},
-				then reply to every item with what you did, using ${gitlab.reply(mergeRequest)}. When every item is done, ${succeed()}.
+				Make these changes in ${repository}, as you planned them: ${changes}. Push with ${companyGitlab.push(repository)},
+				then reply to every item with what you did, using ${companyGitlab.reply(mergeRequest)}. When every item is done, ${succeed()}.
 			`
-			await gitlab.updateMergeRequest(mergeRequest, await gitlab.describe(writer, repository, { issue: story, mergeRequest }))
+			const revisedText = await companyGitlab.describe(writer, repository, { issue: story, mergeRequest })
+			await companyGitlab.updateMergeRequest(mergeRequest, revisedText)
 		},
 	})
 
-	return { packages: await gitlab.publishedPackages(mergeRequest, 'nuget') }
+	return { packages: await companyGitlab.publishedPackages(mergeRequest, 'nuget') }
 })
 ```
 
+Each function below is one of a connection's, written here as `gitlab.public` or `companyGitlab`. A checkout or a merge request remembers the GitLab it came from, and the connection of another GitLab refuses it, so two GitLabs in one workflow never mix.
+
 ### Repositories
 
-`gitlab.searchRepositories` is a tool for an agent that has to find where a change goes: it searches the projects the token's user is a member of by words in their name, path or description, and lists each with the path `gitlab.checkout` takes.
+`companyGitlab.searchRepositories` is a tool for an agent that has to find where a change goes: it searches the projects the token's user is a member of by words in their name, path or description, and lists each with the path `checkout` takes.
 
-`gitlab.checkout({ repository, branch })` puts a checkout of the project in the workspace, on the branch, made from the default branch when GitLab doesn't have it yet. Its folder is `repositories/<project path>` in lower case, so `team/backend/api` and `team/frontend/api` never share one. A project is named by its whole path, groups and subgroups too: `team/backend/api`. `gitlab.push(repository)` is the tool that commits and pushes. Both go through the host as git bundles: the host fetches and pushes with the token, and the sandbox only gets the commits.
+`companyGitlab.checkout({ repository, branch })` puts a checkout of the project in the workspace, on the branch, made from the default branch when GitLab doesn't have it yet. Its folder is `repositories/<host>/<project path>` in lower case, such as `repositories/gitlab.example.com/team/backend/api`, so `team/backend/api` and `team/frontend/api` never share one, and neither do two GitLabs' projects of one path. A project is named by its whole path, groups and subgroups too: `team/backend/api`. `companyGitlab.push(repository)` is the tool that commits and pushes. Both go through the host as git bundles: the host fetches and pushes with the token, and the sandbox only gets the commits.
 
 ### Merge requests
 
-`gitlab.describe(agent, repository, { issue, mergeRequest, limit })` has the agent write the title and description, from the branch's commits and diff, the project's merge request templates (the Markdown files in `.gitlab/merge_request_templates/`), and its settings that lint commit messages or titles: commitlint's, or a job in `.gitlab-ci.yml` or `.gitlab/ci/*.yml` that runs commitlint or a title check. The title is at most 255 characters. `issue` is the issue the merge request closes, by its `key`: `Fixes PROJ-7` goes in the footer, which GitLab's Jira integration acts on.
+`companyGitlab.describe(agent, repository, { issue, mergeRequest, limit })` has the agent write the title and description, from the branch's commits and diff, the project's merge request templates (the Markdown files in `.gitlab/merge_request_templates/`), and its settings that lint commit messages or titles: commitlint's, or a job in `.gitlab-ci.yml` or `.gitlab/ci/*.yml` that runs commitlint or a title check. The title is at most 255 characters. `issue` is the issue the merge request closes, by its `key`: `Fixes PROJ-7` goes in the footer, which GitLab's Jira integration acts on.
 
-`gitlab.openMergeRequest(repository, text)` opens the merge request of the checkout's branch onto its default branch, or takes the one that is open already, and gives it the text unless it was written for the same commit, also when another run opened it at the same moment. GitLab keeps one open merge request per branch, so one onto another target fails the call, naming it. `gitlab.updateMergeRequest(mergeRequest, text)` writes new text, unless someone edited it since `describe` read it: then the person is asked whether to overwrite the edit first. A merged or closed merge request keeps its text. `gitlab.mergeRequest(ref)` reads one, and `gitlab.mergedMergeRequest(repository)` finds the one the run opened that merged the checkout's branch, for a run that starts over after it was delivered; a merge by another run or a person doesn't count. A merge request is named by its project and its iid, the number after `!`: `{ repository: 'team/backend/api', number: 7 }`.
+`companyGitlab.openMergeRequest(repository, text)` opens the merge request of the checkout's branch onto its default branch, or takes the one that is open already, and gives it the text unless it was written for the same commit, also when another run opened it at the same moment. GitLab keeps one open merge request per branch, so one onto another target fails the call, naming it. `companyGitlab.updateMergeRequest(mergeRequest, text)` writes new text, unless someone edited it since `describe` read it: then the person is asked whether to overwrite the edit first. A merged or closed merge request keeps its text. `companyGitlab.mergeRequest(reference)` reads one, and `companyGitlab.mergedMergeRequest(repository)` finds the one the run opened that merged the checkout's branch, for a run that starts over after it was delivered; a merge by another run or a person doesn't count. A merge request is named by its project and its iid, the number after `!`: `{ repository: 'team/backend/api', number: 7 }`.
 
 ### Review
 
-`gitlab.review(mergeRequest, { comments, pipelineFailed }, { every, toleratedOutage })` watches a merge request until it's merged or closed. `comments` gets the notes reviewers wrote since the last look, on lines (`diff-note`) and on the merge request (`note`); GitLab's system notes and the run's own are left out. Before the handler runs, each note gets 👀 and a "👀 Reading..." reply in its thread, which the first answer replaces; a note on its own becomes a thread with the first reply, so every answer is next to what it answers. In a project that requires every thread to be resolved before merging, such a thread needs resolving too. Each item has an id such as `note/12`, which `gitlab.reply(mergeRequest)` answers. `pipelineFailed` gets the failed jobs of the head commit's pipeline, once per commit, once the pipeline has completed. A job that may fail is left out.
+`companyGitlab.review(mergeRequest, { comments, pipelineFailed }, { every, toleratedOutage })` watches a merge request until it's merged or closed. `comments` gets the notes reviewers wrote since the last look, on lines (`diff-note`) and on the merge request (`note`); GitLab's system notes and the run's own are left out. Before the handler runs, each note gets 👀 and a "👀 Reading..." reply in its thread, which the first answer replaces; a note on its own becomes a thread with the first reply, so every answer is next to what it answers. In a project that requires every thread to be resolved before merging, such a thread needs resolving too. Each item has an id such as `note/12`, which `companyGitlab.reply(mergeRequest)` answers. `pipelineFailed` gets the failed jobs of the head commit's pipeline, once per commit, once the pipeline has completed. A job that may fail is left out.
 
-`gitlab.triage(agent, repository, { mergeRequest, comments })` has the agent sort a round of notes into questions, changes it will make and changes it won't, in a loop that changes nothing. It answers the questions and the declined changes, puts the plan under each change it will make, and resolves to those changes.
+`companyGitlab.triage(agent, repository, { mergeRequest, comments })` has the agent sort a round of notes into questions, changes it will make and changes it won't, in a loop that changes nothing. It answers the questions and the declined changes, puts the plan under each change it will make, and resolves to those changes.
 
-`gitlab.pipelinePasses(mergeRequest, { checkout, every, appearWithin, toleratedOutage })` is a check for `verify`: it waits for the head commit's pipeline to complete and reports each failed job as a finding. With `checkout`, the commit is the one last pushed from that checkout: GitLab updates a merge request's head a few seconds after a push, so a check right after a push would otherwise look at the commit before it. The merge request's own pipeline counts first, the one GitLab gates the merge on: a merged results pipeline, which runs on GitLab's merge of the head into the target, counts as the head's. A pipeline that waits on a manual job counts as completed: nothing runs until someone starts it, so `review` reports the jobs that failed before it, if any, and a check that waits for it doesn't hang. A project without CI passes once no pipeline appeared within `appearWithin` (10 minutes).
+`companyGitlab.pipelinePasses(mergeRequest, { checkout, every, appearWithin, toleratedOutage })` is a check for `verify`: it waits for the head commit's pipeline to complete and reports each failed job as a finding. With `checkout`, the commit is the one last pushed from that checkout: GitLab updates a merge request's head a few seconds after a push, so a check right after a push would otherwise look at the commit before it. The merge request's own pipeline counts first, the one GitLab gates the merge on: a merged results pipeline, which runs on GitLab's merge of the head into the target, counts as the head's. A pipeline that waits on a manual job counts as completed: nothing runs until someone starts it, so `review` reports the jobs that failed before it, if any, and a check that waits for it doesn't hang. A project without CI passes once no pipeline appeared within `appearWithin` (10 minutes).
 
 ### Packages
 
-`gitlab.publishedPackages(mergeRequest, 'nuget')` resolves to the packages the merge published: it waits for the pipeline of the commit the merge left on the target branch, then lists the packages of that type in the project's package registry that this pipeline built, `{ name, version }` each, once GitLab has processed them. A package GitLab couldn't process fails the call. A merge request that isn't merged, a failed pipeline, one that waits for a person to start a job, or none within `appearWithin`, fails the call, since the packages a dependent project would take don't exist, or may not yet. GitLab may take `processWithin` (10 minutes) to process the uploaded packages.
+`companyGitlab.publishedPackages(mergeRequest, 'nuget')` resolves to the packages the merge published: it waits for the pipeline of the commit the merge left on the target branch, then lists the packages of that type in the project's package registry that this pipeline built, `{ name, version }` each, once GitLab has processed them. A package GitLab couldn't process fails the call. A merge request that isn't merged, a failed pipeline, one that waits for a person to start a job, or none within `appearWithin`, fails the call, since the packages a dependent project would take don't exist, or may not yet. GitLab may take `processWithin` (10 minutes) to process the uploaded packages.
 
 ### Webhooks
 
-`@mesh-flow/gitlab/hooks` has GitLab's events as zod schemas, `mergeRequestEvent(action)`, `mergeRequestNote` and `pipelineEvent(status)`, and `triggerOptions` with GitLab's secret header (`x-gitlab-token`) and delivery header (`idempotency-key`, which stays the same when GitLab retries or resends a delivery; GitLab before 17.4 doesn't send it, and the engine tells deliveries apart by a hash of the body then) filled in:
+`@mesh-flow/gitlab/hooks` has GitLab's events as zod schemas, per GitLab: `gitlab.connect(url)` or `gitlab.public` gives `mergeRequestEvent(action)`, `mergeRequestNote` and `pipelineEvent(status)` of that GitLab, which a delivery from a project on another GitLab doesn't fit. `gitlab.triggerOptions` has GitLab's secret header (`x-gitlab-token`) and delivery header (`idempotency-key`, which stays the same when GitLab retries or resends a delivery; GitLab before 17.4 doesn't send it, and the engine tells deliveries apart by a hash of the body then) filled in:
 
 ```ts
 import { webhook } from '@mesh-flow/core'
 import { gitlab } from '@mesh-flow/gitlab/hooks'
 import { release } from './workflows/release.mts'
 
-const merged = gitlab.mergeRequestEvent('merge').transform((event) => ({ repository: event.project.path_with_namespace }))
+const companyGitlab = gitlab.connect('https://gitlab.example.com')
+const merged = companyGitlab.mergeRequestEvent('merge').transform((event) => ({
+	repository: event.project.path_with_namespace,
+}))
 export const onMerge = webhook(release, merged, { name: 'release-on-merge', ...gitlab.triggerOptions })
 ```
 
@@ -112,15 +130,15 @@ Set the webhook's secret with `mesh-flow webhook secret <webhook> --generate` an
 
 ## The host half
 
-`@mesh-flow/gitlab/host` is what the engine loads: `connector`, with the host halves of every tool. They take the token from the gateway's credential store under `gitlab/token` (`tokenCredential`) and the GitLab under `gitlab/url` (`urlCredential`, gitlab.com when it isn't set) on every call, so a changed credential counts at once, try reads again when the connection drops or GitLab answers 500, 502, 503, 504 or 429 (never a write, which may have gone through), report what may still pass after that as transient, and keep one bare clone per project in the connector's directory in the engine's home. They speak to GitLab's REST API through a small `fetch` client of the connector's own rather than gitbeaker, which can't take a call's abort signal and retries writes: [decisions.md](../../docs/decisions.md#connectors) has the reasons. For a test, `gitlabHostTools` points them at servers of your own:
+`@mesh-flow/gitlab/host` is what the engine loads: `connector`, with the host halves of every tool. Each call names its GitLab, which has to be one the run's app connects to, or gitlab.com, and they take that GitLab's token from the gateway's credential store (`tokenCredentialOf(url)`, such as `gitlab/gitlab.example.com/token`) on every call, so a changed credential counts at once, try reads again when the connection drops or GitLab answers 500, 502, 503, 504 or 429 (never a write, which may have gone through), report what may still pass after that as transient, and keep one bare clone per GitLab and project in the connector's directory in the engine's home. They speak to GitLab's REST API through a small `fetch` client of the connector's own rather than gitbeaker, which can't take a call's abort signal and retries writes: [decisions.md](../../docs/decisions.md#connectors) has the reasons. For a test, `gitlabHostTools` points them at servers of your own:
 
 ```ts
 import { defaultFetchRetry, gitlabHostTools } from '@mesh-flow/gitlab/host'
 
 const tools = gitlabHostTools({
 	directory: '/tmp/gitlab-host',
-	fetch: (input, init) => fetch(String(input).replace('https://gitlab.com', 'http://127.0.0.1:4010'), init),
-	remoteUrl: (project) => `file:///tmp/remotes/${project}.git`,
+	fetch: (input, init) => fetch(String(input).replace('https://gitlab.example.com', 'http://127.0.0.1:4010'), init),
+	remoteUrl: (_site, project) => `file:///tmp/remotes/${project}.git`,
 	retry: { ...defaultFetchRetry, waits: [] },
 })
 ```
