@@ -144,6 +144,28 @@ describe('deviceSignIn', () => {
 		expect(fetch).toHaveBeenCalledOnce()
 	})
 
+	test('stops a look GitLab never answers once the code ran out', async ({ abortSignal }) => {
+		// Arrange
+		const fetch = vi.fn<typeof globalThis.fetch>((input, init) => {
+			if (requestUrl(input).endsWith('/oauth/authorize_device')) return Promise.resolve(Response.json({ ...started, expires_in: 1 }))
+			// As fetch does: it answers nothing, until its signal aborts.
+			return new Promise<Response>((_resolve, reject) => {
+				init?.signal?.addEventListener('abort', () => {
+					reject(new Error('The look was stopped.'))
+				})
+			})
+		})
+
+		// Act
+		const signingIn = deviceSignIn(
+			{ site: { url: site, clientId }, credentials: await emptyStore(), show: () => undefined, abortSignal },
+			{ fetch, wait: () => Promise.resolve() },
+		)
+
+		// Assert
+		await expect(settlesWithin(signingIn, duration.of('3s'))).rejects.toThrow('ran out before it was approved')
+	})
+
 	test('says so when the user denied the sign-in', async ({ abortSignal }) => {
 		// Arrange
 		const { fetch } = gitlabAnswering(Response.json({ error: 'access_denied' }, { status: 400 }))

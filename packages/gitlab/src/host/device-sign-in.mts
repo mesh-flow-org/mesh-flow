@@ -77,6 +77,8 @@ export async function deviceSignIn(context: ConnectorSignInContext, options: Dev
 		// GitLab couldn't answer just now: the code still holds, so look again, as RFC 8628 has it.
 		if (asked === undefined) continue
 		const answer: unknown = await asked.json().catch(() => undefined)
+		// The code ran out while its answer was read, which ends the read too.
+		if (answer === undefined && now() >= expiresAt) throw ranOut()
 		if (asked.ok) {
 			const session = sessionOf(TokenAnswer.parse(answer), now(), clientId)
 			await credentials.set(sessionCredentialOf(url), JSON.stringify(session), abortSignal)
