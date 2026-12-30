@@ -17,3 +17,13 @@ export const RunRoute = route`/${RunsRoute}/${token('id', String)}/`({
 		})
 	},
 })
+
+/** One run's log: what the engine and the run's host tools did, and what its runtime wrote, refreshed while it's open. */
+export const RunLogRoute = route`/${RunsRoute}/${token('id', String)}/log/`({
+	async resolve({ create, tokens }) {
+		const { RunLogPage } = await import('./run-log.mts')
+		return create(RunLogPage, {
+			id: tokens.id,
+		})
+	},
+})

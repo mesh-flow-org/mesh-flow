@@ -852,6 +852,43 @@ describe.skipIf(process.platform === 'win32')('the page', () => {
 		await expect.poll(() => tail.isVisible()).toBe(false)
 	})
 
+	test("opens a running run's log, with the sandbox's output, and shows new lines as they come", async ({ browser }) => {
+		// Arrange
+		const { page, url, engine } = await openUi(browser, { runs: [{ status: 'running', output: 'Checking out team/app.' }] })
+		const run = standInRunId(1)
+		engine.writeLog(run, 'engine', 'The runtime started.')
+		const log = page.getByRole('region', { name: 'Engine and host tools' }).locator('pre')
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${run}/`, url).href)
+		await page.getByRole('link', { name: 'Show the log' }).click()
+		await expect.poll(() => log.textContent()).toContain('engine  The runtime started.')
+		engine.writeLog(run, 'gitlabClone', '$ git fetch --progress --prune origin')
+		await expect.poll(() => log.textContent()).toContain('gitlabClone  $ git fetch --progress --prune origin')
+		await takeScreenshot(page, 'run-log')
+		engine.setStatus(run, 'stopped')
+
+		// Assert
+		expect(new URL(page.url()).pathname).toBe(`/runs/${run}/log/`)
+		await expect.poll(() => page.getByText("The run's sandbox isn't running").isVisible()).toBe(true)
+		expect(await log.textContent()).toMatch(/engine {2}The runtime started\.\n.*gitlabClone/s)
+	})
+
+	test("shows the sandbox's output while the run runs", async ({ browser }) => {
+		// Arrange
+		const { page, url } = await openUi(browser, { runs: [{ status: 'running', output: 'Checking out team/app.' }] })
+
+		// Act
+		await page.goto(url)
+		await page.goto(new URL(`/runs/${standInRunId(1)}/log/`, url).href)
+
+		// Assert
+		await expect
+			.poll(() => page.getByRole('region', { name: 'Sandbox output' }).locator('pre').textContent())
+			.toBe('Checking out team/app.')
+	})
+
 	test("removes a provider's key back to not set", async ({ browser }) => {
 		// Arrange
 		const { page, url } = await openUi(browser)

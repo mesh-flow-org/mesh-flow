@@ -89,3 +89,24 @@ export type DeployedApp = z.infer<typeof DeployedApp>
 export function answerSchemaOf(request: Extract<RunRequest, { kind: 'input' }>): Record<string, unknown> {
 	return { type: 'object', properties: request.fields, required: Object.keys(request.fields) }
 }
+
+/** One line of a run's log, as `RunLogLine` in `@mesh-flow/engine` has it. */
+export const RunLogLine = z.looseObject({
+	at: z.string(),
+	/** `engine`, or the name of the host tool that wrote it. */
+	source: z.string(),
+	text: z.string(),
+})
+export type RunLogLine = z.infer<typeof RunLogLine>
+
+/** What the engine answers for a run's log: the lines after the cursor asked for, and the cursor to ask with next. */
+export const RunLogPage = z.looseObject({
+	lines: z.array(RunLogLine),
+	cursor: z.number(),
+})
+
+/** What the engine answers for a run's output: the end of what its runtime wrote, while its sandbox runs. */
+export const RuntimeOutput = z.discriminatedUnion('sandbox', [
+	z.looseObject({ sandbox: z.literal('running'), text: z.string() }),
+	z.looseObject({ sandbox: z.literal('not-running') }),
+])

@@ -21,3 +21,11 @@ export function pathParameters<Schema extends z.ZodType>(schema: Schema) {
 		return checked.success ? checked.data : context.json(badRequest(checked.error), 400)
 	})
 }
+
+/** Checks a request's query parameters against `schema`, for `context.req.valid('query')`; answers 400 when they don't fit. */
+export function queryParameters<Schema extends z.ZodType>(schema: Schema) {
+	return validator('query', (value, context) => {
+		const checked = schema.safeParse(value)
+		return checked.success ? checked.data : context.json(badRequest(checked.error), 400)
+	})
+}

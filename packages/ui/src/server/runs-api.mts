@@ -1,7 +1,11 @@
 import { Readable } from 'node:stream'
-import { AnswerBody, StartRunBody, type ControlClient } from '@mesh-flow/engine'
+import { AnswerBody, LogCursor, StartRunBody, type ControlClient } from '@mesh-flow/engine'
 import { Hono } from 'hono'
-import { jsonBody } from './checked-request.mts'
+import { z } from 'zod'
+import { jsonBody, queryParameters } from './checked-request.mts'
+
+/** The query of `GET /runs/:run/log`. */
+const LogQuery = z.object({ after: LogCursor })
 
 /**
  * The runs, the app and sign-ins, from the running engine over its control socket: the same calls the
@@ -24,6 +28,10 @@ export function runsApi(client: ControlClient): Hono {
 		if (context.req.header('accept')?.includes('text/event-stream') !== true) return context.json(await client.events(run, abortSignal))
 		return streamed(await client.followRun(run, { lastEventId: context.req.header('last-event-id'), abortSignal }))
 	})
+	api.get('/runs/:run/log', queryParameters(LogQuery), async (context) =>
+		context.json(await client.log(context.req.param('run'), context.req.valid('query').after, context.req.raw.signal)),
+	)
+	api.get('/runs/:run/output', async (context) => context.json(await client.output(context.req.param('run'), context.req.raw.signal)))
 	api.post('/runs/:run/answers/:request', jsonBody(AnswerBody), async (context) => {
 		const { value } = context.req.valid('json')
 		return context.json(await client.answer(context.req.param('run'), context.req.param('request'), value, context.req.raw.signal))

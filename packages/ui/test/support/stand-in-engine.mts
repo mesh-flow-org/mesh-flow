@@ -6,6 +6,7 @@ import {
 	openEngineGatewayHome,
 	RunRecord,
 	runEventStream,
+	type RunLogLine,
 	type ShownConnector,
 	type ShownSession,
 } from '@mesh-flow/engine'
@@ -115,6 +116,10 @@ interface StandInRun {
 	/** The app version it started on. */
 	version: string
 	usage?: { kind: keyof typeof usageFields; requests: number } | undefined
+	/** Its log, as the engine keeps it. */
+	log: RunLogLine[]
+	/** What its runtime wrote, while it runs. */
+	output: string
 }
 
 /** The width of the number after the `f` in a stand-in run id, so the id is as long as the engine's. */
@@ -139,6 +144,8 @@ interface StandInRunSeed {
 	readonly version?: string
 	/** What it did so far, as the runtime's events. Default: nothing. */
 	readonly events?: readonly StandInEvent[]
+	/** What its runtime wrote so far, which the engine reads while the run runs. Default: nothing. */
+	readonly output?: string
 }
 
 /** What a test can do to the stand-in engine while the UI runs against it. */
@@ -153,6 +160,8 @@ export interface StandInEngine {
 	readonly setBuilding: (underWay: boolean) => void
 	/** Stores a credential as the command line would, which tells the UI nothing. */
 	readonly setCredential: (name: string, value: string) => Promise<void>
+	/** Writes a line to run `id`'s log, as a host tool would, which tells the UI nothing: the log page asks. */
+	readonly writeLog: (id: string, source: string, text: string) => void
 }
 
 /** A sign-in under way, as the engine lists it. */
@@ -192,9 +201,9 @@ function listenUntilAborted<Value>(added: Set<(value: Value) => void>) {
  */
 export async function standInEngine(home: string, options: StandInOptions = {}): Promise<StandInEngine> {
 	const runs = new Map<string, StandInRun>(
-		(options.runs ?? []).map(({ status, version = app.version, events = [] }, index) => {
+		(options.runs ?? []).map(({ status, version = app.version, events = [], output = '' }, index) => {
 			const id = standInRunId(index + 1)
-			return [id, { id, status, pending: [], events: [...events], updatedAt: builtAt, version }]
+			return [id, { id, status, pending: [], events: [...events], updatedAt: builtAt, version, log: [], output }]
 		}),
 	)
 	const listeners = new Set<(id: string) => void>()
@@ -273,6 +282,8 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 			updatedAt: builtAt,
 			input,
 			version: app.version,
+			log: [],
+			output: '',
 		}
 		runs.set(run.id, run)
 		const root = event(run, 'workflow', undefined, { workflow: 'fix-issue' })
@@ -300,6 +311,15 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 	})
 	api.get('/runs', (context) => context.json([...runs.values()].map(record)))
 	api.get('/runs/:run', (context) => context.json(record(found(context.req.param('run')))))
+	api.get('/runs/:run/log', (context) => {
+		const after = Number(context.req.query('after') ?? '0')
+		const { log } = found(context.req.param('run'))
+		return context.json({ lines: log.slice(after), cursor: log.length })
+	})
+	api.get('/runs/:run/output', (context) => {
+		const run = found(context.req.param('run'))
+		return context.json(run.status === 'running' ? { sandbox: 'running', text: run.output } : { sandbox: 'not-running' })
+	})
 	api.get('/runs/:run/input', (context) => context.json({ input: found(context.req.param('run')).input }))
 	api.get('/runs/:run/events', (context) =>
 		context.req.header('accept')?.includes('text/event-stream') === true
@@ -423,6 +443,9 @@ export async function standInEngine(home: string, options: StandInOptions = {}):
 			const abortSignal = AbortSignal.timeout(stepTimeout.to('ms'))
 			const gatewayHome = await openEngineGatewayHome(home, abortSignal, { keychain: false })
 			await gatewayHome.credentials.set(name, value, abortSignal)
+		},
+		writeLog: (id, source, text) => {
+			found(id).log.push({ at: new Date().toISOString(), source, text })
 		},
 		setSignIns: (underWay) => {
 			const connectorsChanged = new Set([...signIns, ...underWay].map(({ connector }) => connector))

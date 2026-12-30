@@ -1,4 +1,5 @@
 import { choice, component } from '@rooted/components'
+import { href, Link } from '@rooted/router'
 import { z } from 'zod'
 import { read } from '../_shared/api.mts'
 import { followStream } from '../_shared/follow-stream.mts'
@@ -8,6 +9,7 @@ import { RunEvent, RunRecord, runPath } from '../_shared/runs.mts'
 import { callViews } from '../connector-views/call-views.mts'
 import { toolViews } from '../connector-views/load-tool-views.mts'
 import { noToolViews } from '../connector-views/tool-views.mts'
+import { RunLogRoute } from './_routes.mts'
 import { followBottom } from './follow-bottom.mts'
 import { isFinished, oneActionPerRun, runActions, type RunAction } from './run-actions.mts'
 import { RunFacts } from './run-facts.mts'
@@ -41,6 +43,12 @@ export const RunPage = component<RunPageOptions>({
 			textContent: `Run ${id}`,
 		})
 		const facts = element('div')
+		const logLink = element('p', {
+			children: create(Link, {
+				href: href.for(RunLogRoute, { id }),
+				children: 'Show the log',
+			}),
+		})
 		const buttons = element('div', {
 			classes: styles.actions,
 		})
@@ -77,7 +85,7 @@ export const RunPage = component<RunPageOptions>({
 		const bottom = followBottom(abortSignal, (isFollowing) => {
 			tailButton.hidden = isFollowing
 		})
-		append(heading, facts, buttons, status, input, steps, waiting, usage, tailButton)
+		append(heading, facts, logLink, buttons, status, input, steps, waiting, usage, tailButton)
 
 		let views = callViews(noToolViews)
 		const opened = new Map<string, boolean>()
