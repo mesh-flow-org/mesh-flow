@@ -72,7 +72,10 @@ export function gitlabApi(options: GitlabApiOptions = {}, readSiteAccess: ReadSi
 	return async (context, siteUrl) => {
 		const site = await readSiteAccess(context, siteUrl)
 		const base = `${site.url}/api/v4`
-		const call = async (method: string, path: string, { query, body }: RequestOptions = {}): Promise<Response> => {
+		/** The token the calls send: a renewed session's, once a call found the one before ended by the renewal. */
+		let access = site
+		const call = async (method: string, path: string, requestOptions: RequestOptions = {}, again = false): Promise<Response> => {
+			const { query, body } = requestOptions
 			const url = new URL(`${base}${path}`)
 			for (const [name, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(name, String(value))
 			let response: Response
@@ -80,7 +83,7 @@ export function gitlabApi(options: GitlabApiOptions = {}, readSiteAccess: ReadSi
 				response = await send(url, {
 					method,
 					headers: {
-						authorization: `Bearer ${site.token}`,
+						authorization: `Bearer ${access.token}`,
 						accept: 'application/json',
 						...(body === undefined ? {} : { 'content-type': 'application/json' }),
 					},
@@ -94,8 +97,16 @@ export function gitlabApi(options: GitlabApiOptions = {}, readSiteAccess: ReadSi
 			if (response.ok) return response
 			const message = `GitLab answered ${String(response.status)} to ${method} ${path}: ${await failureText(response)}`
 			if (unavailable(response.status)) throw new HostToolTransientError(message)
-			// A session GitLab ended before its time, such as one the user revoked: only a new sign-in helps.
-			if (response.status === unauthorized && site.signedIn) throw signInAgainError(site.url, 'GitLab no longer takes the session')
+			if (response.status === unauthorized && access.signedIn) {
+				// A renewal while the call was on its way ends the access token it sent: once more with the new one.
+				const current = await readSiteAccess(context, site.url)
+				if (current.token !== access.token && !again) {
+					access = current
+					return call(method, path, requestOptions, true)
+				}
+				// A session GitLab ended before its time, such as one the user revoked: only a new sign-in helps.
+				throw signInAgainError(site.url, 'GitLab no longer takes the session')
+			}
 			throw new GitlabRequestError(message, response.status)
 		}
 		return Object.freeze<GitlabClient>({

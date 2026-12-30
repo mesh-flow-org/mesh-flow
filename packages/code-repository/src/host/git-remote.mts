@@ -78,8 +78,8 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 		if (result.ok) return
 		const failure = commandFailed(command.commandArguments, result)
 		if (!remoteRefused(result)) throw failure
-		const instead = loginRefused(result) ? await options.loginRefusedError?.(context) : undefined
-		if (instead !== undefined) throw instead
+		const loginError = loginRefused(result) ? await options.loginRefusedError?.(context) : undefined
+		if (loginError !== undefined) throw loginError
 		const access = operation === 'fetch' ? 'read' : 'push to'
 		throw new Error(
 			`${capitalized(codeHostName)} refused access to ${repository} with the token. Check that the token can ${access} it, ` +

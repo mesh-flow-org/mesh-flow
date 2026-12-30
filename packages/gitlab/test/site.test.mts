@@ -11,7 +11,7 @@ import {
 import { neverSettles, settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, vi } from 'vitest'
 import { sessionCredentialOf, type OauthSession } from '../src/host/oauth-session.mts'
-import { siteAccess, tokenCredentialOf } from '../src/host/site.mts'
+import { refusedTokenError, siteAccess, tokenCredentialOf } from '../src/host/site.mts'
 
 /** The GitLab of the team's own that the tests' app connects to with a token. */
 const companySite = 'https://gitlab.example.com'
@@ -316,6 +316,45 @@ describe('siteAccess', () => {
 
 		// Assert
 		await expect(settlesWithin(reading, promptly)).rejects.toThrow("didn't answer the renewal")
+	})
+
+	test('keeps a session a sign-in kept while the renewal was on its way, and still hands out the renewed one', async ({ abortSignal }) => {
+		// Arrange
+		const credentials = await storeWith({ [sessionCredentialOf(signInSite)]: keptSession(before) }, abortSignal)
+		const signedInMeanwhile: OauthSession = { accessToken: 'access-signed-in', refreshToken: 'refresh-signed-in', clientId }
+		const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+			await credentials.set(sessionCredentialOf(signInSite), JSON.stringify(signedInMeanwhile), abortSignal)
+			return Response.json({ access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 7200 })
+		})
+
+		// Act
+		const site = await siteAccess({ credentials, fetch, now: () => now })(contextOf(credentials, abortSignal), signInSite)
+		const kept = await credentials.get(sessionCredentialOf(signInSite), abortSignal)
+
+		// Assert
+		expect(site.token).toBe('access-1')
+		expect(JSON.parse(kept ?? '{}')).toEqual(signedInMeanwhile)
+	})
+})
+
+describe('refusedTokenError', () => {
+	test('lets the call go again when a renewal on its way ended the token it sent, else asks for a sign-in', async ({ abortSignal }) => {
+		// Arrange
+		const credentials = await storeWith({}, abortSignal)
+		const context = contextOf(credentials, abortSignal)
+		const used = { url: signInSite, token: 'access-0', signedIn: true }
+		const renewedMeanwhile = () => Promise.resolve({ ...used, token: 'access-1' })
+		const sameAsSent = () => Promise.resolve(used)
+
+		// Act
+		const afterRenewal = await refusedTokenError(renewedMeanwhile, context, used)
+		const ended = await refusedTokenError(sameAsSent, context, used)
+		const ofToken = await refusedTokenError(sameAsSent, context, { ...used, signedIn: false })
+
+		// Assert
+		expect(afterRenewal).toBeInstanceOf(HostToolTransientError)
+		expect(signInOf(ended)).toEqual({ connector: 'gitlab', site: signInSite })
+		expect(ofToken).toBeUndefined()
 	})
 })
 

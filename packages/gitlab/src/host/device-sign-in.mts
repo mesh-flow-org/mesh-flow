@@ -65,11 +65,13 @@ export async function deviceSignIn(context: ConnectorSignInContext, options: Dev
 	for (;;) {
 		// Settles once the sign-in stops, also when a wait of its own doesn't.
 		await untilAborted(wait(interval, abortSignal), abortSignal)
-		if (now() >= expiresAt) throw ranOut()
+		const lookedAt = now()
+		if (lookedAt >= expiresAt) throw ranOut()
 		const asked = await lookForApproval(
 			send,
 			url,
 			{ grant_type: deviceCodeGrant, device_code: authorization.device_code, client_id: clientId },
+			duration.between(lookedAt, expiresAt),
 			abortSignal,
 		)
 		// GitLab couldn't answer just now: the code still holds, so look again, as RFC 8628 has it.
@@ -97,17 +99,19 @@ export async function deviceSignIn(context: ConnectorSignInContext, options: Dev
 
 /**
  * Asks GitLab's token endpoint whether the user approved: its answer, or nothing when GitLab
- * couldn't answer just now, such as a dropped connection or a 503.
+ * couldn't answer just now, such as a dropped connection or a 503, or not while the code holds,
+ * `codeHolds`.
  */
 async function lookForApproval(
 	send: typeof fetch,
 	url: string,
 	fields: Readonly<Record<string, string>>,
+	codeHolds: Duration,
 	abortSignal: AbortSignal,
 ): Promise<Response | undefined> {
 	let response: Response
 	try {
-		response = await formRequest(send, `${url}/oauth/token`, fields, abortSignal)
+		response = await formRequest(send, `${url}/oauth/token`, fields, AbortSignal.any([abortSignal, codeHolds.toAbortSignal()]))
 	} catch {
 		abortSignal.throwIfAborted()
 		return undefined

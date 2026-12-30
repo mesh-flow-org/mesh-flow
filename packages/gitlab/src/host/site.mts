@@ -1,8 +1,14 @@
-import { duration, type Duration } from '@mesh-flow/duration'
-import { declaredSite, type CredentialStore, type HostToolContext } from '@mesh-flow/gateway'
+import { duration } from '@mesh-flow/duration'
+import {
+	declaredSite,
+	HostToolTransientError,
+	type CredentialStore,
+	type HostToolContext,
+	type SignInNeededError,
+} from '@mesh-flow/gateway'
 import { gitlabComUrl, gitlabConnector, siteKey } from '../site.mts'
 import { readOauthSession } from './oauth-session.mts'
-import { sessionRenewal, type RenewSession } from './session-renewal.mts'
+import { sessionRenewal, type RenewSession, type SessionRenewalOptions } from './session-renewal.mts'
 import { signInAgainError } from './sign-in-again-error.mts'
 
 /**
@@ -40,23 +46,15 @@ export interface SiteAccess {
 /** Reads the site a call names and the token to reach it with: see {@link siteAccess}. */
 export type ReadSiteAccess = (context: HostToolContext, url: string) => Promise<SiteAccess>
 
-/** What {@link siteAccess} works with. */
-export interface SiteAccessOptions {
+/** What {@link siteAccess} works with: how sessions are renewed (see {@link sessionRenewal}), and more. */
+export interface SiteAccessOptions extends Partial<Omit<SessionRenewalOptions, 'credentials'>> {
 	/**
 	 * The connector's own credentials, to keep a renewed session in. Without them, as in a test
 	 * with tokens only, a session that ran out can't be renewed.
 	 */
 	readonly credentials?: CredentialStore
-	/** Sends the renewals. Default: the global `fetch`. */
-	readonly fetch?: typeof fetch
 	/** The client ID gitlab.com signs in with when the app doesn't declare one. Default: {@link gitlabComClientId}. */
 	readonly gitlabComClientId?: string | undefined
-	/** The time now. Default: the clock. */
-	readonly now?: () => Date
-	/** How long a renewal may take, whoever waits for it. Default: 30 seconds. */
-	readonly renewWithin?: Duration
-	/** How long a refused renewal looks for the session another one keeps meanwhile. Default: 5 seconds. */
-	readonly otherRenewalWithin?: Duration
 }
 
 /** How long before its end an access token is renewed, so a call doesn't start with one that runs out on the way. */
@@ -119,4 +117,21 @@ export function siteAccess(options: SiteAccessOptions = {}): ReadSiteAccess {
 			)
 		return { url: site, token, signedIn: false }
 	}
+}
+
+/**
+ * The error for a call whose token GitLab no longer takes, with `used` the token it sent: a sign-in
+ * again, unless the session was renewed while the call was on its way, which ends the access token
+ * it had. Then the call can go again, with the renewed one.
+ */
+export async function refusedTokenError(
+	readSiteAccess: ReadSiteAccess,
+	context: HostToolContext,
+	used: SiteAccess,
+): Promise<HostToolTransientError | SignInNeededError | undefined> {
+	if (!used.signedIn) return undefined
+	const current = await readSiteAccess(context, used.url)
+	if (current.token !== used.token)
+		return new HostToolTransientError(`The GitLab session at ${used.url} was renewed while the call was on its way. Try again.`)
+	return signInAgainError(used.url, 'GitLab no longer takes the session')
 }

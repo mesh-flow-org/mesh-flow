@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { keyFile, openCredentialStore, signInOf, type CredentialStore, type HostToolContext } from '@mesh-flow/gateway'
 import { temporaryDirectory, test } from '@mesh-flow/test-support'
-import { describe, expect } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { z } from 'zod'
 import { gitlabApi } from '../src/host/api.mts'
 import { gitlabConnectorHost } from '../src/host/connector.mts'
@@ -99,5 +99,31 @@ describe('the GitLab sign-in', () => {
 
 		// Assert
 		expect(signInOf(error)).toEqual({ connector: 'gitlab', site })
+	})
+
+	test('sends a call again with the renewed session when a renewal on the way ended the token it sent', async ({ abortSignal }) => {
+		// Arrange
+		const credentials = await storeWith({ [sessionCredentialOf(site)]: JSON.stringify({ accessToken: 'ended', clientId }) }, abortSignal)
+		const context: HostToolContext = {
+			abortSignal,
+			runId: 'run-1',
+			credentials,
+			sites: [{ connector: 'gitlab', url: site, clientId }],
+			log: () => undefined,
+		}
+		const fetch = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
+			const authorization = new Headers(init?.headers).get('authorization')
+			if (authorization === `Bearer ${accessToken}`) return Response.json({ username: 'reviewer' })
+			await credentials.set(sessionCredentialOf(site), JSON.stringify({ accessToken, clientId }), abortSignal)
+			return refusingFetch()
+		})
+
+		// Act
+		const client = await gitlabApi({ fetch, credentials })(context, site)
+		const user = await client.request('GET', '/user', z.object({ username: z.string() }))
+
+		// Assert
+		expect(user).toEqual({ username: 'reviewer' })
+		expect(fetch).toHaveBeenCalledTimes(2)
 	})
 })

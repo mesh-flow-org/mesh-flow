@@ -3,8 +3,7 @@ import { gitRemote as sharedGitRemote, type GitRemote } from '@mesh-flow/code-re
 import type { HostToolContext } from '@mesh-flow/gateway'
 import { basicAuthHeaderEnvironment } from '@mesh-flow/git'
 import { siteKey } from '../site.mts'
-import { signInAgainError } from './sign-in-again-error.mts'
-import { declaredGitlabSite, siteAccess, type ReadSiteAccess } from './site.mts'
+import { declaredGitlabSite, refusedTokenError, siteAccess, type ReadSiteAccess, type SiteAccess } from './site.mts'
 
 /** Where the host clones live and how it reaches GitLab over git. */
 export interface GitRemoteOptions {
@@ -25,6 +24,8 @@ export type GitRemotes = (site: string, context: HostToolContext) => GitRemote
  */
 export function gitRemotes(options: GitRemoteOptions, readSiteAccess: ReadSiteAccess = siteAccess()): GitRemotes {
 	const remotes = new Map<string, GitRemote>()
+	/** What each call's git sent, for a refusal of it. */
+	const used = new WeakMap<HostToolContext, SiteAccess>()
 	return (url, context) => {
 		const site = declaredGitlabSite(context, url)
 		// By key, as the clones' folder is: one folder, one remote, one call at a time.
@@ -38,10 +39,16 @@ export function gitRemotes(options: GitRemoteOptions, readSiteAccess: ReadSiteAc
 			// paths, so `Team/Api` and `team/api` share one clone, and one call at a time.
 			cloneSegments: (project) => project.toLowerCase().split('/'),
 			// GitLab takes a token as the password of any user name; `oauth2` is the one its docs use.
-			credentialEnvironment: async (callContext) => basicAuthHeaderEnvironment('oauth2', (await readSiteAccess(callContext, site)).token),
-			// A session GitLab ended before its time, such as one the user revoked: only a new sign-in helps.
-			loginRefusedError: async (callContext) =>
-				(await readSiteAccess(callContext, site)).signedIn ? signInAgainError(site, 'GitLab no longer takes the session') : undefined,
+			credentialEnvironment: async (callContext) => {
+				const access = await readSiteAccess(callContext, site)
+				used.set(callContext, access)
+				return basicAuthHeaderEnvironment('oauth2', access.token)
+			},
+			// A session GitLab ended: a new sign-in, unless a renewal ended the token while git was on its way.
+			loginRefusedError: async (callContext) => {
+				const access = used.get(callContext)
+				return access === undefined ? undefined : refusedTokenError(readSiteAccess, callContext, access)
+			},
 			codeHostName: `GitLab at ${site}`,
 		})
 		remotes.set(key, remote)
