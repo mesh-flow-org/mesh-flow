@@ -25,8 +25,8 @@ const secondToken = 'glpat-second'
 async function twoGitlabs() {
 	const [firstApi, secondApi] = await Promise.all([fakeGitlab(), fakeGitlab()])
 	const [firstRemote, secondRemote] = await Promise.all([localRemote(), localRemote()])
-	const first = connect(firstApi.url)
-	const second = connect(secondApi.url)
+	const first = connect({ url: firstApi.url })
+	const second = connect({ url: secondApi.url })
 	const remotes = new Map([
 		[first.url, firstRemote],
 		[second.url, secondRemote],

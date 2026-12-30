@@ -2,7 +2,7 @@ import path from 'node:path'
 import { openCredentialStore } from '@mesh-flow/gateway'
 import { temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect } from 'vitest'
-import { connector, gitlabConnectorHost } from '../src/host/connector.mts'
+import { connector } from '../src/host/connector.mts'
 
 /** The key the test's credential store is sealed with: any 32 bytes. */
 const testKey = Buffer.alloc(32, 1)
@@ -38,7 +38,7 @@ describe('the connector', () => {
 		expect(after?.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'gitlab/example.com_8443/-/gitlab/token' }])
 	})
 
-	test("asks for gitlab.com's token for an app that uses gitlab.public, when gitlab.com has no client ID to sign in with", async ({
+	test("asks for no token for gitlab.com, which signs in with mesh-flow's own client ID, also where the app declares it", async ({
 		abortSignal,
 	}) => {
 		// Arrange
@@ -47,27 +47,14 @@ describe('the connector', () => {
 			where: 'test',
 			read: async () => testKey,
 		})
+		const declaringGitlabCom = [{ connector: 'gitlab', url: 'https://gitlab.com' }]
 
-		const withoutClientId = gitlabConnectorHost({ gitlabComClientId: undefined })
-
-		// Act
-		const missing = await withoutClientId.missingSettings?.({ directory, credentials, sites: [] }, abortSignal)
-
-		// Assert
-		expect(missing?.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'gitlab/gitlab.com/token' }])
-	})
-
-	test("asks for no token for gitlab.public, as gitlab.com signs in with mesh-flow's own client ID", async ({ abortSignal }) => {
-		// Arrange
-		const directory = await temporaryDirectory()
-		const credentials = openCredentialStore(path.join(directory, 'credentials.json'), {
-			where: 'test',
-			read: async () => testKey,
-		})
 		// Act
 		const missing = await connector.missingSettings?.({ directory, credentials, sites: [] }, abortSignal)
+		const declared = await connector.missingSettings?.({ directory, credentials, sites: declaringGitlabCom }, abortSignal)
 
 		// Assert
 		expect(missing).toEqual([])
+		expect(declared).toEqual([])
 	})
 })

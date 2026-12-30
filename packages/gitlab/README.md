@@ -22,7 +22,8 @@ A GitLab's URL is config, in the workflow repository's code: connect to it once,
 // repositories/gitlab-hosts.mts
 import { gitlab } from '@mesh-flow/gitlab'
 
-export const companyGitlab = gitlab.connect('https://gitlab.example.com', {
+export const companyGitlab = gitlab.connect({
+	url: 'https://gitlab.example.com',
 	clientId: '2b1c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6',
 })
 ```
@@ -44,7 +45,7 @@ mesh-flow login gitlab https://gitlab.example.com
 
 The client ID is the application ID of an OAuth application on that GitLab, which an admin registers once for the team, or you register under your own profile: not confidential, with the `api` scope and the device authorization grant. The device sign-in needs GitLab 17.3 or later. An application ID isn't a secret, so it lives in git with the URL. The session goes to the credential store under `gitlab/<host>/session`, and is renewed with its refresh token before it runs out; once GitLab ends it, the next run that needs it waits for a sign-in again.
 
-`gitlab.public` signs in with mesh-flow's own OAuth application on gitlab.com, once a run first needs it. To sign in to gitlab.com with an application of your own, connect to it with `gitlab.connect('https://gitlab.com', { clientId })`.
+`gitlab.public` signs in with mesh-flow's own OAuth application on gitlab.com, once a run first needs it. To sign in up front, run `mesh-flow login gitlab https://gitlab.com`. `gitlab.public` is the only way to gitlab.com: `gitlab.connect` refuses it.
 
 ### Tokens
 
@@ -131,14 +132,14 @@ Each function below is one of a connection's, written here as `gitlab.public` or
 
 ### Webhooks
 
-`@mesh-flow/gitlab/hooks` has GitLab's events as zod schemas, per GitLab: `gitlab.connect(url)` or `gitlab.public` gives `mergeRequestEvent(action)`, `mergeRequestNote` and `pipelineEvent(status)` of that GitLab, which a delivery from a project on another GitLab doesn't fit. `gitlab.triggerOptions` has GitLab's secret header (`x-gitlab-token`) and delivery header (`idempotency-key`, which stays the same when GitLab retries or resends a delivery; GitLab before 17.4 doesn't send it, and the engine tells deliveries apart by a hash of the body then) filled in:
+`@mesh-flow/gitlab/hooks` has GitLab's events as zod schemas, per GitLab: `gitlab.connect({ url })` or `gitlab.public` gives `mergeRequestEvent(action)`, `mergeRequestNote` and `pipelineEvent(status)` of that GitLab, which a delivery from a project on another GitLab doesn't fit. `gitlab.triggerOptions` has GitLab's secret header (`x-gitlab-token`) and delivery header (`idempotency-key`, which stays the same when GitLab retries or resends a delivery; GitLab before 17.4 doesn't send it, and the engine tells deliveries apart by a hash of the body then) filled in:
 
 ```ts
 import { webhook } from '@mesh-flow/core'
 import { gitlab } from '@mesh-flow/gitlab/hooks'
 import { release } from './workflows/release.mts'
 
-const companyGitlab = gitlab.connect('https://gitlab.example.com')
+const companyGitlab = gitlab.connect({ url: 'https://gitlab.example.com' })
 const merged = companyGitlab.mergeRequestEvent('merge').transform((event) => ({
 	repository: event.project.path_with_namespace,
 }))

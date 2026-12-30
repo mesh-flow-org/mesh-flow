@@ -13,6 +13,7 @@ import { describe, expect, vi } from 'vitest'
 import { sessionCredentialOf, type OauthSession } from '../src/host/oauth-session.mts'
 import { refusedTokenError } from '../src/host/refused-token-error.mts'
 import { siteAccess, tokenCredentialOf } from '../src/host/site-access.mts'
+import { gitlabComClientId, gitlabComUrl } from '../src/site.mts'
 
 /** The GitLab of the team's own that the tests' app connects to with a token. */
 const companySite = 'https://gitlab.example.com'
@@ -83,7 +84,10 @@ describe('siteAccess', () => {
 		abortSignal,
 	}) => {
 		// Arrange
-		const credentials = await storeWith({ 'gitlab/gitlab.example.com/token': 'glpat-1', 'gitlab/gitlab.com/token': 'glpat-2' }, abortSignal)
+		const credentials = await storeWith(
+			{ 'gitlab/gitlab.example.com/token': 'glpat-1', 'gitlab/gitlab.example.net/token': 'glpat-2' },
+			abortSignal,
+		)
 
 		// Act
 		const site = await siteAccess()(contextOf(credentials, abortSignal), 'https://GitLab.example.com/')
@@ -92,15 +96,38 @@ describe('siteAccess', () => {
 		expect(site).toEqual({ url: companySite, token: 'glpat-1', signedIn: false })
 	})
 
-	test('reaches gitlab.com without the app declaring it, with a token while it has no client ID', async ({ abortSignal }) => {
+	test("reaches gitlab.com with the session of mesh-flow's own client ID, never with a token, whatever the app declares", async ({
+		abortSignal,
+	}) => {
+		// Arrange
+		const session: OauthSession = { accessToken: 'access-public', expiresAt: later, clientId: gitlabComClientId }
+		const credentials = await storeWith(
+			{ 'gitlab/gitlab.com/token': 'glpat-2', [sessionCredentialOf(gitlabComUrl)]: JSON.stringify(session) },
+			abortSignal,
+		)
+		const declaringGitlabCom: HostToolContext = {
+			...contextOf(credentials, abortSignal),
+			sites: [{ connector: 'gitlab', url: gitlabComUrl, clientId: 'team-app' }],
+		}
+
+		// Act
+		const undeclared = await siteAccess({ now: () => now })(contextOf(credentials, abortSignal), gitlabComUrl)
+		const declared = await siteAccess({ now: () => now })(declaringGitlabCom, gitlabComUrl)
+
+		// Assert
+		expect(undeclared).toEqual({ url: gitlabComUrl, token: 'access-public', signedIn: true })
+		expect(declared).toEqual({ url: gitlabComUrl, token: 'access-public', signedIn: true })
+	})
+
+	test('asks for a sign-in to gitlab.com when there is no session, though a token is set', async ({ abortSignal }) => {
 		// Arrange
 		const credentials = await storeWith({ 'gitlab/gitlab.com/token': 'glpat-2' }, abortSignal)
 
 		// Act
-		const site = await siteAccess({ gitlabComClientId: undefined })(contextOf(credentials, abortSignal), 'https://gitlab.com')
+		const read = siteAccess()(contextOf(credentials, abortSignal), gitlabComUrl)
 
 		// Assert
-		expect(site).toEqual({ url: 'https://gitlab.com', token: 'glpat-2', signedIn: false })
+		await expect(read).rejects.toThrow('mesh-flow login gitlab https://gitlab.com')
 	})
 
 	test("refuses a site the app doesn't declare, before any token is read", async ({ abortSignal }) => {
@@ -116,7 +143,7 @@ describe('siteAccess', () => {
 
 	test("says how to set the site's token when there is none", async ({ abortSignal }) => {
 		// Arrange
-		const credentials = await storeWith({ 'gitlab/gitlab.com/token': 'glpat-2' }, abortSignal)
+		const credentials = await storeWith({ 'gitlab/gitlab.example.net/token': 'glpat-2' }, abortSignal)
 
 		// Act
 		const read = siteAccess()(contextOf(credentials, abortSignal), companySite)

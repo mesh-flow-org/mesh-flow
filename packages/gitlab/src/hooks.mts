@@ -179,12 +179,24 @@ export interface GitlabHooks {
 }
 
 /**
- * The webhook events of the GitLab at `url`, the same URL its workflows connect to with
+ * Which GitLab {@link connect} gives the events of: as `gitlab.connect` in `@mesh-flow/gitlab`
+ * takes it, so one value serves both.
+ */
+export interface ConnectOptions {
+	/** Where the GitLab is, such as `https://gitlab.example.com`. */
+	readonly url: string
+	/** The OAuth application workflows sign in with; webhooks don't use it. */
+	readonly clientId?: string
+}
+
+/**
+ * The webhook events of the GitLab at `options.url`, the same GitLab its workflows connect to with
  * `gitlab.connect` in `@mesh-flow/gitlab`.
  *
- * @param url - Where the GitLab is, such as `https://gitlab.example.com`.
+ * @param options - `url`: where the GitLab is.
  * @returns The events, each a zod schema for a `webhook` trigger.
- * @throws When `url` isn't an https URL of a site (or http on this machine), such as one with a password or a query in it.
+ * @throws When `options.url` isn't an https URL of a site (or http on this machine), such as one with a
+ * password or a query in it, or is gitlab.com: use `gitlab.public`.
  *
  * @example
  * ```ts
@@ -192,16 +204,22 @@ export interface GitlabHooks {
  * import { gitlab } from '@mesh-flow/gitlab/hooks'
  * import { release } from './workflows/release.mts'
  *
- * const companyGitlab = gitlab.connect('https://gitlab.example.com')
+ * const companyGitlab = gitlab.connect({ url: 'https://gitlab.example.com' })
  * const merged = companyGitlab.mergeRequestEvent('merge').transform((event) => ({
  * 	repository: event.project.path_with_namespace,
  * }))
  * export const onMerge = webhook(release, merged, { name: 'release-on-merge', ...gitlab.triggerOptions })
  * ```
  */
-export function connect(url: string): GitlabHooks {
+export function connect({ url }: ConnectOptions): GitlabHooks {
 	// One way of writing a site, as `gitlab.connect` keeps it, so the two agree on which GitLab it is.
 	const site = SiteUrl.parse(url)
+	if (site === gitlabComUrl) throw new Error(`Use gitlab.public for ${gitlabComUrl}, not gitlab.connect.`)
+	return hooksOf(site)
+}
+
+/** The webhook events of `site`, a GitLab's URL as `SiteUrl` keeps it. */
+function hooksOf(site: string): GitlabHooks {
 	const project = projectOn(site)
 	return Object.freeze<GitlabHooks>({
 		url: site,
@@ -222,5 +240,5 @@ export function connect(url: string): GitlabHooks {
  * export const onMerge = webhook(release, merged, { name: 'release-on-merge', ...gitlab.triggerOptions })
  * ```
  */
-const publicHooks: GitlabHooks = connect(gitlabComUrl)
+const publicHooks: GitlabHooks = hooksOf(gitlabComUrl)
 export { publicHooks as public }

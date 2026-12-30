@@ -13,7 +13,7 @@ import { sessionRefused, signInAgainError } from './sign-in-again-error.mts'
 import { siteAccess, type ReadSiteAccess, type SiteAccessOptions } from './site-access.mts'
 
 /** How the host half reaches GitLab. */
-export interface GitlabApiOptions extends Pick<SiteAccessOptions, 'credentials' | 'gitlabComClientId'> {
+export interface GitlabApiOptions extends Pick<SiteAccessOptions, 'credentials'> {
 	/** Sends the requests. Default: the global `fetch`. */
 	readonly fetch?: typeof fetch
 	/** How a read that GitLab didn't answer is tried again. Default: {@link defaultFetchRetry}. */

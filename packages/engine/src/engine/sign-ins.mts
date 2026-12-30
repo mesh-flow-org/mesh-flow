@@ -124,15 +124,15 @@ export function openSignIns(options: SignInsOptions): SignIns {
 	const ownSites = new Map(options.connectors.map(({ name, sites }) => [name, sites ?? []] as const))
 
 	/**
-	 * The site `target` names, with its client ID, if it signs in: one of `declared`, or of its
-	 * connector's own. A site the app declares goes by its declaration.
+	 * The site `target` names, with its client ID, if it signs in: one of its connector's own, or of
+	 * `declared`. A site of the connector's own goes by the connector, whatever the app declares.
 	 */
 	const siteOf = ({ connector, site: url }: SignInTarget, declared: readonly ConnectorSite[]): Site | undefined => {
+		const own = (ownSites.get(connector) ?? []).find((site) => site.url === url)
 		const listed = declared.find((site) => site.connector === connector && site.url === url)
 		const found: Site | undefined =
-			listed === undefined
-				? (ownSites.get(connector) ?? []).find((site) => site.url === url)
-				: { url: listed.url, ...(listed.clientId === undefined ? {} : { clientId: listed.clientId }) }
+			own ??
+			(listed === undefined ? undefined : { url: listed.url, ...(listed.clientId === undefined ? {} : { clientId: listed.clientId }) })
 		return found?.clientId === undefined ? undefined : found
 	}
 	const underWay = new Map<string, SignIn>()

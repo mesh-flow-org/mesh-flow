@@ -1,5 +1,5 @@
 /**
- * The GitLab connector, as workflow code uses it: `gitlab.connect(url)` for a GitLab of your own,
+ * The GitLab connector, as workflow code uses it: `gitlab.connect({ url })` for a GitLab of your own,
  * or `gitlab.public` for gitlab.com, gives a connection with functions for code (`checkout`,
  * `describe`, `openMergeRequest`, `updateMergeRequest`, `mergedMergeRequest`, `review`, `triage`,
  * `publishedPackages`), tools for agents (`searchRepositories`, `push`, `reply`) and a check for

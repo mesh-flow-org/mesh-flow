@@ -286,4 +286,26 @@ describe('sign-ins', () => {
 		// Assert
 		expect([own, declaredByApp, undeclared, ofAnother, withToken]).toEqual([true, true, false, false, false])
 	})
+
+	test("signs in to a site of the connector's own with the connector's client ID, whatever the app declares for it", async ({
+		abortSignal,
+	}) => {
+		// Arrange
+		const { signIn: approvable, approve } = approvableSignIn()
+		const signIn = vi.fn(approvable)
+		const ownSite = { url: 'https://forge.example.com', clientId: 'forge-app' }
+		const signIns = testSignIns({ connectors: [{ name: 'forge', signIn, sites: [ownSite] }] })
+		const declared = [{ connector: 'forge', url: ownSite.url, clientId: 'team-app' }]
+
+		// Act
+		const waiting = signIns.waitFor({ connector: 'forge', site: ownSite.url }, abortSignal, declared)
+		await vi.waitFor(() => {
+			expect(signIn).toHaveBeenCalled()
+		})
+		approve()
+		await waiting
+
+		// Assert
+		expect(signIn.mock.calls.map(([context]) => context.site)).toEqual([ownSite])
+	})
 })

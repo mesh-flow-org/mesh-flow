@@ -40,7 +40,7 @@ export async function connectedGitlab(retry: FetchRetryOptions = defaultFetchRet
 		api.url,
 	)
 	api.project(projectPath, { description: 'The backend API' })
-	return { api, remote, gateway, gitlab: connect(api.url) }
+	return { api, remote, gateway, gitlab: connect({ url: api.url }) }
 }
 
 /** Changes the checkout's `login.txt`, the file the tests' fixes touch. */

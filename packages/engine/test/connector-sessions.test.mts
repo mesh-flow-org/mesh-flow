@@ -80,6 +80,60 @@ describe('connectorSessionsOf', () => {
 		expect(asked).toEqual(['https://forge.example.com', 'https://forge.example.org'])
 	})
 
+	test("leaves out a site of the connector's own the app doesn't declare, until it is signed in to", async ({ abortSignal }) => {
+		// Arrange
+		const ownSite = 'https://forge.example.com'
+		const appSite = 'https://forge.example.org'
+		const signedIn = new Set<string>()
+		const forge: SessionConnector = {
+			...signingIn('forge', (_abortSignal, site) =>
+				Promise.resolve({ status: site !== undefined && signedIn.has(site.url) ? 'signed-in' : 'sign-in-needed' }),
+			),
+			sites: [{ url: ownSite, clientId: 'forge-app' }],
+		}
+		const sessions = connectorSessionsOf([forge])
+		const declared = [{ connector: 'forge', url: appSite, clientId: 'team-app' }]
+
+		// Act
+		const unused = await sessions.list(abortSignal)
+		const withTheApp = await sessions.list(abortSignal, declared)
+		signedIn.add(ownSite)
+		const afterSignIn = await sessions.list(abortSignal, declared)
+
+		// Assert
+		expect(unused).toEqual([{ name: 'forge', package: '@team/forge', signsIn: true }])
+		expect(withTheApp[0]?.sites?.map(({ url }) => url)).toEqual([appSite])
+		expect(afterSignIn[0]?.sites?.map(({ url }) => url)).toEqual([ownSite, appSite])
+	})
+
+	test("shows a site of the connector's own whose session can't be read, and asks it by the connector's client ID", async ({
+		abortSignal,
+	}) => {
+		// Arrange
+		const ownSite = { url: 'https://forge.example.com', clientId: 'forge-app' }
+		const asked: unknown[] = []
+		const forge: SessionConnector = {
+			...signingIn('forge', (_abortSignal, site) => {
+				asked.push(site)
+				return Promise.reject(new Error('The credential store is locked.'))
+			}),
+			sites: [ownSite],
+		}
+		const sessions = connectorSessionsOf([forge])
+		const declared = [{ connector: 'forge', url: ownSite.url, clientId: 'team-app' }]
+
+		// Act
+		const unused = await sessions.list(abortSignal)
+		const withTheApp = await sessions.list(abortSignal, declared)
+
+		// Assert
+		expect(unused[0]?.sites).toEqual([
+			{ url: ownSite.url, signsIn: true, session: { status: 'failed', reason: 'The credential store is locked.' } },
+		])
+		expect(withTheApp[0]?.sites).toEqual(unused[0]?.sites)
+		expect(asked).toEqual([ownSite, ownSite])
+	})
+
 	test("says why a connector couldn't tell, and lists the others", async ({ abortSignal }) => {
 		// Arrange
 		const sessions = connectorSessionsOf(

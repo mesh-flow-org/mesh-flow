@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { gitlabApi } from '../src/host/api.mts'
 import { gitlabConnectorHost } from '../src/host/connector.mts'
 import { sessionCredentialOf } from '../src/host/oauth-session.mts'
+import { gitlabComClientId } from '../src/site.mts'
 
 /** A GitLab the tests' app connects to with a client ID, so it signs in. */
 const site = 'https://gitlab.example.org'
@@ -36,14 +37,12 @@ function refusingFetch(): Promise<Response> {
 }
 
 describe('the GitLab sign-in', () => {
-	test('reaches gitlab.com with its own client ID, which signs in there', () => {
+	test("reaches gitlab.com with mesh-flow's own client ID, which signs in there", () => {
 		// Act
-		const withClientId = gitlabConnectorHost({ gitlabComClientId: 'mesh-flow-app' }).sites
-		const without = gitlabConnectorHost({ gitlabComClientId: undefined }).sites
+		const { sites } = gitlabConnectorHost()
 
 		// Assert
-		expect(withClientId).toEqual([{ url: 'https://gitlab.com', clientId: 'mesh-flow-app' }])
-		expect(without).toEqual([{ url: 'https://gitlab.com' }])
+		expect(sites).toEqual([{ url: 'https://gitlab.com', clientId: gitlabComClientId }])
 	})
 
 	test('says whether each site is signed in, by the session kept for it', async ({ abortSignal }) => {

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import { connect, deliveryHeader, signature, triggerOptions } from '../src/hooks.mts'
 
-const companyGitlab = connect('https://gitlab.example.com/')
+const companyGitlab = connect({ url: 'https://gitlab.example.com/' })
 const { mergeRequestEvent, mergeRequestNote, pipelineEvent } = companyGitlab
 
 const project = { id: 12, path_with_namespace: 'team/backend/api', web_url: 'https://gitlab.example.com/team/backend/api' }
@@ -113,10 +113,15 @@ describe('hooks', () => {
 
 	test("keeps the GitLab's URL in one way of writing it, without the slash at the end", () => {
 		// Act
-		const { url } = connect('https://GitLab.example.com/')
+		const { url } = connect({ url: 'https://GitLab.example.com/' })
 
 		// Assert
 		expect(url).toBe('https://gitlab.example.com')
+	})
+
+	test('refuses gitlab.com, whose events come from gitlab.public', () => {
+		// Act and assert
+		expect(() => connect({ url: 'https://gitlab.com' })).toThrow('Use gitlab.public for https://gitlab.com, not gitlab.connect.')
 	})
 
 	test('takes a pipeline event of the status asked for', () => {
