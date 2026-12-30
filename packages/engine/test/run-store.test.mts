@@ -2,6 +2,7 @@ import { appendFile, mkdir, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import type { RunRecord } from '../src/runs/run-record.mts'
+import { longestLogPage } from '../src/runs/run-log.mts'
 import { openRunStore, runDirectory } from '../src/runs/run-store.mts'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 
@@ -116,6 +117,42 @@ describe('openRunStore', () => {
 			{ id: '1', type: 'started', at },
 			{ id: '2', parentId: '1', type: 'log', at, line: 'hello' },
 		])
+	})
+
+	test("appends to a run's log and reads it back a page at a time from a cursor", async () => {
+		// Arrange
+		const store = openRunStore(await temporaryDirectory())
+		const id = 'run-00000000000a'
+		await store.save(record(id, '2026-11-07T12:00:00.000Z'))
+		const at = '2026-12-30T08:00:00.000Z'
+		const lines = Array.from({ length: longestLogPage + 1 }, (_, index) => ({ at, source: 'gitlabClone', text: `line ${String(index)}` }))
+
+		// Act
+		await store.appendLog(id, [{ at, source: 'engine', text: 'Making a sandbox.' }])
+		await store.appendLog(id, lines)
+		const first = await store.log(id, 0)
+		const second = await store.log(id, first.cursor)
+		const last = await store.log(id, second.cursor)
+
+		// Assert
+		expect(first.lines).toHaveLength(longestLogPage)
+		expect(first.lines[0]).toEqual({ at, source: 'engine', text: 'Making a sandbox.' })
+		expect(second.lines.map((line) => line.text)).toEqual([`line ${String(longestLogPage - 1)}`, `line ${String(longestLogPage)}`])
+		expect(second.cursor).toBe(longestLogPage + 2)
+		expect(last).toEqual({ lines: [], cursor: longestLogPage + 2 })
+	})
+
+	test('drops log lines of a run whose directory is gone, without making it again', async () => {
+		// Arrange
+		const root = await temporaryDirectory()
+		const store = openRunStore(root)
+
+		// Act
+		await store.appendLog('run-00000000000b', [{ at: '2026-12-30T08:00:00.000Z', source: 'engine', text: 'Late.' }])
+
+		// Assert
+		expect(await readdir(root)).toEqual([])
+		expect(await store.log('run-00000000000b', 0)).toEqual({ lines: [], cursor: 0 })
 	})
 
 	test('refuses an id that is not a run id', () => {

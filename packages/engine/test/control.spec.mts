@@ -1,6 +1,8 @@
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
+import { hostTool } from '@mesh-flow/gateway'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
+import { z } from 'zod'
 import { main } from '../src/cli/main.mts'
 import { withPackedApp } from '../src/cli/with-packed-app.mts'
 import type { LoadedConnector } from '../src/connectors/load-connectors.mts'
@@ -186,6 +188,49 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 		])
 	})
 
+	test("serves a run's log, with what its host tools wrote, and the runtime's output while it runs", async () => {
+		// Arrange
+		const cloning = hostTool({ name: 'clone', input: z.object({}) }, (_input, context) => {
+			context.log('$ git fetch --progress origin')
+			return Promise.resolve({})
+		})
+		const { client } = await serve([{ package: 'code', name: 'code', tools: [cloning] }])
+		await deployThroughApi(
+			client,
+			{
+				chatty: runtimeScript(`
+console.log('Checking out.')
+const grant = await mailbox.takeGrant(abortSignal)
+mailbox.send({ type: 'call', id: 'call-1', endpoint: grant.endpoint, token: grant.tokens[0], call: { type: 'tool', tool: 'clone', input: {} } })
+await mailbox.take('call-1', abortSignal)
+${ask.slice(ask.indexOf("mailbox.send({ type: 'request'"))}`),
+			},
+			{ tools: ['clone'] },
+		)
+		const { id } = await client.startRun({ ...userRun('chatty'), abortSignal })
+		await vi.waitFor(async () => {
+			expect((await client.get(id, abortSignal)).pending).toHaveLength(1)
+		}, duration.of('20s').to('ms'))
+
+		// Act
+		const output = await client.output(id, abortSignal)
+		const log = await vi.waitFor(async () => {
+			const page = await client.log(id, 0, abortSignal)
+			expect(page.lines.map((line) => line.source)).toContain('clone')
+			return page
+		})
+		const rest = await client.log(id, log.cursor, abortSignal)
+
+		// Assert
+		expect(output).toEqual({ sandbox: 'running', text: 'Checking out.' })
+		expect(log.lines.map(({ source, text }) => ({ source, text }))).toContainEqual({
+			source: 'clone',
+			text: '$ git fetch --progress origin',
+		})
+		expect(log.lines[0]).toMatchObject({ source: 'engine', text: 'Making a sandbox on gvisor.' })
+		expect(rest).toEqual({ lines: [], cursor: log.cursor })
+	})
+
 	test.each([
 		['an unknown run', (client: ControlClient) => client.get('run-000000000000', abortSignal), 404],
 		['an app that is not deployed', (client: ControlClient) => client.startRun({ ...userRun('develop'), abortSignal }), 404],
@@ -193,6 +238,8 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 		['deploying a tarball that is not there', (client: ControlClient) => client.deploy('/nowhere/app.tgz', abortSignal), 400],
 		['resuming a run that is not paused', (client: ControlClient) => client.resume('run-000000000000', abortSignal), 404],
 		['an answer without a value', (client: ControlClient) => client.answer('run-000000000000', 'story', undefined, abortSignal), 400],
+		['the log of an unknown run', (client: ControlClient) => client.log('run-000000000000', 0, abortSignal), 404],
+		['a log cursor that is not a count', (client: ControlClient) => client.log('run-000000000000', -1, abortSignal), 400],
 	])('refuses %s with the right status', async (_name, call, status) => {
 		// Arrange
 		const { client } = await serve()

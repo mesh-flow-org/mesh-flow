@@ -4,7 +4,7 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { duration } from '@mesh-flow/duration'
 import type { SandboxBackend } from '@mesh-flow/sandbox'
-import { temporaryDirectory } from '@mesh-flow/test-support'
+import { neverSettles, settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { openDeployment } from '../src/app/deployment.mts'
 import { Engine } from '../src/engine/engine.mts'
@@ -60,12 +60,15 @@ async function untilPending(engine: Engine, id: string, requestId: string): Prom
 	)
 }
 
-const askAndEcho = runtimeScript(`
+/** Asks for a story, then echoes the answer as an event and succeeds. */
+const askAndEchoBody = `
 mailbox.send({ type: 'request', request: { kind: 'input', id: 'story', question: 'Which story?', fields: { key: { type: 'string' } } } })
 const answer = await mailbox.answer('story', abortSignal)
 event('answered', 'input-answered', { value: answer.value })
 mailbox.send({ type: 'succeeded' })
-`)
+`
+
+const askAndEcho = runtimeScript(askAndEchoBody)
 
 describe.skipIf(process.platform !== 'linux')('Engine', () => {
 	test('runs a workflow to the end, keeps its events and removes its sandbox', async () => {
@@ -89,6 +92,59 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 		await vi.waitFor(async () => {
 			expect(await backend.list(abortSignal)).toEqual([])
 		})
+	})
+
+	test("keeps a log of what it did for a run, and reads the runtime's output while its sandbox runs", async () => {
+		// Arrange
+		const { deployment, engine, store } = await openEngine()
+		await deployTestApp(deployment, { chatty: runtimeScript(`console.log('Cloning the repository.')\n${askAndEchoBody}`) })
+		const { id } = await engine.startRun({ ...userRun('chatty'), abortSignal })
+		await untilPending(engine, id, 'story')
+
+		// Act
+		const output = await engine.output(id, abortSignal)
+		await engine.stop(id, abortSignal)
+		const afterStop = await engine.output(id, abortSignal)
+		await store.flush()
+		const log = await engine.log(id, 0)
+
+		// Assert
+		expect(output).toEqual({ sandbox: 'running', text: 'Cloning the repository.' })
+		expect(afterStop).toEqual({ sandbox: 'not-running' })
+		expect(log.lines.map((line) => `${line.source}: ${line.text}`)).toEqual([
+			'engine: Making a sandbox on gvisor.',
+			expect.stringMatching(/^engine: Made sandbox \S+\.$/),
+			'engine: Uploading the app and starting the runtime.',
+			'engine: The runtime started.',
+			'engine: The run was stopped.',
+		])
+	})
+
+	test("settles promptly when reading a run's output is aborted while its sandbox never answers", async () => {
+		// Arrange
+		const { deployment, engine } = await openEngine({
+			wrap: (backend) => ({
+				...backend,
+				create: async (specification, createAbortSignal) => {
+					const sandbox = await backend.create(specification, createAbortSignal)
+					return {
+						...sandbox,
+						exec: (command, options) => (command[0] === 'tail' ? neverSettles() : sandbox.exec(command, options)),
+					}
+				},
+			}),
+		})
+		await deployTestApp(deployment, { ask: askAndEcho })
+		const { id } = await engine.startRun({ ...userRun('ask'), abortSignal })
+		await untilPending(engine, id, 'story')
+		const reading = new AbortController()
+
+		// Act
+		const output = engine.output(id, reading.signal)
+		reading.abort(new Error('The page closed.'))
+
+		// Assert
+		await expect(settlesWithin(output, duration.of('3s'))).rejects.toThrow('The page closed.')
 	})
 
 	test('starts one run for a key, also when it is asked twice at once', async () => {

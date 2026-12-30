@@ -37,6 +37,9 @@ export interface ControlApiOptions {
 /** The body of `POST /runs/:run/answers/:request`. */
 export const AnswerBody = z.object({ value: z.unknown() }).refine((body) => 'value' in body, { message: 'An answer needs a value.' })
 
+/** The `after` of `GET /runs/:run/log`: how many lines of the log were read already. None means from the start. */
+export const LogCursor = z.coerce.number().int().nonnegative().default(0)
+
 /** The HTTP status an engine error is answered with, here and wherever the engine's answers are passed on. */
 export const engineErrorStatus: Record<EngineErrorCode, ContentfulStatusCode> = {
 	'not-found': 404,
@@ -54,6 +57,8 @@ export const engineErrorStatus: Record<EngineErrorCode, ContentfulStatusCode> = 
  * | `POST /runs` | starts a run through a trigger: `{ trigger: { kind, id }, input }` |
  * | `GET /runs/:run` | one run record |
  * | `GET /runs/:run/events` | the run's event tree so far; asked for as `text/event-stream`, server-sent events: `run` with the record and `run-event` with each event, numbered for `Last-Event-ID`, first all of them and then each change, and `sign-in` and `building` as below |
+ * | `GET /runs/:run/log?after=<n>` | the run's log after its first `n` lines, at most a page of them: `{ lines, cursor }`, ask again with `cursor` for the rest |
+ * | `GET /runs/:run/output` | the end of what the runtime wrote to its stdout and stderr, read from the sandbox while it runs: `{ sandbox: 'running', text }` or `{ sandbox: 'not-running' }` |
  * | `POST /runs/:run/answers/:request` | answers an input request: `{ value }` |
  * | `POST /runs/:run/stop`, `/resume`, `/restart` | as the engine's methods of those names |
  * | `GET /events` | server-sent events: `run` with `{ id }` after each change to a run, `sign-in` with `{ connector }` after each change to a sign-in, `session` with `{ connector }` after its session may have changed, `building` with `{}` when a deploy starts or ends building a sandbox image, and a `heartbeat` every `streamHeartbeat` |
@@ -87,6 +92,10 @@ export function controlApi(engine: Engine, { deployment, afterDeploy = () => und
 			? followRun(context, context.req.param('run'))
 			: context.json(await engine.events(context.req.param('run'))),
 	)
+	api.get('/runs/:run/log', async (context) =>
+		context.json(await engine.log(context.req.param('run'), LogCursor.parse(context.req.query('after')))),
+	)
+	api.get('/runs/:run/output', async (context) => context.json(await engine.output(context.req.param('run'), context.req.raw.signal)))
 	api.post('/runs/:run/answers/:request', async (context) => {
 		const { value } = AnswerBody.parse(await context.req.json())
 		return context.json(await engine.answer(context.req.param('run'), context.req.param('request'), value, context.req.raw.signal))

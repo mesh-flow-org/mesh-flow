@@ -1,0 +1,27 @@
+import { z } from 'zod'
+
+/**
+ * One line of a run's log: what the engine did for the run, such as making its sandbox, and what
+ * its host tools said while they ran, such as git's progress. Never a credential: the log isn't secret.
+ */
+export const RunLogLine = z.object({
+	/** When it was written. */
+	at: z.iso.datetime(),
+	/** Who wrote it: `engine`, or the name of the host tool. */
+	source: z.string(),
+	text: z.string(),
+})
+export type RunLogLine = z.infer<typeof RunLogLine>
+
+/** What `GET /runs/:run/log` answers: the lines after the cursor asked for, and the cursor to ask with next. */
+export const RunLogPage = z.object({
+	lines: z.array(RunLogLine),
+	cursor: z.number().int().nonnegative(),
+})
+export type RunLogPage = z.infer<typeof RunLogPage>
+
+/** The source of the lines the engine itself writes to a run's log. */
+export const engineLogSource = 'engine'
+
+/** How many lines one read of a run's log answers with at most: a reader asks again from the cursor for more. */
+export const longestLogPage = 1000
