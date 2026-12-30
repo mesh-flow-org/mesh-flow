@@ -44,11 +44,11 @@ mesh-flow login gitlab https://gitlab.example.com
 
 The client ID is the application ID of an OAuth application on that GitLab, which an admin registers once for the team, or you register under your own profile: not confidential, with the `api` scope and the device authorization grant. The device sign-in needs GitLab 17.3 or later. An application ID isn't a secret, so it lives in git with the URL. The session goes to the credential store under `gitlab/<host>/session`, and is renewed with its refresh token before it runs out; once GitLab ends it, the next run that needs it waits for a sign-in again.
 
-`gitlab.public` signs in with mesh-flow's own OAuth application on gitlab.com. Until that application is registered, gitlab.com takes a token, as below. To sign in to gitlab.com with an application of your own, connect to it with `gitlab.connect('https://gitlab.com', { clientId })`.
+`gitlab.public` signs in with mesh-flow's own OAuth application on gitlab.com, once a run first needs it. To sign in to gitlab.com with an application of your own, connect to it with `gitlab.connect('https://gitlab.com', { clientId })`.
 
 ### Tokens
 
-Without a `clientId`, set a token for the GitLab instead: a personal, group or project access token with the `api` scope. `mesh-flow deploy` and the UI's settings name the ones still missing. `gitlab.public` declares no site, so they ask for gitlab.com's token (`gitlab/gitlab.com/token`) only when the app connects to no GitLab of its own. An app that connects to its own GitLab and also uses `gitlab.public` has to set gitlab.com's token too.
+Without a `clientId`, set a token for the GitLab instead: a personal, group or project access token with the `api` scope. `mesh-flow deploy` and the UI's settings name the ones still missing. `gitlab.public` signs in, so it needs no token.
 
 ```sh
 mesh-flow credential set gitlab/gitlab.example.com/token < token.txt

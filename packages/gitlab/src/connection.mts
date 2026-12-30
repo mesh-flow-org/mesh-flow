@@ -625,9 +625,8 @@ function otherSite(what: string, itsSite: string, site: string): string {
 /**
  * The connection to gitlab.com: `gitlab.public`, for a workflow on gitlab.com that has no URL to
  * write down. Its runs reach gitlab.com whether the app declares it or not, as it's the GitLab
- * everyone has. They are to sign in with mesh-flow's own OAuth application there; until that is
- * registered, gitlab.com takes a token (`gitlab/gitlab.com/token`), as a site without a client ID
- * does. `gitlab.connect('https://gitlab.com', { clientId })` signs in with an application of your own
+ * everyone has. They sign in with mesh-flow's own OAuth application there, when a run first needs
+ * gitlab.com. `gitlab.connect('https://gitlab.com', { clientId })` signs in with an application of your own
  * instead, and also lists gitlab.com in the app's settings before a run needs it.
  *
  * @example
