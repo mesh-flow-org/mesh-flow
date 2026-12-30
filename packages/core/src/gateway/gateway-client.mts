@@ -158,7 +158,7 @@ export function gatewayClient(channel: GatewayChannel, grant: RunGrant, idPrefix
 	 * the engine's answer.
 	 */
 	const waitForSignIn = async (connector: string, site: string | undefined, abortSignal: AbortSignal): Promise<LoginAnswer> => {
-		const key = signInKey(connector, site)
+		const key = signInKey({ connector, site })
 		const signIn = signIns.get(key) ?? askForSignIn(key, connector, site)
 		signIn.waiters++
 		try {
@@ -211,7 +211,7 @@ export function gatewayClient(channel: GatewayChannel, grant: RunGrant, idPrefix
 			// A tool that still asks after the user signed in won't stop asking: the run gets why.
 			if (signInRounds >= maxSignInRoundsPerCall) throw new GatewayCallError(outcome.error)
 			// The sign-in it needs, answered while the call was on its way, may have come in time.
-			const key = signInKey(outcome.signInTo, outcome.signInSite)
+			const key = signInKey({ connector: outcome.signInTo, site: outcome.signInSite })
 			const answeredMeanwhile = answeredSignIns.get(key) !== answeredBefore.get(key)
 			const { resumed } = answeredMeanwhile ? {} : await waitForSignIn(outcome.signInTo, outcome.signInSite, abortSignal)
 			// A resume answers without a sign-in: the call goes again without using up a round.
@@ -237,6 +237,6 @@ export function gatewayClient(channel: GatewayChannel, grant: RunGrant, idPrefix
 }
 
 /** Tells sign-ins apart: one per connector, or per site of a connector with a session per site. */
-function signInKey(connector: string, site: string | undefined): string {
+function signInKey({ connector, site }: { readonly connector: string; readonly site?: string | undefined }): string {
 	return site === undefined ? connector : `${connector} ${site}`
 }

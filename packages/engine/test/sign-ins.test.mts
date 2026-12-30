@@ -236,21 +236,4 @@ describe('sign-ins', () => {
 		// Assert
 		expect([own, declaredByApp, undeclared, ofAnother]).toEqual([true, true, false, false])
 	})
-
-	test('still signs in to a site the deployed app dropped while a run of an earlier version waits for it', async ({ abortSignal }) => {
-		// Arrange
-		const { signIn, approve } = approvableSignIn()
-		const signIns = testSignIns({ connectors: [{ name: 'forge', signIn }] })
-		const dropped = { connector: 'forge', site: 'https://forge.example.org' }
-		const runWaits = signIns.waitFor(dropped, abortSignal)
-
-		// Act
-		const whileUnderWay = signIns.has(dropped)
-		approve()
-		await runWaits
-		const afterwards = signIns.has(dropped)
-
-		// Assert
-		expect([whileUnderWay, afterwards]).toEqual([true, false])
-	})
 })

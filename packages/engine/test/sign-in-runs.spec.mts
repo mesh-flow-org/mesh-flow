@@ -237,4 +237,25 @@ await mailbox.answer('never', abortSignal)
 		expect(failed.error).toContain("a site has to be one the app declares, or one of the connector's own sites")
 		expect(signIn).not.toHaveBeenCalled()
 	})
+
+	test('lets the user sign in to a site a run of the app deployed before waits for, once the new one dropped it', async () => {
+		// Arrange
+		const { signIn, approve } = approvableSignIn({ honoursAbort: false })
+		const { engine, deployment } = await openEngine(signIn)
+		const dropped = 'https://cloud.example.com'
+		await deployTestApp(deployment, { declared: signingInScript('cloud', dropped) }, { sites: [{ connector: 'cloud', url: dropped }] })
+		const { id } = await engine.startRun({ ...userRun('declared'), abortSignal })
+		await untilCalled(signIn)
+		await deployTestApp(deployment, { declared: signingInScript('cloud', dropped) })
+
+		// Act
+		const userSignsIn = engine.waitForSignIn({ connector: 'cloud', site: dropped }, abortSignal)
+		approve()
+		await userSignsIn
+		const afterwards = engine.waitForSignIn({ connector: 'cloud', site: dropped }, abortSignal)
+
+		// Assert
+		await untilStatus(engine, id, 'succeeded')
+		await expect(afterwards).rejects.toThrow('no connector cloud that signs in to')
+	})
 })

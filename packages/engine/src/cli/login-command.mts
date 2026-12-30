@@ -5,9 +5,8 @@ import { SiteUrl } from '@mesh-flow/protocol'
 import type { Command } from 'commander'
 import type { LoadedConnector } from '../connectors/load-connectors.mts'
 import { ControlError, type ControlClient } from '../control/control-client.mts'
-import { signInFailedLine, signInPromptMessage } from '../engine/sign-in-lines.mts'
+import { signInFailedLine, signInName, signInPromptMessage } from '../engine/sign-in-lines.mts'
 import { shownSignInPrompt, type SignInTarget } from '../engine/sign-in-state.mts'
-import { signInName } from '../engine/sign-in-lines.mts'
 
 /** How long `mesh-flow login` waits for the approval: longer than a device code lasts. */
 const loginTimeout = duration.of('15m')

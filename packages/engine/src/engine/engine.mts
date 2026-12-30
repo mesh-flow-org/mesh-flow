@@ -42,8 +42,8 @@ import { reconcile } from './reconcile.mts'
 import { defaultSandboxLayout, type SandboxLayout } from './sandbox-layout.mts'
 import { setUpRuntime } from './set-up-runtime.mts'
 import { settleWithin } from './settle-within.mts'
-import type { SignInState, SignInTarget } from './sign-in-state.mts'
 import { signInName } from './sign-in-lines.mts'
+import type { SignInState, SignInTarget } from './sign-in-state.mts'
 import { noSignInError, type SignIns } from './sign-ins.mts'
 import { wakeAt } from './wake-at.mts'
 
@@ -304,11 +304,13 @@ export class Engine {
 	/**
 	 * Waits until the user signed in to `target`, joining the sign-in runs wait for, if one is under
 	 * way, so `mesh-flow login` and the runs share one code. A site has to be one of the connector's
-	 * own, or one the deployed app declares. Aborting `abortSignal` stops waiting.
+	 * own, one the deployed app declares, or one a run waits for a sign-in to, such as a run of an
+	 * app deployed before that declared it. Aborting `abortSignal` stops waiting.
 	 */
 	async waitForSignIn(target: SignInTarget, abortSignal: AbortSignal): Promise<void> {
 		this.#assertOpen()
-		if (this.#signIns === undefined || !this.#signIns.has(target, this.#declaredSites())) throw noSignInError(target)
+		const underWay = this.#signIns?.list().some((signIn) => signIn.connector === target.connector && signIn.site === target.site) === true
+		if (this.#signIns === undefined || !(underWay || this.#signIns.has(target, this.#declaredSites()))) throw noSignInError(target)
 		await this.#signIns.waitFor(target, this.#withLifetime(abortSignal))
 	}
 
@@ -1169,12 +1171,12 @@ export class Engine {
 		if (this.#deployment.building() !== undefined) throw imageBuildingError()
 	}
 
-	/** Refuses new work once a shutdown has begun. */
 	/** The sites the deployed app declares, for its sign-ins and its connectors' rows. */
 	#declaredSites(): readonly ConnectorSite[] {
 		return this.#deployment.current()?.manifest.description.sites ?? []
 	}
 
+	/** Refuses new work once a shutdown has begun. */
 	#assertOpen(): void {
 		if (this.#lifetime.signal.aborted) throw new EngineError('conflict', 'The engine is shutting down.')
 	}

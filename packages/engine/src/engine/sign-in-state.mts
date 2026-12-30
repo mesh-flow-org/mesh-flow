@@ -1,6 +1,9 @@
 import type { SignInPrompt } from '@mesh-flow/gateway'
 import { z } from 'zod'
 
+/** What the user signs in to: a connector, and for a connector with a session per site, which site. */
+export type { SignInTarget } from '@mesh-flow/gateway'
+
 /** Where to sign in, as the engine keeps and serves it: a connector's `SignInPrompt`, with its end as an ISO time. */
 export const ShownSignInPrompt = z.object({ url: z.string(), code: z.string(), expiresAt: z.iso.datetime() })
 export type ShownSignInPrompt = z.infer<typeof ShownSignInPrompt>
@@ -9,8 +12,6 @@ export type ShownSignInPrompt = z.infer<typeof ShownSignInPrompt>
 export function shownSignInPrompt(prompt: SignInPrompt): ShownSignInPrompt {
 	return { url: prompt.url, code: prompt.code, expiresAt: prompt.expiresAt.toISOString() }
 }
-
-export type { SignInTarget } from '@mesh-flow/gateway'
 
 /** A sign-in under way, as `mesh-flow show` and `mesh-flow login` show it. */
 export const SignInState = z.object({

@@ -16,8 +16,7 @@ import { shownSignInPrompt, type SignInState, type SignInTarget } from './sign-i
 export interface SignIns {
 	/**
 	 * Whether `target` is one to sign in to: its connector signs in, and its site, if it names one,
-	 * is one of the connector's own sites, one of `declared`, the sites the app declares, or one a
-	 * sign-in is under way for, such as for a run of an app deployed before.
+	 * is one of the connector's own sites or one of `declared`, the sites the app declares.
 	 */
 	readonly has: (target: SignInTarget, declared?: readonly ConnectorSite[]) => boolean
 	/**
@@ -176,7 +175,6 @@ export function openSignIns(options: SignInsOptions): SignIns {
 		has: ({ connector, site }, declared = []) =>
 			signInTo.has(connector) &&
 			(site === undefined ||
-				underWay.has(signInKey({ connector, site })) ||
 				(ownSites.get(connector) ?? []).includes(site) ||
 				declared.some((listed) => listed.connector === connector && listed.url === site)),
 		waitFor: async (target, abortSignal) => {
