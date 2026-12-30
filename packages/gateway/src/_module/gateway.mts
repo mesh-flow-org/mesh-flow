@@ -19,6 +19,7 @@ export {
 	type GatewayOptions,
 	type InterruptedCall,
 	type RunAccess,
+	type ToolLog,
 } from '../gateway.mts'
 export { openGatewayHome, type GatewayHome } from '../gateway-home.mts'
 export { gone, notFound, unauthorized, unavailable } from '../http/http-statuses.mts'

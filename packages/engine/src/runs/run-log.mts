@@ -1,3 +1,4 @@
+import { RunEventId } from '@mesh-flow/protocol'
 import { z } from 'zod'
 
 /**
@@ -11,6 +12,8 @@ export const RunLogLine = z.object({
 	source: z.string(),
 	/** What it said: one line, without its line break. */
 	text: z.string(),
+	/** For a host tool's line, the run event of the call that wrote it, so the run view can show it on that call's bar. */
+	eventId: RunEventId.optional(),
 })
 export type RunLogLine = z.infer<typeof RunLogLine>
 

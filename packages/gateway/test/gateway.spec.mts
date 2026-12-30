@@ -92,8 +92,8 @@ describe('openGateway', () => {
 		const logged: string[] = []
 		const { gateway } = await testGateway({
 			tools: [chatty, broken],
-			toolLog: (loggedRunId, tool, line) => {
-				logged.push(`${loggedRunId} ${tool}: ${line}`)
+			toolLog: (loggedRunId, tool, text) => {
+				logged.push(`${loggedRunId} ${tool}: ${text}`)
 			},
 		})
 		const grant = await gateway.openRun(runId, { tools: ['chatty', 'broken'] }, abortSignal)
@@ -116,6 +116,32 @@ describe('openGateway', () => {
 			`${runId} broken: Called.`,
 			expect.stringMatching(new RegExp(`^${runId} broken: Failed after \\w+: Bad credentials$`)),
 		])
+	})
+
+	test("names the call's run event on each line it logs, when the runtime sent one", async () => {
+		// Arrange
+		const chatty = hostTool({ name: 'chatty', input: z.object({}) }, (_input, context) => {
+			context.log('Cloning team/app.')
+			return Promise.resolve({})
+		})
+		const logged: string[] = []
+		const { gateway } = await testGateway({
+			tools: [chatty],
+			toolLog: (_loggedRunId, _tool, text, eventId) => {
+				logged.push(`${eventId ?? 'none'}: ${text}`)
+			},
+		})
+		const grant = await gateway.openRun(runId, { tools: ['chatty'] }, abortSignal)
+
+		// Act
+		await callGateway(
+			gateway,
+			runId,
+			callOf(grant.endpoint, tokenOf(grant, 0), { type: 'tool', tool: 'chatty', input: {}, eventId: '1-7' }),
+		)
+
+		// Assert
+		expect(logged).toEqual(['1-7: Called.', '1-7: Cloning team/app.', expect.stringMatching(/^1-7: Answered after \w+\.$/)])
 	})
 
 	test('marks a failure the host tool says may pass as transient, and no other', async () => {

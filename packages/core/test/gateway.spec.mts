@@ -9,6 +9,7 @@ import {
 	storeProviderKey,
 	tokensPerEndpoint,
 	type Gateway,
+	type GatewayOptions,
 	type HostTool,
 } from '@mesh-flow/gateway'
 import type { ModelProviderDescription } from '@mesh-flow/protocol'
@@ -76,6 +77,7 @@ async function withGateway({
 	...options
 }: {
 	readonly fetch?: typeof fetch
+	readonly toolLog?: NonNullable<GatewayOptions['toolLog']>
 	/** The model providers the run's app declares. Default: none. */
 	readonly providers?: readonly ModelProviderDescription[]
 	readonly signIn?: (connector: string) => Promise<void>
@@ -200,6 +202,25 @@ describe('gateway', () => {
 		// Assert
 		const succeeded = run.channel.events.find((event) => event.type === 'tool-call-succeeded')
 		expect(succeeded).toMatchObject({ title: 'Echoed hi', display: { text: 'hi', echoed: 'hi' } })
+	})
+
+	test("sends the run event of a host tool's call, which the lines it logs name", async () => {
+		// Arrange
+		const logged: (string | undefined)[] = []
+		const { client } = await withGateway({
+			toolLog: (_loggedRunId, _tool, _text, eventId) => {
+				logged.push(eventId)
+			},
+		})
+
+		// Act
+		const run = await runBody(() => echo({ text: 'hi' }), { gateway: client })
+		await run.result
+
+		// Assert
+		const called = run.channel.events.find((event) => event.type === 'tool-call')
+		expect(called?.id).toBeDefined()
+		expect(logged).toEqual([called?.id, called?.id])
 	})
 
 	test("rejects with the host's error when the host says no", async () => {

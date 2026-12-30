@@ -55,8 +55,14 @@ export interface GatewayOptions {
 	/** Where fetched packages are kept for every run. Default: the `packages` folder in `home`. */
 	readonly packageCache?: PackageCache
 	/** Where the lines a host tool writes to its context's `log` go, such as the run's log. Default: nowhere. */
-	readonly toolLog?: (runId: string, tool: string, line: string) => void
+	readonly toolLog?: ToolLog
 }
+
+/**
+ * Takes a line a host tool's call of run `runId` logged: which tool, what it said, and the run
+ * event of the call, when the runtime sent one.
+ */
+export type ToolLog = (runId: string, tool: string, text: string, eventId?: string) => void
 
 /** What a run may call through the gateway: what its app declares. */
 export interface RunAccess {
@@ -317,8 +323,9 @@ export function openGateway(options: GatewayOptions): Gateway {
 			if (!endpoint.tools.includes(call.tool)) throw new Error(`${call.tool} isn't one of the tools of this endpoint.`)
 			const tool = tools.get(call.tool)
 			if (tool === undefined) throw new Error(`This gateway has no host tool ${call.tool}.`)
-			const log = (line: string) => {
-				options.toolLog?.(runId, call.tool, line)
+			const { tool: toolName, eventId } = call
+			const log = (text: string) => {
+				options.toolLog?.(runId, toolName, text, eventId)
 			}
 			// Every call says when it started and how it ended, so a call that hangs before it logs anything still shows.
 			const startedAt = new Date()
