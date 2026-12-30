@@ -72,7 +72,12 @@ export function connectorSessionsOf(
 		const { name, package: from, signIn, session } = connector
 		const listed = { name, package: from, signsIn: signIn !== undefined }
 		const sites = sitesOf(connector, declared)
-		if (sites.length > 0) return { ...listed, sites: await Promise.all(sites.map((site) => shownSite(connector, site, abortSignal))) }
+		if (sites.length > 0) {
+			const shownSites = await Promise.all(sites.map((site) => shownSite(connector, site, abortSignal)))
+			// A site of the connector's own that the app doesn't use, such as gitlab.com, only shows once signed in to.
+			const used = shownSites.filter((site) => declaredFor(name, declared).has(site.url) || site.session?.status === 'signed-in')
+			return used.length > 0 ? { ...listed, sites: used } : listed
+		}
 		if (signIn === undefined || session === undefined) return listed
 		return { ...listed, session: await shownSession(name, session, abortSignal) }
 	}
@@ -92,4 +97,9 @@ export function connectorSessionsOf(
 function sitesOf({ name, sites = [] }: SessionConnector, declared: readonly ConnectorSite[]): Site[] {
 	const ofApp = declared.flatMap(({ connector, ...site }) => (connector === name ? [site] : []))
 	return [...new Map([...sites, ...ofApp].map((site) => [site.url, site] as const)).values()]
+}
+
+/** The URLs of the sites `declared` for the connector `name`. */
+function declaredFor(name: string, declared: readonly ConnectorSite[]): Set<string> {
+	return new Set(declared.flatMap(({ connector, url }) => (connector === name ? [url] : [])))
 }

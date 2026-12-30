@@ -80,6 +80,30 @@ describe('connectorSessionsOf', () => {
 		expect(asked).toEqual(['https://forge.example.com', 'https://forge.example.org'])
 	})
 
+	test("leaves out a site of the connector's own the app doesn't declare, until it is signed in to", async ({ abortSignal }) => {
+		// Arrange
+		const signedIn = new Set<string>()
+		const forge: SessionConnector = {
+			...signingIn('forge', (_abortSignal, site) =>
+				Promise.resolve({ status: site !== undefined && signedIn.has(site.url) ? 'signed-in' : 'sign-in-needed' }),
+			),
+			sites: [{ url: 'https://forge.example.com', clientId: 'forge-app' }],
+		}
+		const sessions = connectorSessionsOf([forge])
+		const declared = [{ connector: 'forge', url: 'https://forge.example.org', clientId: 'team-app' }]
+
+		// Act
+		const unused = await sessions.list(abortSignal)
+		const withTheApp = await sessions.list(abortSignal, declared)
+		signedIn.add('https://forge.example.com')
+		const afterSignIn = await sessions.list(abortSignal, declared)
+
+		// Assert
+		expect(unused).toEqual([{ name: 'forge', package: '@team/forge', signsIn: true }])
+		expect(withTheApp[0]?.sites?.map(({ url }) => url)).toEqual(['https://forge.example.org'])
+		expect(afterSignIn[0]?.sites?.map(({ url }) => url)).toEqual(['https://forge.example.com', 'https://forge.example.org'])
+	})
+
 	test("says why a connector couldn't tell, and lists the others", async ({ abortSignal }) => {
 		// Arrange
 		const sessions = connectorSessionsOf(
