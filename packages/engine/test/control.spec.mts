@@ -201,7 +201,7 @@ describe.skipIf(process.platform !== 'linux')('the control API', () => {
 				chatty: runtimeScript(`
 console.log('Checking out.')
 const grant = await mailbox.takeGrant(abortSignal)
-mailbox.send({ type: 'call', id: 'call-1', endpoint: grant.endpoint, token: grant.tokens[0], call: { type: 'tool', tool: 'clone', input: {} } })
+mailbox.send({ type: 'call', id: 'call-1', endpoint: grant.endpoint, token: grant.tokens[0], call: { type: 'tool', tool: 'clone', input: {}, event: 'attempt-3' } })
 await mailbox.take('call-1', abortSignal)
 ${ask.slice(ask.indexOf("mailbox.send({ type: 'request'"))}`),
 			},
@@ -223,9 +223,10 @@ ${ask.slice(ask.indexOf("mailbox.send({ type: 'request'"))}`),
 
 		// Assert
 		expect(output).toEqual({ sandbox: 'running', text: 'Checking out.' })
-		expect(log.lines.map(({ source, text }) => ({ source, text }))).toContainEqual({
+		expect(log.lines.map(({ source, text, event }) => ({ source, text, event }))).toContainEqual({
 			source: 'clone',
 			text: '$ git fetch --progress origin',
+			event: 'attempt-3',
 		})
 		expect(log.lines[0]).toMatchObject({ source: 'engine', text: 'Making a sandbox on gvisor.' })
 		expect(rest).toEqual({ lines: [], cursor: log.cursor, more: false })
