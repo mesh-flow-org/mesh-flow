@@ -1,15 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { describe as describeBranch } from '../src/merge-request/describe.mts'
-import { openMergeRequest } from '../src/merge-request/merge-request.mts'
-import { push } from '../src/repository/push.mts'
-import { checkout } from '../src/repository/repository.mts'
 import { branch, changeLogin, connectedGitlab, firstMergeRequest, projectPath, sameSite, story } from './support/connected-gitlab.mts'
 import { runOnGateway, scriptedWriter } from '@mesh-flow/connector-test-support'
 
 describe('describe', () => {
 	test("asks the agent about the commits, the diff, the issue, the project's merge request template and its lint settings", async () => {
 		// Arrange
-		const { remote, gateway } = await connectedGitlab()
+		const { gitlab, remote, gateway } = await connectedGitlab()
 		await remote.commit('main', '.gitlab/merge_request_templates/Default.md', '## Summary\n\n- [ ] Tests added\n')
 		await remote.commit('main', '.gitlab-ci.yml', 'lint-title:\n  script: npx commitlint --from HEAD~1\n')
 		await remote.commit('main', '.gitlab/ci/build.yml', 'build:\n  script: dotnet build\n')
@@ -18,10 +14,10 @@ describe('describe', () => {
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			const { head } = await push(repository)({ message: 'Set SameSite on the session cookie' })
-			return { content: await describeBranch(writer, repository, { issue }), head }
+			const { head } = await gitlab.push(repository)({ message: 'Set SameSite on the session cookie' })
+			return { content: await gitlab.describe(writer, repository, { issue }), head }
 		})
 		const { content, head } = await run.result
 
@@ -39,16 +35,16 @@ describe('describe', () => {
 
 	test('runs no loop when the open merge request already describes the commit', async () => {
 		// Arrange
-		const { gateway } = await connectedGitlab()
+		const { gitlab, gateway } = await connectedGitlab()
 		const { writer, prompts } = scriptedWriter([sameSite])
 
 		// Act
 		const run = await runOnGateway(gateway, async () => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			await changeLogin(repository, 'SameSite=None\n')
-			await push(repository)({ message: 'Set SameSite' })
-			await openMergeRequest(repository, await describeBranch(writer, repository))
-			return describeBranch(writer, repository, { mergeRequest: { repository: projectPath, number: firstMergeRequest } })
+			await gitlab.push(repository)({ message: 'Set SameSite' })
+			await gitlab.openMergeRequest(repository, await gitlab.describe(writer, repository))
+			return gitlab.describe(writer, repository, { mergeRequest: { repository: projectPath, number: firstMergeRequest } })
 		})
 		const again = await run.result
 

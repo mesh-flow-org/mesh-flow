@@ -15,8 +15,8 @@ const ApiProject = z.object({
 /** The host half of the project search. */
 export function searchHostTools(api: ApiClient): HostTool[] {
 	return [
-		hostTool(searchRepositories, async ({ query, limit }, context) => {
-			const client = await api(context)
+		hostTool(searchRepositories, async ({ site, query, limit }, context) => {
+			const client = await api(context, site)
 			const { items, more } = await client.firstPage('/projects', ApiProject, limit, {
 				search: query,
 				// The path too, so `backend/api` finds the project of that path.

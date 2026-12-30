@@ -18,8 +18,10 @@ export interface GitRemoteOptions {
 	readonly cloneSegments: (repository: string) => readonly string[]
 	/** Git's environment for a call, which carries the credential, such as `basicAuthHeaderEnvironment`. */
 	readonly credentialEnvironment: (context: HostToolContext) => Promise<Readonly<Record<string, string>>>
-	/** The code host's name in an error, such as `GitLab`. Default: `the code host`. */
+	/** The code host's name in an error, such as `GitLab at https://gitlab.example.com`. Default: `the code host`. */
 	readonly codeHost?: string
+	/** Where its address is set, for an error that says to check it, such as `the URL of gitlab.connect`. Default: the code host's address. */
+	readonly addressSetting?: string
 }
 
 /** A repository's clone on the host, kept between calls, that pushes and fetches with the credential. */
@@ -52,6 +54,7 @@ const logWaitingAfter = duration.of('1s')
 /** Clones on the host for every repository, under `options.directory`. */
 export function gitRemote(options: GitRemoteOptions): GitRemote {
 	const codeHost = options.codeHost ?? 'the code host'
+	const addressSetting = options.addressSetting ?? `the address of ${codeHost}`
 
 	/**
 	 * Runs a fetch or push with the remote. A refused login says what to check: git's own
@@ -62,7 +65,7 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 		if (result.ok) return
 		if (!refusedLogin(result)) throw commandFailed(command.commandArguments, result)
 		throw new Error(
-			`Logging in to ${codeHost} for ${repository} was refused. Check the address of ${codeHost}, that ${repository} ` +
+			`Logging in to ${codeHost} for ${repository} was refused. Check ${addressSetting}, that ${repository} ` +
 				`is the repository's path there, and that the token can ${access} it.`,
 			{ cause: commandFailed(command.commandArguments, result) },
 		)

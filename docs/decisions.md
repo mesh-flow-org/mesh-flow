@@ -256,6 +256,14 @@ Came out of building `@mesh-flow/engine` in November 2026; its
 - **Model roles/aliases (`model: 'planning'` mapped in config, or a `modelRole('planning', [...])`
   value).** Rejected (again in #58): agents name model ids directly. A fallback is a plain array
   (`model: ['claude-opus-5-5', 'gpt-5.5']`), which needs no second name for the same list.
+- **A code host's address as a setting, with one token for whichever address is set** (`gitlab/url`
+  and `gitlab/token`, gitlab.com when no URL was set). Superseded in December 2026 by connections
+  in workflow code: `gitlab.connect(url)`, or `gitlab.public` for gitlab.com. Where a GitLab is is
+  config that belongs in git, like the repository the github-issue example pins, and one setting
+  can't hold the several GitLabs one workflow may reach. Worse, a token went to whatever address
+  was set, or to gitlab.com when none was, so a token meant for one GitLab could be sent to
+  another. Now the app's build lists the sites its modules connect to, each has a token (or
+  sign-in) of its own, and a host tool refuses any site its app doesn't list.
 - **A provider key that isn't tied to where it goes, or is tied to the whole base URL.**
   Rejected (#67): untied, a reviewed change to a base URL in git would send every user's existing
   key to the new server. Tied to the full base URL, moving a proxy's path on the same server would

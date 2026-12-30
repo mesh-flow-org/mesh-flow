@@ -46,8 +46,8 @@ export interface GitlabClient {
 	send(method: string, path: string, options?: RequestOptions): Promise<void>
 }
 
-/** A client for one call. */
-export type ApiClient = (context: HostToolContext) => Promise<GitlabClient>
+/** A client for one call, to the GitLab at `site`, which has to be one the app declares. */
+export type ApiClient = (context: HostToolContext, site: string) => Promise<GitlabClient>
 
 /** A project's path as it goes in a URL: GitLab takes `group/project` encoded as one segment. */
 export function projectSegment(project: string): string {
@@ -55,8 +55,8 @@ export function projectSegment(project: string): string {
 }
 
 /**
- * Opens GitLab's REST API for host tools: every call reads the URL and the token from the
- * credential store, so a new token counts at once. Reads are tried again when the connection drops
+ * Opens GitLab's REST API for host tools: every call checks its site is one the app declares, and
+ * reads that site's token from the credential store, so a new token counts at once. Reads are tried again when the connection drops
  * or GitLab is briefly unavailable (see {@link retryingFetch}), and a failure that may still pass
  * after that is thrown as transient, so a watch looks again later instead of failing.
  *
@@ -66,8 +66,8 @@ export function projectSegment(project: string): string {
  */
 export function gitlabApi(options: GitlabApiOptions = {}): ApiClient {
 	const send = retryingFetch(options.fetch ?? fetch, options.retry ?? defaultFetchRetry)
-	return async (context) => {
-		const site = await readSite(context)
+	return async (context, siteUrl) => {
+		const site = await readSite(context, siteUrl)
 		const base = `${site.url}/api/v4`
 		const call = async (method: string, path: string, { query, body }: RequestOptions = {}): Promise<Response> => {
 			const url = new URL(`${base}${path}`)

@@ -2,9 +2,6 @@ import { branchHeadOf } from '@mesh-flow/code-repository'
 import { runCheck } from '@mesh-flow/core'
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test } from 'vitest'
-import { pipelinePasses } from '../src/merge-request/pipeline-passes.mts'
-import { publishedPackages } from '../src/merge-request/published-packages.mts'
-import { checkout } from '../src/repository/repository.mts'
 import { branch, connectedGitlab, projectPath, promptly, quickRetry } from './support/connected-gitlab.mts'
 import { runOnGateway } from '@mesh-flow/connector-test-support'
 
@@ -16,7 +13,7 @@ const quickly = { every: duration.of('0s'), appearWithin: duration.of('0s') }
 describe('pipelinePasses', () => {
 	test('reports each failed job of the head commit as a finding, once the pipeline completed', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { sha: head })
 		const pipeline = api.pipeline(projectPath, { sha: head, ref: 'feature', status: 'running' })
 		let looks = 0
@@ -31,7 +28,7 @@ describe('pipelinePasses', () => {
 		}
 
 		// Act
-		const run = await runOnGateway(gateway, (context) => runCheck(pipelinePasses(where, quickly), context))
+		const run = await runOnGateway(gateway, (context) => runCheck(gitlab.pipelinePasses(where, quickly), context))
 		const findings = await run.result
 
 		// Assert
@@ -40,7 +37,7 @@ describe('pipelinePasses', () => {
 
 	test("with a checkout, checks the commit last pushed from it, not the head GitLab hasn't caught up with yet", async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { sha: head })
 		api.pipeline(projectPath, {
 			sha: head,
@@ -51,10 +48,10 @@ describe('pipelinePasses', () => {
 
 		// Act
 		const run = await runOnGateway(gateway, async (context) => {
-			const repository = await checkout({ repository: projectPath, branch })
+			const repository = await gitlab.checkout({ repository: projectPath, branch })
 			const pushed = await branchHeadOf(repository, true, context)
 			api.pipeline(projectPath, { sha: pushed, ref: branch, status: 'success' })
-			return runCheck(pipelinePasses(where, { ...quickly, checkout: repository }), context)
+			return runCheck(gitlab.pipelinePasses(where, { ...quickly, checkout: repository }), context)
 		})
 
 		// Assert
@@ -63,7 +60,7 @@ describe('pipelinePasses', () => {
 
 	test('reports the failures of a merged results pipeline, which runs on a merge of the head into the target', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { sha: head })
 		api.pipeline(projectPath, {
 			sha: merge,
@@ -75,7 +72,7 @@ describe('pipelinePasses', () => {
 		})
 
 		// Act
-		const run = await runOnGateway(gateway, (context) => runCheck(pipelinePasses(where, quickly), context))
+		const run = await runOnGateway(gateway, (context) => runCheck(gitlab.pipelinePasses(where, quickly), context))
 
 		// Assert
 		expect(await run.result).toEqual([{ source: 'pipeline: test/lint', message: 'failed (https://gitlab.example/jobs/2)' }])
@@ -83,7 +80,7 @@ describe('pipelinePasses', () => {
 
 	test("reports the merge request's own pipeline, which gates the merge, over a branch pipeline on the head", async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { sha: head })
 		api.pipeline(projectPath, { sha: head, ref: 'feature', status: 'success' })
 		api.pipeline(projectPath, {
@@ -96,7 +93,7 @@ describe('pipelinePasses', () => {
 		})
 
 		// Act
-		const run = await runOnGateway(gateway, (context) => runCheck(pipelinePasses(where, quickly), context))
+		const run = await runOnGateway(gateway, (context) => runCheck(gitlab.pipelinePasses(where, quickly), context))
 
 		// Assert
 		expect(await run.result).toEqual([{ source: 'pipeline: test/lint', message: 'failed (https://gitlab.example/jobs/2)' }])
@@ -104,7 +101,7 @@ describe('pipelinePasses', () => {
 
 	test('passes over a merged results pipeline whose merge commit GitLab cleaned up', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { sha: head })
 		const failed = api.pipeline(projectPath, {
 			sha: merge,
@@ -122,7 +119,7 @@ describe('pipelinePasses', () => {
 		})
 
 		// Act
-		const run = await runOnGateway(gateway, (context) => runCheck(pipelinePasses(where, quickly), context))
+		const run = await runOnGateway(gateway, (context) => runCheck(gitlab.pipelinePasses(where, quickly), context))
 
 		// Assert
 		expect(await run.result).toEqual([{ source: 'pipeline: /pipeline', message: `failed (${failed.web_url})` }])
@@ -130,7 +127,7 @@ describe('pipelinePasses', () => {
 
 	test('reports a downstream pipeline that failed, and leaves out jobs that may fail', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { sha: head })
 		api.pipeline(projectPath, {
 			sha: head,
@@ -149,7 +146,7 @@ describe('pipelinePasses', () => {
 		})
 
 		// Act
-		const run = await runOnGateway(gateway, (context) => runCheck(pipelinePasses(where, quickly), context))
+		const run = await runOnGateway(gateway, (context) => runCheck(gitlab.pipelinePasses(where, quickly), context))
 
 		// Assert
 		expect(await run.result).toEqual([
@@ -159,11 +156,11 @@ describe('pipelinePasses', () => {
 
 	test('passes a project without CI once no pipeline appeared in time', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { sha: head })
 
 		// Act
-		const run = await runOnGateway(gateway, (context) => runCheck(pipelinePasses(where, quickly), context))
+		const run = await runOnGateway(gateway, (context) => runCheck(gitlab.pipelinePasses(where, quickly), context))
 
 		// Assert
 		expect(await run.result).toEqual([])
@@ -171,13 +168,13 @@ describe('pipelinePasses', () => {
 
 	test('looks again when GitLab is down for a moment', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab(quickRetry)
+		const { gitlab, api, gateway } = await connectedGitlab(quickRetry)
 		api.mergeRequest(projectPath, 3, { sha: head })
 		api.pipeline(projectPath, { sha: head, ref: 'feature', status: 'success' })
 		api.unavailableRequests = 4
 
 		// Act
-		const run = await runOnGateway(gateway, (context) => runCheck(pipelinePasses(where, quickly), context))
+		const run = await runOnGateway(gateway, (context) => runCheck(gitlab.pipelinePasses(where, quickly), context))
 
 		// Assert
 		expect(await run.result).toEqual([])
@@ -187,7 +184,7 @@ describe('pipelinePasses', () => {
 describe('publishedPackages', () => {
 	test('lists the packages the pipeline of the merge published, once it passed', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { state: 'merged', sha: head, merge_commit_sha: merge })
 		const onMerge = api.pipeline(projectPath, { sha: merge, ref: 'main', status: 'success' })
 		const earlier = api.pipeline(projectPath, { sha: 'c'.repeat(40), ref: 'main', status: 'success' })
@@ -200,7 +197,7 @@ describe('publishedPackages', () => {
 			)
 
 		// Act
-		const run = await runOnGateway(gateway, () => publishedPackages(where, 'nuget', quickly))
+		const run = await runOnGateway(gateway, () => gitlab.publishedPackages(where, 'nuget', quickly))
 
 		// Assert
 		expect(await run.result).toEqual([{ name: 'Team.Api.Client', version: '1.4.0' }])
@@ -208,7 +205,7 @@ describe('publishedPackages', () => {
 
 	test('waits for GitLab to process the packages of the pipeline before listing them', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { state: 'merged', sha: head, merge_commit_sha: merge })
 		const onMerge = api.pipeline(projectPath, { sha: merge, ref: 'main', status: 'success' })
 		const uploaded = { name: 'Team.Api.Client', version: '1.4.0', package_type: 'nuget', pipeline_id: onMerge.id, status: 'processing' }
@@ -221,7 +218,7 @@ describe('publishedPackages', () => {
 
 		// Act
 		const run = await runOnGateway(gateway, () =>
-			publishedPackages(where, 'nuget', { every: duration.of('0s'), appearWithin: duration.of('1s') }),
+			gitlab.publishedPackages(where, 'nuget', { every: duration.of('0s'), appearWithin: duration.of('1s') }),
 		)
 
 		// Assert
@@ -230,7 +227,7 @@ describe('publishedPackages', () => {
 
 	test('fails for a package GitLab could not process', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { state: 'merged', sha: head, merge_commit_sha: merge })
 		const onMerge = api.pipeline(projectPath, { sha: merge, ref: 'main', status: 'success' })
 		api
@@ -238,7 +235,7 @@ describe('publishedPackages', () => {
 			.packages.push({ name: 'Team.Api.Client', version: '1.4.0', package_type: 'nuget', pipeline_id: onMerge.id, status: 'error' })
 
 		// Act
-		const run = await runOnGateway(gateway, () => publishedPackages(where, 'nuget', quickly))
+		const run = await runOnGateway(gateway, () => gitlab.publishedPackages(where, 'nuget', quickly))
 
 		// Assert
 		await expect(run.result).rejects.toThrow("couldn't process Team.Api.Client 1.4.0")
@@ -246,14 +243,14 @@ describe('publishedPackages', () => {
 
 	test('fails for a merge request that is not merged, and for a merge whose pipeline failed', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { sha: head })
 		api.mergeRequest(projectPath, 4, { state: 'merged', sha: head, merge_commit_sha: merge })
 		api.pipeline(projectPath, { sha: merge, ref: 'main', status: 'failed' })
 
 		// Act
-		const open = await runOnGateway(gateway, () => publishedPackages(where, 'nuget', quickly))
-		const failed = await runOnGateway(gateway, () => publishedPackages({ repository: projectPath, number: 4 }, 'nuget', quickly))
+		const open = await runOnGateway(gateway, () => gitlab.publishedPackages(where, 'nuget', quickly))
+		const failed = await runOnGateway(gateway, () => gitlab.publishedPackages({ repository: projectPath, number: 4 }, 'nuget', quickly))
 
 		// Assert
 		await expect(open.result).rejects.toThrow("isn't merged")
@@ -262,12 +259,12 @@ describe('publishedPackages', () => {
 
 	test('fails for a merge whose pipeline waits for a person to start a job', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { state: 'merged', sha: head, merge_commit_sha: merge })
 		api.pipeline(projectPath, { sha: merge, ref: 'main', status: 'manual' })
 
 		// Act
-		const run = await runOnGateway(gateway, () => publishedPackages(where, 'nuget', quickly))
+		const run = await runOnGateway(gateway, () => gitlab.publishedPackages(where, 'nuget', quickly))
 
 		// Assert
 		await expect(run.result).rejects.toThrow('waits for a person to start a job')
@@ -275,7 +272,7 @@ describe('publishedPackages', () => {
 
 	test('settles promptly when the run stops while the pipeline never ends', async () => {
 		// Arrange
-		const { api, gateway } = await connectedGitlab()
+		const { gitlab, api, gateway } = await connectedGitlab()
 		api.mergeRequest(projectPath, 3, { state: 'merged', sha: head, merge_commit_sha: merge })
 		api.pipeline(projectPath, { sha: merge, ref: 'main', status: 'running' })
 		const { promise: looked, resolve } = Promise.withResolvers<undefined>()
@@ -285,7 +282,7 @@ describe('publishedPackages', () => {
 		}
 
 		// Act
-		const run = await runOnGateway(gateway, () => publishedPackages(where, 'nuget', { every: duration.of('0s') }))
+		const run = await runOnGateway(gateway, () => gitlab.publishedPackages(where, 'nuget', { every: duration.of('0s') }))
 		await looked
 		const started = performance.now()
 		run.controller.abort(new Error('The run stopped.'))

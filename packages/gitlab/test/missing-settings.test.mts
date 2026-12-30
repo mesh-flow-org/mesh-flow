@@ -8,22 +8,40 @@ import { connector } from '../src/host/connector.mts'
 const testKey = Buffer.alloc(32, 1)
 
 describe('the connector', () => {
-	test('says the token is missing until it is set', async ({ abortSignal }) => {
+	test('says the token of each GitLab the app connects to is missing until it is set', async ({ abortSignal }) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const credentials = openCredentialStore(path.join(directory, 'credentials.json'), {
 			where: 'test',
 			read: async () => testKey,
 		})
-		const options = { directory, credentials }
+		const options = { directory, credentials, sites: ['https://gitlab.example.com', 'https://example.com:8443/gitlab'] }
 
 		// Act
 		const before = await connector.missingSettings?.(options, abortSignal)
-		await credentials.set('gitlab/token', 'a-token', abortSignal)
+		await credentials.set('gitlab/gitlab.example.com/token', 'a-token', abortSignal)
 		const after = await connector.missingSettings?.(options, abortSignal)
 
 		// Assert
-		expect(before?.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'gitlab/token' }])
-		expect(after).toEqual([])
+		expect(before?.map(({ fix }) => fix)).toEqual([
+			{ kind: 'credential', name: 'gitlab/gitlab.example.com/token' },
+			{ kind: 'credential', name: 'gitlab/example.com_8443/gitlab/token' },
+		])
+		expect(after?.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'gitlab/example.com_8443/gitlab/token' }])
+	})
+
+	test('asks for nothing for an app that connects to no GitLab', async ({ abortSignal }) => {
+		// Arrange
+		const directory = await temporaryDirectory()
+		const credentials = openCredentialStore(path.join(directory, 'credentials.json'), {
+			where: 'test',
+			read: async () => testKey,
+		})
+
+		// Act
+		const missing = await connector.missingSettings?.({ directory, credentials, sites: [] }, abortSignal)
+
+		// Assert
+		expect(missing).toEqual([])
 	})
 })

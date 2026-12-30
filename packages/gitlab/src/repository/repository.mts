@@ -1,7 +1,8 @@
 import { BranchName, checkoutFolder, checkoutRepository, type Checkout } from '@mesh-flow/code-repository'
-import { tool } from '@mesh-flow/core'
+import { tool, type Tool } from '@mesh-flow/core'
 import { z } from 'zod'
 import { gitlabRemoteName, ProjectPath } from '../project-path.mts'
+import { siteKey } from '../site.mts'
 import { stubs } from '../stubs.mts'
 
 /**
@@ -9,52 +10,41 @@ import { stubs } from '../stubs.mts'
  * is on disk, so the agent finds it from any directory, including inside another checkout.
  */
 export interface Repository extends Checkout {
+	/** The GitLab the project is on, by its URL, such as `https://gitlab.example.com`. */
+	readonly site: string
 	/** The project's path, such as `team/api`. */
 	readonly name: ProjectPath
 	readonly branch: BranchName
 	readonly defaultBranch: BranchName
 }
 
+/** What a checkout tool takes: the project's path and the branch to work on. */
+export interface CheckoutInput {
+	readonly repository: ProjectPath
+	readonly branch: BranchName
+}
+
 /**
- * Checks a project out into the workspace, on `branch`, which is made from the default branch when
- * GitLab doesn't have it yet. The clone comes from the host as a git bundle, so no credential
- * reaches the sandbox. A checkout of the project that is already there is reused, switched to
- * `branch` when it is on another; a folder left half-cloned is cloned again, and a folder of the
- * workflow's own that isn't a checkout is left alone, and the call throws. The checkout goes in a
- * folder at the project's whole path, in lower case, under `repositories/`.
- *
- * A tool for agents and a function for code. In code, `directory` is where it is on disk.
- *
- * Input: `{ repository, branch }`. `repository` is the project's path with its groups, such as
- * `team/api`, as `gitlab.searchRepositories` lists it; `branch` is the branch to work on.
- *
- * @throws When GitLab has no such project or the token can't read it, and when the checkout's folder
- * holds files of the workflow's own that aren't a checkout.
- *
- * @example From code
- * ```ts
- * const repository = await gitlab.checkout({ repository: 'team/api', branch: `feature/${story.key.toLowerCase()}` })
- * await writeFile(path.join(repository.directory, 'CHANGELOG.md'), changelog)
- * await gitlab.push(repository)({ message: 'Update the changelog' })
- * ```
- *
- * @example In a prompt
- * ```ts
- * const repository = await gitlab.checkout({ repository: 'team/api', branch: `feature/${story.key.toLowerCase()}` })
- * await developer.loop`Implement ${story} in ${repository}, then push with ${gitlab.push(repository)} and ${succeed()}.`
- * ```
+ * The checkout tool of the GitLab at `site`, which a connection hands out as its `checkout`: see
+ * `GitlabConnection.checkout`.
  */
-export const checkout = tool('gitlabCheckout', {
-	description: 'Checks a GitLab project out into the workspace, on a branch',
-	input: z.object({ repository: ProjectPath, branch: BranchName }),
-	action: (input, context): Promise<Repository> =>
-		checkoutRepository(
-			{
-				...input,
-				folder: checkoutFolder(input.repository),
-				remote: gitlabRemoteName(input.repository),
-				clone: stubs.cloneRepository,
-			},
-			context,
-		),
-})
+export function checkoutOn(site: string): Tool<CheckoutInput, Repository> {
+	const key = siteKey(site)
+	return tool('gitlabCheckout', {
+		description: `Checks a project of the GitLab at ${site} out into the workspace, on a branch`,
+		input: z.object({ repository: ProjectPath, branch: BranchName }),
+		action: async (input, context): Promise<Repository> => {
+			const checkout = await checkoutRepository(
+				{
+					...input,
+					folder: checkoutFolder(`${key}/${input.repository}`),
+					remote: gitlabRemoteName(key, input.repository),
+					clone: (clone, cloneContext) => stubs.cloneRepository({ ...clone, site }, cloneContext),
+				},
+				context,
+			)
+			// A spread keeps the checkout's render function, a property of its own.
+			return Object.freeze({ ...checkout, site })
+		},
+	})
+}

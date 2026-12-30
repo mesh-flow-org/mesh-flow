@@ -1,10 +1,10 @@
 /**
- * The GitLab connector, as workflow code uses it: functions for code (`gitlab.checkout`,
- * `gitlab.describe`, `gitlab.openMergeRequest`, `gitlab.updateMergeRequest`,
- * `gitlab.mergedMergeRequest`, `gitlab.review`, `gitlab.triage`, `gitlab.publishedPackages`), tools
- * for agents (`gitlab.searchRepositories`, `gitlab.push`, `gitlab.reply`) and a check for `verify`
- * (`gitlab.pipelinePasses`). Whatever needs the token runs on the host, through the gateway; the
- * sandbox never has it.
+ * The GitLab connector, as workflow code uses it: `gitlab.connect(url)` for a GitLab of your own,
+ * or `gitlab.public` for gitlab.com, gives a connection with functions for code (`checkout`,
+ * `describe`, `openMergeRequest`, `updateMergeRequest`, `mergedMergeRequest`, `review`, `triage`,
+ * `publishedPackages`), tools for agents (`searchRepositories`, `push`, `reply`) and a check for
+ * `verify` (`pipelinePasses`). Whatever needs a token runs on the host, through the gateway; the
+ * sandbox never has one.
  *
  * @module
  */
