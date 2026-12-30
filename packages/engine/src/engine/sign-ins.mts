@@ -69,7 +69,7 @@ export interface SignInsOptions {
 export function noSignInError(target: SignInTarget, perSite = false): EngineError {
 	if (target.site === undefined && perSite)
 		return new EngineError(
-			'not-found',
+			'invalid',
 			`${target.connector} signs in to one site at a time: name it, \`${loginCommand(target.connector, '<site>')}\`.`,
 		)
 	if (target.site === undefined) return new EngineError('not-found', `There is no connector ${target.connector} that signs in.`)
@@ -198,18 +198,20 @@ export function openSignIns(options: SignInsOptions): SignIns {
 		return signIn
 	}
 
+	/** Whether `connector` has sites of its own, so it signs in to one of them, or to one the app declares, never to none. */
+	const perSite = (connector: string) => (ownSites.get(connector) ?? []).length > 0
+
 	return Object.freeze<SignIns>({
 		has: (target, declared = []) =>
-			signInTo.has(target.connector) &&
-			// A connector with sites of its own signs in to one of them, or to one the app declares, never to none.
-			(target.site === undefined ? (ownSites.get(target.connector) ?? []).length === 0 : siteOf(target, declared) !== undefined),
-		perSite: (connector) => (ownSites.get(connector) ?? []).length > 0,
+			signInTo.has(target.connector) && (target.site === undefined ? !perSite(target.connector) : siteOf(target, declared) !== undefined),
+		perSite,
 		waitFor: async (target, abortSignal, declared = []) => {
 			const startSignIn = () => {
 				const signInOnce = signInTo.get(target.connector)
 				const site = target.site === undefined ? undefined : siteOf(target, declared)
-				const perSite = (ownSites.get(target.connector) ?? []).length > 0
-				if (signInOnce === undefined || (target.site === undefined ? perSite : site === undefined)) throw noSignInError(target, perSite)
+				const siteNeeded = perSite(target.connector)
+				if (signInOnce === undefined || (target.site === undefined ? siteNeeded : site === undefined))
+					throw noSignInError(target, siteNeeded)
 				return start(target, site, signInOnce)
 			}
 			abortSignal.throwIfAborted()

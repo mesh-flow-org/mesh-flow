@@ -1,9 +1,9 @@
 import type { GatewayChannel } from '@mesh-flow/core'
-import type { Gateway, SignInTarget } from '@mesh-flow/gateway'
-import type { Answer, CallMessage } from '@mesh-flow/protocol'
+import type { Gateway } from '@mesh-flow/gateway'
+import type { Answer, CallMessage, SignInTarget } from '@mesh-flow/protocol'
 
 /** Signs the user in to `target`, as the engine does for a run's `login` request: the request is answered once it resolves. */
-export type TestSignIn = (target: SignInTarget) => Promise<void>
+export type TestSignIn = (target: SignInTarget, abortSignal: AbortSignal) => Promise<void>
 
 /**
  * A channel straight to a gateway in this process, as the engine would carry the calls: each call
@@ -38,7 +38,7 @@ export function gatewayChannel(gateway: Gateway, runId: string, lifetime: AbortS
 			if (message.type === 'cancel') running.get(message.id)?.abort(new Error('The runtime cancelled the call.'))
 			if (message.type === 'request' && message.request.kind === 'login' && signIn !== undefined) {
 				const { id, connector, site } = message.request
-				signIn({ connector, site }).then(
+				signIn({ connector, site }, lifetime).then(
 					() => {
 						slot(id).resolve({})
 					},

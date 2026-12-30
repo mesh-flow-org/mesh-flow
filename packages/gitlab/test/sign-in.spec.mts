@@ -1,5 +1,4 @@
 import path from 'node:path'
-import { duration } from '@mesh-flow/duration'
 import { runOnGateway, testGateway } from '@mesh-flow/connector-test-support'
 import { keyFile, openCredentialStore } from '@mesh-flow/gateway'
 import { temporaryDirectory } from '@mesh-flow/test-support'
@@ -14,9 +13,6 @@ const clientId = 'team-app'
 
 /** The access token the fake GitLab hands out once the user approved. */
 const accessToken = 'access-approved'
-
-/** How long the test's sign-in may take. */
-const signInWithin = duration.of('5s')
 
 /** The URL a request goes to. */
 function requestUrl(input: Parameters<typeof fetch>[0]): string {
@@ -54,10 +50,10 @@ describe('signing in to a GitLab the app connects to with a client ID', () => {
 
 		// Act
 		const run = await runOnGateway(gateway, () => companyGitlab.searchRepositories({ query: 'api' }), {
-			signIn: async (target) => {
+			signIn: async (target, abortSignal) => {
 				signedIn.push(target.site)
 				await deviceSignIn(
-					{ site: { url: target.site ?? '', clientId }, credentials, show: () => undefined, abortSignal: signInWithin.toAbortSignal() },
+					{ site: { url: target.site ?? '', clientId }, credentials, show: () => undefined, abortSignal },
 					{ fetch: approvingFetch, wait: () => Promise.resolve() },
 				)
 			},

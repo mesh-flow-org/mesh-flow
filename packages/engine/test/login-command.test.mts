@@ -193,6 +193,24 @@ describe('mesh-flow login', () => {
 		expect(lines.at(-1)).toBe('Signed in to cloud.')
 	})
 
+	test('says what the engine that serves says when it refuses the sign-in, and signs in nowhere', async () => {
+		// Arrange
+		const refusal = 'forge signs in to one site at a time: name it, `mesh-flow login forge <site>`.'
+		const engine: EngineSignIns = {
+			signIns: () => Promise.resolve([]),
+			waitForSignIn: () => Promise.reject(new ControlError(refusal, 400)),
+		}
+		const signIn = vi.fn((_context: SignInContext) => Promise.resolve())
+		const { program } = await loginProgram(() => [{ package: '@team/forge', name: 'forge', tools: [], signIn }], engine)
+
+		// Act
+		const loggingIn = program.parseAsync(['login', 'forge'], { from: 'user' })
+
+		// Assert
+		await expect(loggingIn).rejects.toThrow(refusal)
+		expect(signIn).not.toHaveBeenCalled()
+	})
+
 	test('names the connectors there are when the one asked for is not added', async () => {
 		// Arrange
 		const { program } = await loginProgram(() => [{ package: 'tracker', name: 'tracker', tools: [] }])

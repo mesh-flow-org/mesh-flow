@@ -206,7 +206,11 @@ describe('sign-ins', () => {
 
 		// Assert
 		expect(signIns.has({ connector: 'forge' })).toBe(false)
-		await expect(waiting).rejects.toThrow('forge signs in to one site at a time: name it, `mesh-flow login forge <site>`.')
+		// Invalid, not not-found: `mesh-flow login` signs in on its own only when the engine lacks the connector.
+		await expect(waiting).rejects.toMatchObject({
+			code: 'invalid',
+			message: 'forge signs in to one site at a time: name it, `mesh-flow login forge <site>`.',
+		})
 		expect(signIn).not.toHaveBeenCalled()
 	})
 
