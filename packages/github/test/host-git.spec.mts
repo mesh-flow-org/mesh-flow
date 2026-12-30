@@ -3,10 +3,10 @@ import { createServer, type Server } from 'node:http'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import type { HostToolContext } from '@mesh-flow/gateway'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
+import { git, localRemote } from '@mesh-flow/test-support/local-remote'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { gitRemote } from '../src/host/git-remote.mts'
-import { git, localRemote } from '@mesh-flow/test-support/local-remote'
-import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { testToken } from './support/test-run.mts'
 
 /** What a test's host tool context has besides the token: default a signal that never aborts, run `run-1`, and no log. */

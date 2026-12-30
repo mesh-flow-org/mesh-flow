@@ -80,7 +80,7 @@ export function runDirectory(root: string, id: string): string {
 export function openRunStore(root: string): RunStore {
 	const queues = writeQueues()
 	/** Log lines that wait for the run's earlier writes, by run, with the append they go out in. */
-	const logsWaiting = new Map<RunId, { readonly lines: RunLogLine[]; readonly written: Promise<void> }>()
+	const waitingLogBatches = new Map<RunId, { readonly lines: RunLogLine[]; readonly written: Promise<void> }>()
 	const file = (id: RunId, name: string) => path.join(runDirectory(root, id), name)
 
 	return Object.freeze({
@@ -127,21 +127,21 @@ export function openRunStore(root: string): RunStore {
 
 		appendLog: (id, lines) => {
 			if (lines.length === 0) return Promise.resolve()
-			const waiting = logsWaiting.get(id)
-			if (waiting !== undefined) {
-				waiting.lines.push(...lines)
-				return waiting.written
+			const waitingBatch = waitingLogBatches.get(id)
+			if (waitingBatch !== undefined) {
+				waitingBatch.lines.push(...lines)
+				return waitingBatch.written
 			}
-			const taken = [...lines]
+			const batch = [...lines]
 			const written = queues.write(id, async () => {
 				// Whatever came until now goes in this append; what comes from now on waits for the next.
-				logsWaiting.delete(id)
-				const text = taken.map((line) => `${JSON.stringify(line)}\n`).join('')
+				waitingLogBatches.delete(id)
+				const text = batch.map((line) => `${JSON.stringify(line)}\n`).join('')
 				await appendFile(file(id, logFile), text).catch((error: unknown) => {
 					if (!hasErrorCode(error, 'ENOENT')) throw error
 				})
 			})
-			logsWaiting.set(id, { lines: taken, written })
+			waitingLogBatches.set(id, { lines: batch, written })
 			return written
 		},
 

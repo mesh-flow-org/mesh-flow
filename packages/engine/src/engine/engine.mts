@@ -49,7 +49,7 @@ import { wakeAt } from './wake-at.mts'
 export const outputTailLines = 200
 
 /** How long reading the runtime's output from its sandbox may take before {@link Engine.output} says it didn't answer. */
-export const outputWithin = duration.of('3s')
+export const outputAnswerWithin = duration.of('3s')
 
 /** The answer to a run's `login` once the user signed in. */
 const signedInLogin: LoginAnswer = {}
@@ -329,19 +329,19 @@ export class Engine {
 	 * The last {@link outputTailLines} lines the run's runtime wrote to its stdout and stderr in the
 	 * sandbox, such as a workflow's `console.log`, read from the sandbox now. Only the sandbox of a
 	 * run that's starting or running is read: a paused one would have to be resumed, and one that's
-	 * gone took its output along. A sandbox that doesn't answer within {@link outputWithin}, such as
+	 * gone took its output along. A sandbox that doesn't answer within {@link outputAnswerWithin}, such as
 	 * one that hangs, is an answer too, so whoever asks again isn't held up.
 	 */
 	async output(id: string, abortSignal: AbortSignal): Promise<RuntimeOutput> {
 		const record = this.get(id)
 		const channel = this.#active.get(record.id)?.channel
 		if ((record.status !== 'starting' && record.status !== 'running') || channel === undefined) return { sandbox: 'not-running' }
-		const deadline = outputWithin.toAbortSignal()
+		const deadline = outputAnswerWithin.toAbortSignal()
 		const reading = AbortSignal.any([abortSignal, deadline])
 		try {
 			return { sandbox: 'running', text: await abortable(channel.logTail(reading, outputTailLines), reading) }
 		} catch (error) {
-			if (deadline.aborted && !abortSignal.aborted) return { sandbox: 'not-answering', within: outputWithin.toString() }
+			if (deadline.aborted && !abortSignal.aborted) return { sandbox: 'not-answering', within: String(outputAnswerWithin) }
 			throw error
 		}
 	}

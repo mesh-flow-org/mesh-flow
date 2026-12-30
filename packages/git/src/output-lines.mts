@@ -17,7 +17,7 @@ export const progressEvery: Duration = duration.of('1s')
  */
 export const lineBreakWait: Duration = duration.of('50ms')
 
-/** A report held only until its interval is over. */
+/** No wait beyond a report's interval. */
 const noWait = duration.of('0s')
 
 /** A line break: `\r\n`, `\n`, or a `\r` alone, which ends a progress report. */
@@ -40,35 +40,40 @@ const lineBreak = /\r\n|\n|\r/
 export function outputLines(output: (line: string) => void): OutputLines {
 	let pending = ''
 	let nextProgressAt: Date | undefined
-	/** The newest progress report that wasn't handed on yet. */
-	let heldProgress: string | undefined
-	let progressTimer: ReturnType<typeof setTimeout> | undefined
+	/** The newest progress report that wasn't handed on yet, and the timer that hands it on. */
+	let held: { line: string; readonly timer: ReturnType<typeof setTimeout> } | undefined
 	let ended = false
 
 	const handOn = (line: string) => {
 		if (line.trim() !== '') output(line)
 	}
-	const forgetProgress = () => {
-		heldProgress = undefined
-		clearTimeout(progressTimer)
-		progressTimer = undefined
+	const forgetHeld = () => {
+		clearTimeout(held?.timer)
+		held = undefined
 	}
 	const handOnProgress = (line: string) => {
-		forgetProgress()
+		forgetHeld()
 		nextProgressAt = progressEvery.after(new Date())
 		handOn(line)
 	}
-	/** Holds `line` as the newest report until its interval is over, and `waitAtLeast` in any case. */
+	/**
+	 * Holds `line` as the newest report until its interval is over, and `waitAtLeast` in any case. A
+	 * report that comes while one is held takes its place, and keeps its time: reports that come
+	 * faster than the wait still get out.
+	 */
 	const holdProgress = (line: string, waitAtLeast: Duration) => {
-		forgetProgress()
-		heldProgress = line
+		if (held !== undefined) {
+			held.line = line
+			return
+		}
 		const now = new Date()
-		const intervalLeft = nextProgressAt === undefined || nextProgressAt <= now ? noWait : duration.between(now, nextProgressAt)
-		const wait = intervalLeft.to('ms') > waitAtLeast.to('ms') ? intervalLeft : waitAtLeast
-		progressTimer = setTimeout(() => {
-			handOnProgress(line)
-		}, wait.to('ms'))
-		progressTimer.unref()
+		const earliest = waitAtLeast.after(now)
+		const handOnAt = nextProgressAt !== undefined && nextProgressAt > earliest ? nextProgressAt : earliest
+		const timer = setTimeout(() => {
+			if (held !== undefined) handOnProgress(held.line)
+		}, duration.between(now, handOnAt).to('ms'))
+		timer.unref()
+		held = { line, timer }
 	}
 
 	return {
@@ -76,9 +81,9 @@ export function outputLines(output: (line: string) => void): OutputLines {
 			if (ended) return
 			pending += chunk
 			// A report held because its chunk ended in `\r` was an ordinary line when this chunk starts with `\n`.
-			if (heldProgress !== undefined && pending.startsWith('\n')) {
-				const line = heldProgress
-				forgetProgress()
+			if (held !== undefined && pending.startsWith('\n')) {
+				const { line } = held
+				forgetHeld()
 				pending = pending.slice(1)
 				handOn(line)
 			}
@@ -87,10 +92,12 @@ export function outputLines(output: (line: string) => void): OutputLines {
 				pending = pending.slice(found.index + found[0].length)
 				if (found[0] !== '\r') {
 					// A line after a report, such as git's `..., done.`, takes its place.
-					forgetProgress()
+					forgetHeld()
 					handOn(line)
 					continue
 				}
+				// An empty report, as `\r\r` gives, says nothing, and takes no report's place.
+				if (line.trim() === '') continue
 				const endsChunk = pending === ''
 				const isDue = nextProgressAt === undefined || new Date() >= nextProgressAt
 				if (isDue && !endsChunk) handOnProgress(line)
@@ -100,9 +107,9 @@ export function outputLines(output: (line: string) => void): OutputLines {
 		end() {
 			if (ended) return
 			ended = true
-			const held = heldProgress
-			forgetProgress()
-			if (held !== undefined) handOn(held)
+			const last = held?.line
+			forgetHeld()
+			if (last !== undefined) handOn(last)
 			handOn(pending)
 			pending = ''
 		},

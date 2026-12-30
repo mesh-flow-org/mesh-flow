@@ -1,5 +1,9 @@
+import { duration } from '@mesh-flow/duration'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { lineBreakWait, outputLines, progressEvery } from '../src/output-lines.mts'
+
+/** How far apart the reports of a fast producer come: less than {@link lineBreakWait}. */
+const fastReportsEvery = duration.of('20ms')
 
 /** Lines handed on, into `seen`, with the clock and timers faked for the test. */
 function followed() {
@@ -55,6 +59,34 @@ describe('outputLines', () => {
 
 		// Assert
 		expect(seen).toEqual(['Receiving objects:  10%', 'Receiving objects:  45% (450/1000)'])
+	})
+
+	test('hands on a report every interval while reports come faster than a line break is waited for', () => {
+		// Arrange
+		const { seen, lines } = followed()
+
+		// Act
+		for (let percent = 1; percent <= 100; percent++) {
+			lines.write(`Receiving objects: ${String(percent)}%\r`)
+			vi.advanceTimersByTime(fastReportsEvery.to('ms'))
+		}
+
+		// Assert
+		// 100 reports 20 ms apart take 2 s: the first gets out after its line break wait, then one a second.
+		expect(seen).toEqual(['Receiving objects: 3%', 'Receiving objects: 53%'])
+	})
+
+	test('keeps a held report when an empty one comes after it', () => {
+		// Arrange
+		const { seen, lines } = followed()
+
+		// Act
+		lines.write('Receiving objects:  10%\r')
+		lines.write('\r')
+		vi.advanceTimersByTime(progressEvery.to('ms'))
+
+		// Assert
+		expect(seen).toEqual(['Receiving objects:  10%'])
 	})
 
 	test('hands nothing on after the end', () => {

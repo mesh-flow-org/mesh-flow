@@ -107,6 +107,9 @@ function follow(subprocess: { readonly stdout: Readable | null; readonly stderr:
 			lines.write(decoder.decode())
 			lines.end()
 		})
+		// A stream that closes or fails without an end hands on what it held at once, not after the call ended.
+		stream?.on('close', lines.end)
+		stream?.on('error', lines.end)
 	}
 }
 

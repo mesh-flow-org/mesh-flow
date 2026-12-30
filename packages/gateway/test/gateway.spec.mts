@@ -104,7 +104,9 @@ describe('openGateway', () => {
 			runId,
 			callOf(grant.endpoint, tokenOf(grant, 0), { type: 'tool', tool: 'chatty', input: {} }),
 		)
-		await callGateway(gateway, runId, callOf(grant.endpoint, answered.answer.next ?? '', { type: 'tool', tool: 'broken', input: {} }))
+		const next = answered.answer.next
+		if (next === undefined) throw new Error('The answer handed out no next token.')
+		await callGateway(gateway, runId, callOf(grant.endpoint, next, { type: 'tool', tool: 'broken', input: {} }))
 
 		// Assert
 		expect(logged).toEqual([

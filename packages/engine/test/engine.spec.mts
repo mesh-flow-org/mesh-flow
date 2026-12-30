@@ -7,7 +7,7 @@ import type { SandboxBackend } from '@mesh-flow/sandbox'
 import { neverSettles, settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { openDeployment } from '../src/app/deployment.mts'
-import { Engine, outputWithin } from '../src/engine/engine.mts'
+import { Engine, outputAnswerWithin } from '../src/engine/engine.mts'
 import type { RunRecord, RunStatus } from '../src/runs/run-record.mts'
 import { openRunStore, runDirectory, type RunStore } from '../src/runs/run-store.mts'
 import { closeDeadlines } from './support/close-deadlines.mts'
@@ -20,7 +20,7 @@ const abortSignal = new AbortController().signal
 /** How long a stopped read of a run's output may take to settle while its sandbox never answers. */
 const promptly = duration.of('3s')
 
-/** How long the engine may take to say a sandbox didn't answer: its `outputWithin`, and then {@link promptly}. */
+/** How long the engine may take to say a sandbox didn't answer. Keep it at `outputAnswerWithin` plus {@link promptly}. */
 const notAnsweringWithin = duration.of('6s')
 
 /** `backend`, with sandboxes whose `tail` never answers, as in one that hangs. */
@@ -167,7 +167,7 @@ describe.skipIf(process.platform !== 'linux')('Engine', () => {
 		const output = await settlesWithin(engine.output(id, abortSignal), notAnsweringWithin)
 
 		// Assert
-		expect(output).toEqual({ sandbox: 'not-answering', within: String(outputWithin) })
+		expect(output).toEqual({ sandbox: 'not-answering', within: String(outputAnswerWithin) })
 	})
 
 	test('starts one run for a key, also when it is asked twice at once', async () => {

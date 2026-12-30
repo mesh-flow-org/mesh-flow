@@ -331,6 +331,7 @@ describe('settings', () => {
 		// Assert
 		expect(refused.status).toBe(400)
 	})
+
 	test("answers a log cursor that isn't a count with 400", async () => {
 		// Arrange
 		const { url, cookie } = await servedUi()

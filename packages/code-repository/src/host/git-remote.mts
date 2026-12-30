@@ -45,7 +45,7 @@ const origin = 'origin'
 const mirrorRefspec = '+refs/heads/*:refs/heads/*'
 
 /** How long a call waits for the clone before the run's log says it waits for another call. */
-export const logWaitingAfter = duration.of('1s')
+const logWaitingAfter = duration.of('1s')
 
 /** Clones on the host for every repository, under `options.directory`. */
 export function gitRemote(options: GitRemoteOptions): GitRemote {
@@ -72,7 +72,8 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 		// A call that waits behind another on the clone says so in the run's log, so a wait doesn't look like a hang.
 		const waitingNotice = setTimeout(() => {
 			const holder = holders.get(clone)
-			context.log(`Waiting for ${holder === undefined ? 'another call' : `a call of ${holder}`} on the clone of ${repository} to end.`)
+			const whose = holder === undefined ? 'another call' : `a call of ${holder}`
+			context.log(`Waiting for ${whose} on the clone of ${repository} to end.`)
 		}, logWaitingAfter.to('ms'))
 		try {
 			return await onClone(clone, context.abortSignal, async () => {
