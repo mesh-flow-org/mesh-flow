@@ -30,7 +30,9 @@ describe('the connector', () => {
 		expect(after?.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'gitlab/example.com_8443/gitlab/token' }])
 	})
 
-	test('asks for nothing for an app that connects to no GitLab', async ({ abortSignal }) => {
+	test("asks for gitlab.com's token for an app that uses GitLab and connects to no GitLab of its own, so it uses gitlab.public", async ({
+		abortSignal,
+	}) => {
 		// Arrange
 		const directory = await temporaryDirectory()
 		const credentials = openCredentialStore(path.join(directory, 'credentials.json'), {
@@ -42,6 +44,6 @@ describe('the connector', () => {
 		const missing = await connector.missingSettings?.({ directory, credentials, sites: [] }, abortSignal)
 
 		// Assert
-		expect(missing).toEqual([])
+		expect(missing?.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'gitlab/gitlab.com/token' }])
 	})
 })

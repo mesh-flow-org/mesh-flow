@@ -11,6 +11,11 @@ export const MergeRequestReference = z.object({
 })
 export type MergeRequestReference = z.infer<typeof MergeRequestReference>
 
+/** Where the merge request `on` is, and nothing else of it, as the host tools take it. */
+export function mergeRequestWhere(on: MergeRequestReference): MergeRequestReference {
+	return { site: on.site, repository: on.repository, number: on.number }
+}
+
 /** A merge request as GitLab has it. */
 export const MergeRequestData = MergeRequestReference.extend({
 	title: z.string(),

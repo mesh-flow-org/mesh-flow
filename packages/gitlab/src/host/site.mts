@@ -22,7 +22,7 @@ export interface Site {
  *
  * @throws When the app doesn't declare the site, and it isn't gitlab.com.
  */
-export function gitlabSite(context: Pick<HostToolContext, 'sites'>, url: string): string {
+export function declaredGitlabSite(context: Pick<HostToolContext, 'sites'>, url: string): string {
 	return declaredSite(context, gitlabConnector, url, [gitlabComUrl])
 }
 
@@ -31,7 +31,7 @@ export function gitlabSite(context: Pick<HostToolContext, 'sites'>, url: string)
  * saying how to set it. A token is only ever read for its own site, so it never reaches another.
  */
 export async function readSite(context: HostToolContext, url: string): Promise<Site> {
-	const site = gitlabSite(context, url)
+	const site = declaredGitlabSite(context, url)
 	const credential = tokenCredentialOf(site)
 	const token = await context.credentials.get(credential, context.abortSignal)
 	if (token === undefined) throw new Error(`There is no GitLab token for ${site}. Set it with \`mesh-flow credential set ${credential}\`.`)

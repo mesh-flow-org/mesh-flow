@@ -642,6 +642,9 @@ importers:
       '@mesh-flow/git':
         specifier: workspace:^
         version: link:../git
+      '@mesh-flow/protocol':
+        specifier: workspace:^
+        version: link:../protocol
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -652,9 +655,6 @@ importers:
       '@mesh-flow/connector-test-support':
         specifier: workspace:^
         version: link:../connector-test-support
-      '@mesh-flow/protocol':
-        specifier: workspace:*
-        version: link:../protocol
       '@mesh-flow/test-support':
         specifier: workspace:^
         version: link:../test-support

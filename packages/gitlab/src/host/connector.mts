@@ -1,4 +1,5 @@
 import { connectorHost, missingCredentials, type ConnectorHost, type HostTool } from '@mesh-flow/gateway'
+import { gitlabComUrl } from '../site.mts'
 import { gitlabApi, type GitlabApiOptions } from './api.mts'
 import { gitHostTools } from './git-host-tools.mts'
 import { gitRemotes, type GitRemoteOptions } from './git-remote.mts'
@@ -52,11 +53,12 @@ export function gitlabHostTools(options: GitlabHostOptions): HostTool[] {
  * ```
  */
 export const connector: ConnectorHost = connectorHost('gitlab', ({ directory }) => gitlabHostTools({ directory }), {
-	// A token per site the app connects to.
+	// A token per site the app connects to. An app that uses GitLab and connects to no site of its
+	// own uses `gitlab.public`, which doesn't declare gitlab.com, so every app with the package isn't asked for it.
 	missingSettings: ({ credentials, sites }, abortSignal) =>
 		missingCredentials(
 			credentials,
-			sites.map((site) => ({ name: tokenCredentialOf(site) })),
+			(sites.length === 0 ? [gitlabComUrl] : sites).map((site) => ({ name: tokenCredentialOf(site) })),
 			abortSignal,
 		),
 })

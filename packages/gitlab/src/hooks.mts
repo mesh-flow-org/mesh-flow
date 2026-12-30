@@ -1,5 +1,6 @@
 import { NotByConnector } from '@mesh-flow/code-repository'
 import type { WebhookSignature } from '@mesh-flow/core'
+import { SiteUrl } from '@mesh-flow/protocol'
 import { z } from 'zod'
 import { gitlabComUrl } from './site.mts'
 
@@ -42,10 +43,18 @@ function projectOn(site: string) {
 	return z.object({
 		id: z.int(),
 		path_with_namespace: z.string(),
-		web_url: z.url().regex(new RegExp(`^${site.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`), `Not a project on ${site}.`),
+		web_url: z.url().regex(new RegExp(`^${literalPattern(site)}/`), `Not a project on ${site}.`),
 	})
 }
 type ProjectSchema = ReturnType<typeof projectOn>
+
+/** The characters that mean something in a regular expression. */
+const patternCharacters = /[.*+?^${}()|[\]\\]/g
+
+/** A regular expression's source that matches `text` as it is. */
+function literalPattern(text: string): string {
+	return text.replaceAll(patternCharacters, '\\$&')
+}
 
 const User = z.object({ username: z.string() })
 const MergeRequest = z.object({
@@ -175,7 +184,7 @@ export interface GitlabHooks {
  *
  * @param url - Where the GitLab is, such as `https://gitlab.example.com`.
  * @returns The events, each a zod schema for a `webhook` trigger.
- * @throws When `url` isn't an http(s) URL.
+ * @throws When `url` isn't an https URL of a site (or http on this machine), such as one with a password or a query in it.
  *
  * @example
  * ```ts
@@ -191,10 +200,8 @@ export interface GitlabHooks {
  * ```
  */
 export function connect(url: string): GitlabHooks {
-	const parsed = URL.parse(url.trim())
-	if (parsed === null || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:'))
-		throw new Error(`${url} isn't an http(s) URL, such as https://gitlab.example.com.`)
-	const site = parsed.href.replace(/\/+$/, '')
+	// One way of writing a site, as `gitlab.connect` keeps it, so the two agree on which GitLab it is.
+	const site = SiteUrl.parse(url)
 	const project = projectOn(site)
 	return Object.freeze<GitlabHooks>({
 		url: site,

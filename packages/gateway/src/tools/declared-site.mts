@@ -7,12 +7,18 @@ import type { HostToolContext } from './host-tool.mts'
  * refused before anything is sent, so a token set for one site never reaches another. A connector
  * may reach `alsoReached` without a declaration, such as gitlab.com for GitLab.
  *
+ * @param context - The host tool's context, with the sites the run's app declares.
+ * @param connector - The connector the site has to be declared for, such as `gitlab`.
+ * @param url - The site the call names, in any way of writing it.
+ * @param alsoReached - Sites the connector reaches without a declaration, in the way `SiteUrl` keeps them.
+ * @returns The site, in the one way it is kept: what its credential is named after.
+ * @throws When the app doesn't declare `url` for `connector`.
+ *
+ * @example
  * ```ts
  * const site = declaredSite(context, 'gitlab', input.site)
  * const token = await context.credentials.get(`gitlab/${hostOf(site)}/token`, context.abortSignal)
  * ```
- *
- * @throws When the app doesn't declare `url` for `connector`.
  */
 export function declaredSite(
 	context: Pick<HostToolContext, 'sites'>,

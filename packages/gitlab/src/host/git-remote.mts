@@ -3,7 +3,7 @@ import { gitRemote as sharedGitRemote, type GitRemote } from '@mesh-flow/code-re
 import type { HostToolContext } from '@mesh-flow/gateway'
 import { basicAuthHeaderEnvironment } from '@mesh-flow/git'
 import { siteKey } from '../site.mts'
-import { gitlabSite, readSite } from './site.mts'
+import { declaredGitlabSite, readSite } from './site.mts'
 
 /** Where the host clones live and how it reaches GitLab over git. */
 export interface GitRemoteOptions {
@@ -24,8 +24,10 @@ export type GitRemotes = (site: string, context: HostToolContext) => GitRemote
 export function gitRemotes(options: GitRemoteOptions): GitRemotes {
 	const remotes = new Map<string, GitRemote>()
 	return (url, context) => {
-		const site = gitlabSite(context, url)
-		const known = remotes.get(site)
+		const site = declaredGitlabSite(context, url)
+		// By key, as the clones' folder is: one folder, one remote, one call at a time.
+		const key = siteKey(site)
+		const known = remotes.get(key)
 		if (known !== undefined) return known
 		const remote = sharedGitRemote({
 			directory: path.join(options.directory, ...siteKey(site).split('/')),
@@ -37,7 +39,7 @@ export function gitRemotes(options: GitRemoteOptions): GitRemotes {
 			credentialEnvironment: async (callContext) => basicAuthHeaderEnvironment('oauth2', (await readSite(callContext, site)).token),
 			codeHostName: `GitLab at ${site}`,
 		})
-		remotes.set(site, remote)
+		remotes.set(key, remote)
 		return remote
 	}
 }
