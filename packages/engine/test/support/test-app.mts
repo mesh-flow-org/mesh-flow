@@ -5,6 +5,7 @@ import { duration } from '@mesh-flow/duration'
 import {
 	type AppManifest,
 	appManifestFile,
+	type ConnectorSite,
 	mailboxEnvironmentVariable,
 	mailboxLayout,
 	type PackageRegistry,
@@ -66,6 +67,8 @@ export interface TestAppOptions {
 	readonly providers?: readonly ModelProviderDescription[]
 	/** The package registries the app restores from. Default: none. */
 	readonly registries?: readonly PackageRegistry[]
+	/** The connector sites the app's code declares. Default: none. */
+	readonly sites?: readonly ConnectorSite[]
 }
 
 /**
@@ -96,6 +99,7 @@ export async function builtApp(workflows: Record<string, string>, options: TestA
 			workflows: options.workflows ? [...options.workflows] : names.map((name) => ({ name, parameters: { type: 'object' } })),
 			triggers: options.triggers ? [...options.triggers] : names.map((name) => ({ kind: 'user', id: name, workflow: name })),
 			tools: [...(options.tools ?? [])],
+			sites: [...(options.sites ?? [])],
 			providers: [...(options.providers ?? [])],
 			models: (options.models ?? []).map((modelIds) => [...modelIds]),
 			ui: {},

@@ -25,6 +25,7 @@ const deployed: DeploymentVersion = {
 				},
 			],
 			tools: [],
+			sites: [],
 			providers: [],
 			models: [],
 			ui: {},

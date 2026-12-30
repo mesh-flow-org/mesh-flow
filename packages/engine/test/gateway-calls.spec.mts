@@ -518,9 +518,10 @@ mailbox.send({ type: 'succeeded' })
 		expect(missing[1]?.message).toContain('host tools githubComment')
 	})
 
-	test("lists what the connectors behind the app's registries still need, and a registry whose connector isn't loaded", async () => {
+	test("lists what the connectors behind the app's registries and sites still need, and a registry whose connector isn't loaded", async () => {
 		// Arrange
 		const registry = { connector: 'cloud', name: 'cloud packages', host: 'packages.cloud.example', paths: ['/npm/packages/'], settings: {} }
+		const site = { connector: 'forge', url: 'https://forge.example.com' }
 		const connectorSettings = vi.fn<ConnectorSettingsCheck>(() =>
 			Promise.resolve([
 				{
@@ -533,7 +534,7 @@ mailbox.send({ type: 'succeeded' })
 		const deployed = await deployTestApp(
 			deployment,
 			{ calls: runtimeScript(`mailbox.send({ type: 'succeeded' })`) },
-			{ tools: ['echo'], registries: [npmRegistry, registry] },
+			{ tools: ['echo'], registries: [npmRegistry, registry], sites: [site] },
 		)
 
 		// Act
@@ -544,7 +545,7 @@ mailbox.send({ type: 'succeeded' })
 			{ kind: 'connector', connector: 'cloud' },
 			{ kind: 'credential', name: 'cloud/start-url' },
 		])
-		expect(connectorSettings).toHaveBeenCalledWith({ tools: ['echo'], registries: [npmRegistry, registry] }, abortSignal)
+		expect(connectorSettings).toHaveBeenCalledWith({ tools: ['echo'], registries: [npmRegistry, registry], sites: [site] }, abortSignal)
 	})
 
 	test('refuses a run before its sandbox when no loaded connector brings a host tool the app lists', async () => {

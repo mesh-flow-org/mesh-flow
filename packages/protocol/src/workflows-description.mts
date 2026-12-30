@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { BuildNetworkRule } from './build-network.mts'
+import { ConnectorSite } from './connector-site.mts'
 import { ToolName } from './gateway-call.mts'
 import { ModelConfiguration, ModelProviderDescription } from './model-provider.mts'
 import { PackageRegistry } from './package-registry.mts'
@@ -115,8 +116,8 @@ export type UiSettings = z.infer<typeof UiSettings>
 
 /**
  * What an entry file declares: its sandbox, every workflow its modules define, what can start them,
- * the host tools its modules call through the gateway, which are all a run's gateway takes, and its
- * model providers with the models its agents need.
+ * the host tools its modules call through the gateway, which are all a run's gateway takes, the
+ * sites its modules connect to, and its model providers with the models its agents need.
  */
 export const WorkflowsDescription = z.object({
 	sandbox: SandboxDescription,
@@ -124,6 +125,8 @@ export const WorkflowsDescription = z.object({
 	triggers: z.array(TriggerDescription),
 	/** Apps built before the gateway list none. */
 	tools: z.array(ToolName).default([]),
+	/** The connectors' sites its modules declare, such as a GitLab of the team's own: the only ones its runs reach. */
+	sites: z.array(ConnectorSite).default([]),
 	/** The model providers the app's config declares, in the order a model is looked up. */
 	providers: z.array(ModelProviderDescription),
 	/** The model ids of each of the app's agents, which a trigger checks against the providers before it starts a run. */

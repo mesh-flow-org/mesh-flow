@@ -17,6 +17,7 @@ function record(id: string, createdAt: string): RunRecord {
 			sandbox: { image: 'node:26-slim', cpus: 1, memoryMb: 512 },
 			tools: [],
 			registries: [],
+			sites: [],
 			providers: [],
 		},
 		status: 'running',

@@ -1,0 +1,42 @@
+import { z } from 'zod'
+import { ConnectorName } from './connector-name.mts'
+
+/**
+ * A site's URL as an app declares it: http or https, without a user, password, query or fragment,
+ * and without a slash at the end, such as `https://gitlab.example.com` or
+ * `https://example.com/gitlab`. Two ways of writing one site, such as with a capital in the host or
+ * a slash at the end, come out the same, so a credential or a sign-in is kept once per site.
+ */
+export const SiteUrl = z
+	.string()
+	.trim()
+	.refine((value) => siteUrlProblem(value) === undefined, {
+		error: (issue) => siteUrlProblem(String(issue.input)) ?? 'Use the URL of the site.',
+	})
+	.transform((value) => normalSiteUrl(value))
+export type SiteUrl = z.output<typeof SiteUrl>
+
+/** What is wrong with `value` as the URL of a site, if anything. */
+function siteUrlProblem(value: string): string | undefined {
+	const parsed = URL.parse(value)
+	if (parsed === null || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:'))
+		return `${value} isn't an http(s) URL, such as https://gitlab.example.com.`
+	if (parsed.username !== '' || parsed.password !== '') return 'A site URL has no user or password in it: those are set as credentials.'
+	if (parsed.search !== '' || parsed.hash !== '') return `${value} has a query or a fragment: use the address the site starts at.`
+	return undefined
+}
+
+/** `value`, checked by {@link siteUrlProblem}, in the one way it is kept. */
+function normalSiteUrl(value: string): string {
+	return new URL(value).href.replace(/\/+$/, '')
+}
+
+/**
+ * A site of a connector that an app's code declares, such as a GitLab of the team's own: the
+ * connector reaches only the sites its app declares, and keeps a credential or a session per site.
+ */
+export const ConnectorSite = z.object({
+	connector: ConnectorName,
+	url: SiteUrl,
+})
+export type ConnectorSite = z.output<typeof ConnectorSite>

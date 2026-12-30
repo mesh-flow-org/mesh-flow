@@ -14,6 +14,7 @@ import { tokensPerPackageEndpoint, type GatewayOptions } from '../src/gateway.mt
 import type { ResolveRegistryTarget } from '../src/packages/connector-registry.mts'
 import { fetchFromPublicRegistry, maxPackageBytes } from '../src/packages/fetch-from-public-registry.mts'
 import { storeProviderKey } from '../src/providers/provider-key.mts'
+import { declaredSite } from '../src/tools/declared-site.mts'
 import { hostTool, HostToolTransientError } from '../src/tools/host-tool.mts'
 import { SignInNeededError } from '../src/tools/sign-in-needed.mts'
 import { npmRegistry, nugetOrg } from './support/registries.mts'
@@ -80,6 +81,34 @@ describe('openGateway', () => {
 		expect(resultOf(answer)).toBe('host-only')
 		expect(answer.next).toMatch(/^[\w-]{16,}$/)
 		expect(grant.tokens).not.toContain(answer.next)
+	})
+
+	test("hands a host tool the sites the run's app declares, so it reaches only those", async () => {
+		// Arrange
+		const siteChecker = hostTool({ name: 'checkSite', input: z.object({ site: z.string() }) }, ({ site }, context) =>
+			Promise.resolve(declaredSite(context, 'gitlab', site)),
+		)
+		const { gateway } = await testGateway({ tools: [siteChecker] })
+		const sites = [{ connector: 'gitlab', url: 'https://gitlab.example.com' }]
+		const grant = await gateway.openRun(runId, { tools: ['checkSite'], sites }, abortSignal)
+
+		// Act
+		const declared = await callGateway(
+			gateway,
+			runId,
+			callOf(grant.endpoint, tokenOf(grant, 0), { type: 'tool', tool: 'checkSite', input: { site: 'https://GitLab.example.com/' } }),
+		)
+		const next = declared.answer.next
+		if (next === undefined) throw new Error('The answer handed out no next token.')
+		const other = await callGateway(
+			gateway,
+			runId,
+			callOf(grant.endpoint, next, { type: 'tool', tool: 'checkSite', input: { site: 'https://gitlab.com' } }),
+		)
+
+		// Assert
+		expect(resultOf(declared.answer)).toBe('https://gitlab.example.com')
+		expect(errorOf(other.answer)).toContain("The app doesn't connect to https://gitlab.com with gitlab")
 	})
 
 	test("hands the lines a host tool logs on with the run and the tool's name, between when it was called and how it ended", async () => {

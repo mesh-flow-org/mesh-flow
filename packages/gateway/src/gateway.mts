@@ -9,6 +9,7 @@ import {
 	uniqueRegistries,
 	type CallAnswer,
 	type CallMessage,
+	type ConnectorSite,
 	type EndpointGrant,
 	type GatewayCall,
 	type ModelConfiguration,
@@ -72,6 +73,8 @@ export interface RunAccess {
 	readonly providers?: readonly ModelProviderDescription[]
 	/** The package registries its app restores from: public ones and connectors'. Default: none. */
 	readonly registries?: readonly PackageRegistry[]
+	/** The connector sites its app declares, which its host tools reach and no other. Default: none. */
+	readonly sites?: readonly ConnectorSite[]
 }
 
 /** A call the gateway took. Its token is spent, and the answer will carry the next one. */
@@ -331,7 +334,7 @@ export function openGateway(options: GatewayOptions): Gateway {
 			const startedAt = new Date()
 			log('Called.')
 			try {
-				const result = await tool.run(call.input, { abortSignal, credentials: options.credentials, runId, log })
+				const result = await tool.run(call.input, { abortSignal, credentials: options.credentials, runId, sites: state.sites, log })
 				log(`Answered after ${String(duration.between(startedAt, new Date()))}.`)
 				return { result }
 			} catch (error) {
@@ -536,6 +539,7 @@ export function openGateway(options: GatewayOptions): Gateway {
 					const fresh: RunState = {
 						tools: runTools,
 						registries,
+						sites: [...(access.sites ?? [])],
 						providers: [...(access.providers ?? [])],
 						endpoints: {
 							[runEndpoint]: { loop: false, packages: false, tools: runTools, tokens: tokens.map(tokenHash) },

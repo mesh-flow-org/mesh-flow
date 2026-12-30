@@ -382,7 +382,8 @@ export class Engine {
 		const models = await this.#gateway.unavailableModels(description.providers, description.models, abortSignal)
 		const tools = this.#gateway.missingTools(description.tools)
 		const { registries } = description.sandbox
-		const settings = (await this.#connectorSettings?.({ tools: description.tools, registries }, abortSignal)) ?? []
+		const settings =
+			(await this.#connectorSettings?.({ tools: description.tools, registries, sites: description.sites }, abortSignal)) ?? []
 		const toolsWithoutConnector: MissingSetting[] =
 			tools.length === 0
 				? []
@@ -428,6 +429,7 @@ export class Engine {
 			sandbox: deployed.sandbox,
 			tools: deployed.manifest.description.tools,
 			registries: [...deployed.manifest.description.sandbox.registries],
+			sites: deployed.manifest.description.sites,
 			providers: deployed.manifest.description.providers,
 		}
 		return { app, listed }
@@ -773,7 +775,11 @@ export class Engine {
 			if (error instanceof EngineError) await this.#discard(id, reference)
 			throw error
 		})
-		const grant = await this.#gateway?.openRun(id, { tools: app.tools, registries: app.registries, providers: app.providers }, abortSignal)
+		const grant = await this.#gateway?.openRun(
+			id,
+			{ tools: app.tools, registries: app.registries, sites: app.sites, providers: app.providers },
+			abortSignal,
+		)
 		const setup = {
 			tarball: this.#store.appOf(id),
 			entry: app.entry,

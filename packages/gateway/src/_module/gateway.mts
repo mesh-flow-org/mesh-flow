@@ -46,6 +46,7 @@ export { mergeUsage, ModelUsage, RunUsage } from '../providers/usage.mts'
 export { missingCredentials, type WantedCredential } from '../settings/missing-credentials.mts'
 export { MissingSetting, SettingFix } from '../settings/missing-setting.mts'
 export type { ConnectorSession } from '../tools/connector-session.mts'
+export { declaredSite } from '../tools/declared-site.mts'
 export type { ConnectorSignIn, ConnectorSignInContext, SignInPrompt } from '../tools/connector-sign-in.mts'
 export {
 	connectorHost,

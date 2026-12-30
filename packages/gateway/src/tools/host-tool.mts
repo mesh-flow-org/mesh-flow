@@ -1,4 +1,4 @@
-import { ConnectorName, ToolName } from '@mesh-flow/protocol'
+import { ConnectorName, ToolName, type ConnectorSite } from '@mesh-flow/protocol'
 import { z } from 'zod'
 import type { CredentialReader, CredentialStore } from '../credentials/credential-store.mts'
 import type { ResolveRegistryTarget } from '../packages/connector-registry.mts'
@@ -14,6 +14,11 @@ export interface HostToolContext {
 	readonly credentials: CredentialReader
 	/** The run the call is for, for logs and audit trails such as a session name. */
 	readonly runId: string
+	/**
+	 * The connector sites the run's app declares, of every connector: a tool reaches only one of its
+	 * own connector's, and refuses a call for any other site, so a credential never goes elsewhere.
+	 */
+	readonly sites: readonly ConnectorSite[]
 	/**
 	 * Writes a line to the run's log, under the tool's name, for someone who wants to see what the
 	 * call is doing while it runs, such as git's progress. Never a credential: the log isn't secret.
@@ -114,6 +119,8 @@ export interface ConnectorHostOptions {
 export interface MissingSettingsOptions {
 	readonly directory: string
 	readonly credentials: CredentialReader
+	/** The URLs of the connector's sites the app declares, such as `https://gitlab.example.com`: each may need settings of its own. */
+	readonly sites: readonly string[]
 }
 
 /**
