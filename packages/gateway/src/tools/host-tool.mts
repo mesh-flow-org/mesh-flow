@@ -14,6 +14,11 @@ export interface HostToolContext {
 	readonly credentials: CredentialReader
 	/** The run the call is for, for logs and audit trails such as a session name. */
 	readonly runId: string
+	/**
+	 * Writes a line to the run's log, under the tool's name, for someone who wants to see what the
+	 * call is doing while it runs, such as git's progress. Never a credential: the log isn't secret.
+	 */
+	readonly log: (line: string) => void
 }
 
 /**

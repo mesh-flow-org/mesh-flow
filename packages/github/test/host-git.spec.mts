@@ -10,8 +10,15 @@ import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
 import { testToken } from './support/test-run.mts'
 
 /** A host tool context whose credential store has the token. */
-function context(abortSignal = new AbortController().signal): HostToolContext {
-	return { abortSignal, runId: 'run-1', credentials: { get: (name) => Promise.resolve(name === 'github/token' ? testToken : undefined) } }
+function context(abortSignal = new AbortController().signal, log: (line: string) => void = () => undefined): HostToolContext {
+	return {
+		abortSignal,
+		runId: 'run-1',
+		log,
+		credentials: {
+			get: (name) => Promise.resolve(name === 'github/token' ? testToken : undefined),
+		},
+	}
 }
 
 /** How long a stopped call may take to settle while git hangs. */
@@ -49,6 +56,27 @@ describe('gitRemote', () => {
 				.split('\n')
 				.map((line) => line.trim()),
 		).toEqual(['origin/main'])
+	})
+
+	test("writes the git commands of a fetch and git's output to the run's log", async () => {
+		// Arrange
+		const remote = await localRemote()
+		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => remote.url })
+		const lines: string[] = []
+
+		// Act
+		await host.fetchBundle(
+			'team/app',
+			'fix/1',
+			context(undefined, (line) => {
+				lines.push(line)
+			}),
+		)
+
+		// Assert
+		expect(lines).toContain("$ git fetch --progress --prune origin '+refs/heads/*:refs/heads/*'")
+		expect(lines.some((line) => line.includes('[new branch]'))).toBe(true)
+		expect(lines.join('\n')).not.toContain(testToken)
 	})
 
 	test('pushes the commits of a bundle the sandbox made to the branch, and sees the branch after that', async () => {

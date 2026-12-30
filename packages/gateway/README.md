@@ -171,6 +171,22 @@ export const status = hostTool({ name: 'serviceStatus', input: z.object({}) }, a
 })
 ```
 
+A call that takes a while, such as a clone, says what it's doing through its context's `log`: each line goes to the run's log under the tool's name, which the UI's log page shows while the run goes on. The log isn't secret, so a credential never goes in it.
+
+```ts
+import { hostTool } from '@mesh-flow/gateway'
+import { z } from 'zod'
+
+export const mirror = hostTool({ name: 'serviceMirror', input: z.object({ project: z.string() }) }, async ({ project }, { log, abortSignal }) => {
+	log(`Mirroring ${project}.`)
+	const response = await fetch(`https://service.example/projects/${project}/mirror`, { method: 'POST', signal: abortSignal })
+	log(`The service answered ${String(response.status)}.`)
+	return { mirrored: response.ok }
+})
+```
+
+`openGateway({ toolLog })` is where those lines go: the engine writes them to the run's log.
+
 Calls that must not overlap, such as two replies to one review comment, go through `oneAtATime()`: calls with the same key run one after another, others side by side, and a call whose signal aborts while it waits is never run.
 
 ```ts

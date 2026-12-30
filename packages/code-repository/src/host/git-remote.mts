@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { duration } from '@mesh-flow/duration'
 import { oneAtATime, type HostToolContext } from '@mesh-flow/gateway'
 import { gitClient, type GitClient } from '@mesh-flow/git'
 import { withScratchFile } from '../scratch-file.mts'
@@ -43,6 +44,9 @@ const origin = 'origin'
 /** The refspec that keeps the clone's branches equal to the remote's: a mirror, without a checkout. */
 const mirrorRefspec = '+refs/heads/*:refs/heads/*'
 
+/** How long a call waits for the clone before the run's log says it waits for another call. */
+const sayWaitingAfter = duration.of('1s')
+
 /** Clones on the host for every repository, under `options.directory`. */
 export function gitRemote(options: GitRemoteOptions): GitRemote {
 	function cloneOf(repository: string): string {
@@ -57,9 +61,24 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 	 * mirror fetch in the middle of a push would reset the branch the push is about to send.
 	 */
 	const onClone = oneAtATime()
-	function withClone<Result>(repository: string, context: HostToolContext, use: (git: GitClient) => Promise<Result>): Promise<Result> {
+	async function withClone<Result>(
+		repository: string,
+		context: HostToolContext,
+		use: (git: GitClient) => Promise<Result>,
+	): Promise<Result> {
 		const clone = cloneOf(repository)
-		return onClone(clone, context.abortSignal, () => openClone(clone, repository, context).then(use))
+		// A call that waits behind another on the clone says so in the run's log, so a wait doesn't look like a hang.
+		const waiting = setTimeout(() => {
+			context.log(`Waiting for another call on the clone of ${repository} to end.`)
+		}, sayWaitingAfter.to('ms'))
+		try {
+			return await onClone(clone, context.abortSignal, () => {
+				clearTimeout(waiting)
+				return openClone(clone, repository, context).then(use)
+			})
+		} finally {
+			clearTimeout(waiting)
+		}
 	}
 
 	/** Makes the clone when missing, and sets the remote to where it clones from. */
@@ -70,6 +89,7 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 			workingDirectory: clone,
 			environment: await options.credentialEnvironment(context),
 			abortSignal: context.abortSignal,
+			output: context.log,
 		})
 		await git.init({ bare: true, quiet: true })
 		const url = await options.remoteUrl(repository, context)
@@ -112,7 +132,7 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 
 /** Makes the clone's branches equal to the remote's. */
 async function mirror(git: GitClient): Promise<void> {
-	await git.fetch(origin, [mirrorRefspec], { prune: true, quiet: true })
+	await git.fetch(origin, [mirrorRefspec], { prune: true, progress: true })
 }
 
 /** The commit a bundle says `branch` is at. */

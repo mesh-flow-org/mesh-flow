@@ -10,7 +10,7 @@ async function contextWith(stored: Record<string, string>): Promise<HostToolCont
 	const credentials = openCredentialStore(path.join(home, 'credentials.json'), keyFile(path.join(home, 'store.key')))
 	const abortSignal = new AbortController().signal
 	for (const [name, value] of Object.entries(stored)) await credentials.set(name, value, abortSignal)
-	return { abortSignal, runId: 'run-1', credentials }
+	return { abortSignal, runId: 'run-1', credentials, log: () => undefined }
 }
 
 describe('readSite', () => {

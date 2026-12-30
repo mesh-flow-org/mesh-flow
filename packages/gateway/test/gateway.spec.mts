@@ -82,6 +82,28 @@ describe('openGateway', () => {
 		expect(grant.tokens).not.toContain(answer.next)
 	})
 
+	test("hands the lines a host tool logs on with the run and the tool's name", async () => {
+		// Arrange
+		const chatty = hostTool({ name: 'chatty', input: z.object({}) }, (_input, context) => {
+			context.log('Cloning team/app.')
+			return Promise.resolve({})
+		})
+		const logged: string[] = []
+		const { gateway } = await testGateway({
+			tools: [chatty],
+			toolLog: (run, tool, line) => {
+				logged.push(`${run} ${tool}: ${line}`)
+			},
+		})
+		const grant = await gateway.openRun(runId, { tools: ['chatty'] }, abortSignal)
+
+		// Act
+		await callGateway(gateway, runId, callOf(grant.endpoint, tokenOf(grant), { type: 'tool', tool: 'chatty', input: {} }))
+
+		// Assert
+		expect(logged).toEqual([`${runId} chatty: Cloning team/app.`])
+	})
+
 	test('marks a failure the host tool says may pass as transient, and no other', async () => {
 		// Arrange
 		const flaky = hostTool({ name: 'flaky', input: z.object({}) }, () => Promise.reject(new HostToolTransientError('write ECONNABORTED')))
