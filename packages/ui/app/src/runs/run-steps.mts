@@ -76,17 +76,20 @@ interface EventInAttempt {
 
 /**
  * Each event with the attempt it belongs to, in order. A `run-restarted` note comes from the engine,
- * not the runtime, so its id names no attempt. It belongs to the attempt that follows it, or to an
- * attempt of its own while that attempt has sent nothing yet, or when it never did, because the run
- * was restarted again.
+ * not the runtime, so its id names no attempt. It belongs to the attempt that follows it. While that
+ * attempt has sent nothing, or never will because the run was restarted again, the note is an
+ * attempt of its own.
  */
 function withAttempts(events: readonly RunEvent[]): EventInAttempt[] {
 	return events
 		.reduceRight<EventInAttempt[]>((later, event) => {
+			if (event.type !== 'run-restarted') {
+				later.push({ attempt: attemptOf(event), event })
+				return later
+			}
 			const next = later.at(-1)
-			const restartedAgain = next === undefined || next.event.type === 'run-restarted'
-			const restartAttempt = restartedAgain ? event.id : next.attempt
-			later.push({ attempt: event.type === 'run-restarted' ? restartAttempt : attemptOf(event), event })
+			const nextSentNothing = next === undefined || next.event.type === 'run-restarted'
+			later.push({ attempt: nextSentNothing ? event.id : next.attempt, event })
 			return later
 		}, [])
 		.toReversed()
