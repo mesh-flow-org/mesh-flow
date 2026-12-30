@@ -1,10 +1,10 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { PackageRegistry } from '@mesh-flow/core'
+import { temporaryDirectory, test } from '@mesh-flow/test-support'
 import { describe, expect, vi } from 'vitest'
 import { configureRegistries, registriesTitle, type RegistriesOptions } from '../src/configure-registries.mts'
 import { npmRegistry } from '../src/npm-registry.mts'
-import { temporaryDirectory, test } from '@mesh-flow/test-support'
 
 /** A private registry, as a connector's would be. */
 const privateRegistry: PackageRegistry = {
@@ -106,7 +106,7 @@ describe('registriesTitle', () => {
 			'cloud packages for @example',
 		],
 		['no registry', { scopes: [] }, "npm's default registry"],
-	])('titles a call that sets %s by the registries it set', (_what, input, expected) => {
+	])('titles a call that sets %s as %j', (_what, input, expected) => {
 		// Act
 		const title = registriesTitle(input)
 

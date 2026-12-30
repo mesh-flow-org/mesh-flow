@@ -24,7 +24,7 @@ const RegistryUrl = z.url({ protocol: /^https$/ })
 /** A registry as the tool takes it: its name, to title the call, and its npm URL. */
 const NpmrcRegistry = z.object({ name: z.string().min(1), url: RegistryUrl })
 
-/** A registry as the tool takes it, by its name and npm URL. */
+/** The parsed `NpmrcRegistry`. */
 type NpmrcRegistry = z.output<typeof NpmrcRegistry>
 
 /** The registries the tool sets, by their names and npm URLs. */
@@ -37,8 +37,8 @@ const RegistriesInput = z.object({
 const noRegistriesTitle = "npm's default registry"
 
 /**
- * The registries a call set, by name, such as `npm, cloud packages for @example`, to title it in
- * the run view.
+ * The registries a call set, by name, such as `npm, cloud packages for @example`, or npm's
+ * default registry when it set none, to title it in the run view.
  */
 export function registriesTitle(input: z.output<typeof RegistriesInput>): string {
 	const names = [
