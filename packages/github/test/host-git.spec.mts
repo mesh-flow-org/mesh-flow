@@ -1,10 +1,10 @@
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import type { HostToolContext } from '@mesh-flow/gateway'
 import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
-import { git, localRemote } from '@mesh-flow/test-support/local-remote'
+import { git, localRemote, neverAnsweringProgram, refusingRemote } from '@mesh-flow/test-support/local-remote'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { gitRemote } from '../src/host/git-remote.mts'
 import { testToken } from './support/test-run.mts'
@@ -237,33 +237,104 @@ describe('gitRemote', () => {
 		expect(seen[0]).toBe(`Basic ${Buffer.from(`x-access-token:${testToken}`).toString('base64')}`)
 	})
 
-	test("fails a fetch whose login GitHub refuses at once, saying what to check, also in an editor's terminal", async () => {
+	test("fails at once when GitHub refuses the token, saying what to check, even with an editor's GIT_ASKPASS set", async () => {
 		// Arrange
-		const editorAsks = path.join(await temporaryDirectory(), 'askpass.sh')
-		await writeFile(editorAsks, '#!/bin/sh\nsleep 60\n')
-		await chmod(editorAsks, 0o755)
-		vi.stubEnv('GIT_ASKPASS', editorAsks)
+		vi.stubEnv('GIT_ASKPASS', await neverAnsweringProgram())
 		onTestFinished(() => {
 			vi.unstubAllEnvs()
 		})
-		const server = await refusingServer()
-		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${server}/team/app.git` })
+		const remote = await refusingRemote()
+		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${remote}/team/app.git` })
 
 		// Act
 		const fetching = host.fetchBundle('team/app', 'fix/1', context())
 
 		// Assert
 		await expect(settlesWithin(fetching, reachesRemoteWithin)).rejects.toThrow(
-			"Logging in to GitHub for team/app was refused. Check the address of GitHub, that team/app is the repository's path there, and that the token can read it.",
+			"GitHub refused the token for team/app. Check that the token can read it, that team/app is the repository's path on GitHub, and that the GitHub address is right.",
+		)
+	})
+
+	test('fails a push GitHub refuses, saying the token has to be able to push', async () => {
+		// Arrange
+		const remote = await pushRefusingRemote()
+		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${remote}/team/app.git` })
+		const bundle = await bundleOf('fix/1')
+
+		// Act
+		const pushing = host.pushBundle('team/app', 'fix/1', bundle, context())
+
+		// Assert
+		await expect(settlesWithin(pushing, reachesRemoteWithin)).rejects.toThrow(
+			"GitHub refused the token for team/app. Check that the token can push to it, that team/app is the repository's path on GitHub, and that the GitHub address is right.",
+		)
+	})
+
+	test("keeps git's own error for a failure that is no refusal", async () => {
+		// Arrange
+		const remote = await failingRemote()
+		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${remote}/team/app.git` })
+
+		// Act
+		const fetching = host.fetchBundle('team/app', 'fix/1', context())
+
+		// Assert
+		await expect(settlesWithin(fetching, reachesRemoteWithin)).rejects.toThrow(
+			/^`git fetch .*` failed \(exit 128\): .*The requested URL returned error: 500$/,
 		)
 	})
 })
 
-/** An HTTP server that answers every request with a 401 that asks for Basic credentials. */
-async function refusingServer(): Promise<string> {
-	const server: Server = createServer((_request, response) => {
-		response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="test"' }).end()
+/** A bundle with `branch` at a commit of its own, made in a repository of its own. */
+async function bundleOf(branch: string): Promise<Buffer> {
+	const root = await temporaryDirectory()
+	await git(root, 'init', '--quiet', '--initial-branch', branch)
+	await writeFile(path.join(root, 'README.md'), '# Example\n')
+	await git(root, 'add', 'README.md')
+	await git(root, 'commit', '--quiet', '--message', 'Start')
+	const file = path.join(root, 'push.bundle')
+	await git(root, 'bundle', 'create', '--quiet', file, branch)
+	return readFile(file)
+}
+
+/**
+ * An HTTP server for a repository with no branches, which lets the token fetch but answers a
+ * push with 403, as GitHub does for a token that can only read.
+ */
+function pushRefusingRemote(): Promise<string> {
+	return listening((request, response) => {
+		if (request.url?.includes('service=git-upload-pack') === true) {
+			response.writeHead(200, { 'Content-Type': 'application/x-git-upload-pack-advertisement' })
+			response.end(emptyUploadPackAdvertisement)
+			return
+		}
+		response.writeHead(403).end()
 	})
+}
+
+/** An HTTP server that answers every request with 500. */
+function failingRemote(): Promise<string> {
+	return listening((_request, response) => {
+		response.writeHead(500).end()
+	})
+}
+
+/** What a smart HTTP server sends for a fetch from a repository without refs. */
+const emptyUploadPackAdvertisement = [
+	packetLine('# service=git-upload-pack\n'),
+	'0000',
+	packetLine(`${'0'.repeat(40)} capabilities^{}\0ofs-delta\n`),
+	'0000',
+].join('')
+
+/** `text` as one line of git's packet format: its length, in four hex digits counting themselves, then the text. */
+function packetLine(text: string): string {
+	return `${(Buffer.byteLength(text) + 4).toString(16).padStart(4, '0')}${text}`
+}
+
+/** The base URL of an HTTP server that answers every request with `answer`. Closed when the test finishes. */
+async function listening(answer: (request: IncomingMessage, response: ServerResponse) => void): Promise<string> {
+	const server: Server = createServer(answer)
 	await new Promise<void>((resolve) => {
 		server.listen(0, '127.0.0.1', resolve)
 	})

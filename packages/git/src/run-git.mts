@@ -21,7 +21,12 @@ export interface GitResult {
 export interface RunGitOptions {
 	/** The directory git runs in. */
 	readonly workingDirectory: string
-	/** On top of the process's environment. Credentials go here, never in the arguments: a process list shows arguments. */
+	/**
+	 * On top of the process's environment, less the variables that make git ask for a login (see
+	 * `askPassVariables`). Credentials go here, never in the arguments: a process list shows
+	 * arguments. A credential helper set here through `GIT_CONFIG_*` is dropped, as every helper is;
+	 * one a caller really wants goes in a client's `gitConfig`.
+	 */
 	readonly environment?: Readonly<Record<string, string>> | undefined
 	/** Aborting it kills git and the helpers it started, and rejects the call with the signal's reason. */
 	readonly abortSignal: AbortSignal
@@ -43,34 +48,37 @@ const maxOutputBytes = 16 * 1024 * 1024
  * an editor's terminal sets so git asks in the editor. Nobody answers it for the engine, so git
  * would wait forever. Left out of git's environment, whatever their case on Windows.
  */
-const askingVariables = new Set(['GIT_ASKPASS', 'SSH_ASKPASS'])
+const askPassVariables: ReadonlySet<string> = new Set(['GIT_ASKPASS', 'SSH_ASKPASS'])
 
 /**
  * What every git call runs with, so git never asks anyone for anything: no terminal prompt, no
- * Git Credential Manager window. A refused login fails the call at once instead.
+ * Git Credential Manager window. A refused login fails the call at once instead. Git's messages
+ * are in English, whatever the user's language, so `remoteRefused` can read them.
  */
-const neverAskEnvironment = {
+const neverAskEnvironment: Readonly<Record<string, string>> = Object.freeze({
 	GIT_TERMINAL_PROMPT: '0',
 	GCM_INTERACTIVE: 'never',
-}
+	LANGUAGE: 'en',
+})
 
 /**
  * Config before every command, for the same reason: an empty `core.askPass` also stops git from
  * falling back to `SSH_ASKPASS`, and an empty `credential.helper` drops every helper the user's
  * config has, such as Git Credential Manager. Credentials come from the caller's `environment`.
  */
-const neverAskConfig = ['-c', 'core.askPass=', '-c', 'credential.helper=']
+const neverAskConfigArguments: readonly string[] = ['-c', 'core.askPass=', '-c', 'credential.helper=']
 
 /**
- * Runs `git <args>`: the one place that spawns git. A non-zero exit comes back as `ok: false`,
- * so callers branch on it; everything else (git missing, a stop) rejects. Git runs in a process
+ * Runs `git <args>`: the one place that spawns git. Git never asks anyone for a login, so a
+ * refused one fails the call at once. A non-zero exit comes back as `ok: false`, so callers
+ * branch on it; everything else (git missing, a stop) rejects. Git runs in a process
  * group of its own, which is what a stop goes to: killing git alone leaves `git-remote-https`
  * holding the pipes, and the call would never settle.
  */
 export async function runGit(commandArguments: readonly string[], options: RunGitOptions): Promise<GitResult> {
 	const { abortSignal } = options
 	abortSignal.throwIfAborted()
-	const subprocess = execa('git', [...neverAskConfig, ...commandArguments], {
+	const subprocess = execa('git', [...neverAskConfigArguments, ...commandArguments], {
 		cwd: options.workingDirectory,
 		env: { ...inheritedEnvironment(), ...neverAskEnvironment, ...options.environment },
 		extendEnv: false,
@@ -120,7 +128,7 @@ export async function runGit(commandArguments: readonly string[], options: RunGi
 
 /** The engine's environment without the variables that make git ask a program for a login. */
 function inheritedEnvironment(): Record<string, string | undefined> {
-	return Object.fromEntries(Object.entries(process.env).filter(([name]) => !askingVariables.has(name.toUpperCase())))
+	return Object.fromEntries(Object.entries(process.env).filter(([name]) => !askPassVariables.has(name.toUpperCase())))
 }
 
 /** Hands what git writes to `output`, a line at a time, one splitter per stream so their lines don't mix. */

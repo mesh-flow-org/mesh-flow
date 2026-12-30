@@ -91,6 +91,21 @@ const helper = agent({
 `main`, standing in for a forge's git side, and `git(cwd, ...arguments)` to run git the way the
 tests compare files.
 
+For a login that's refused, `refusingRemote()` is the URL of a server that answers every request
+with 401, and `neverAnsweringProgram()` the path of a script that never answers, to point
+`GIT_ASKPASS` or a credential helper at:
+
+```ts
+import { neverAnsweringProgram, refusingRemote } from '@mesh-flow/test-support/local-remote'
+
+test('fails at once when the login is refused', async () => {
+	// Arrange
+	vi.stubEnv('GIT_ASKPASS', await neverAnsweringProgram())
+	const remote = await refusingRemote()
+	…
+})
+```
+
 ## The shared vitest config
 
 `@mesh-flow/test-support/vitest-config` has `testConfig(options)`: tests in `test/`, the temporary
