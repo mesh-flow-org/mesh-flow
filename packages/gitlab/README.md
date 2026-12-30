@@ -25,7 +25,7 @@ import { gitlab } from '@mesh-flow/gitlab'
 export const companyGitlab = gitlab.connect('https://gitlab.example.com')
 ```
 
-Install the package where `mesh-flow serve` runs, add it as a connector and set a token for each GitLab the app connects to: a personal, group or project access token with the `api` scope. Each GitLab's token is a credential of its own, named after its host and path, so a token only ever goes to the GitLab it was set for. `mesh-flow deploy` and the UI's settings name the ones still missing.
+Install the package where `mesh-flow serve` runs, add it as a connector and set a token for each GitLab the app connects to: a personal, group or project access token with the `api` scope. Each GitLab's token is a credential of its own, named after its host and path, so a token only ever goes to the GitLab it was set for. `mesh-flow deploy` and the UI's settings name the ones still missing. `gitlab.public` declares no site, so they name gitlab.com's token (`gitlab/gitlab.com/token`) only for an app that connects to no GitLab of its own: one that uses both sets it too.
 
 ```sh
 pnpm add @mesh-flow/gitlab

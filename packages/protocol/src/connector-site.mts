@@ -3,9 +3,8 @@ import { ConnectorName } from './connector-name.mts'
 
 /**
  * A site's URL as an app declares it: https, or http for this machine only, such as a fake in a
- * test, without a user, password, query or fragment,
- * and without a slash at the end, such as `https://gitlab.example.com` or
- * `https://example.com/gitlab`. Two ways of writing one site, such as with a capital in the host or
+ * test, without a user, password, query or fragment, and without a slash at the end, such as
+ * `https://gitlab.example.com` or `https://example.com/gitlab`. Two ways of writing one site, such as with a capital in the host or
  * a slash at the end, come out the same, so a credential or a sign-in is kept once per site.
  */
 export const SiteUrl = z

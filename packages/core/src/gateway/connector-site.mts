@@ -12,7 +12,7 @@ const declared = new Map<string, ConnectorSite>()
  *
  * @param connector - The connector the site is of, such as `gitlab`.
  * @param url - The site's URL, such as `https://gitlab.example.com`.
- * @returns The site, its URL in the one way it is kept.
+ * @returns The site, its URL with the host in lower case and without a slash at the end.
  * @throws When `url` isn't an https URL of a site (or http on this machine), such as one with a
  * password or a query in it.
  *

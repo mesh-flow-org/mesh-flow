@@ -30,7 +30,7 @@ export function gitRemotes(options: GitRemoteOptions): GitRemotes {
 		const known = remotes.get(key)
 		if (known !== undefined) return known
 		const remote = sharedGitRemote({
-			directory: path.join(options.directory, ...siteKey(site).split('/')),
+			directory: path.join(options.directory, ...key.split('/')),
 			remoteUrl: (project, callContext) => options.remoteUrl?.(site, project, callContext) ?? `${site}/${project}.git`,
 			// The path's segments were checked by `ProjectPath`: none is `.` or `..`. GitLab ignores case in
 			// paths, so `Team/Api` and `team/api` share one clone, and one call at a time.

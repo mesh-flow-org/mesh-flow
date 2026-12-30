@@ -53,8 +53,8 @@ export function gitlabHostTools(options: GitlabHostOptions): HostTool[] {
  * ```
  */
 export const connector: ConnectorHost = connectorHost('gitlab', ({ directory }) => gitlabHostTools({ directory }), {
-	// A token per site the app connects to. An app that uses GitLab and connects to no site of its
-	// own uses `gitlab.public`, which doesn't declare gitlab.com, so every app with the package isn't asked for it.
+	// A token per site the app connects to. `gitlab.public` declares no site, so an app that
+	// connects to no GitLab of its own is asked for gitlab.com's token.
 	missingSettings: ({ credentials, sites }, abortSignal) =>
 		missingCredentials(
 			credentials,
