@@ -70,6 +70,26 @@ await git.fetch('origin', ['+refs/heads/*:refs/heads/*'], { prune: true, progres
 
 The header travels as `GIT_CONFIG_*` environment, so it's neither in a process list nor in `.git/config`, and the credential helper is off. Git never asks anyone for a login either: every command runs without a terminal prompt, without `GIT_ASKPASS`, `SSH_ASKPASS` or `core.askPass` (an editor's terminal sets one, and nobody answers it for the engine), and without the user's credential helpers, such as Git Credential Manager. A refused login fails the command at once, and `refusedLogin(result)` says whether that is why a `run()` failed. Only the host does this: a sandbox never holds a credential ([design section 7](../../docs/design.md#7-credentials-and-the-gateway)).
 
+### Git never asks for a login
+
+Every command runs without a terminal prompt, without `GIT_ASKPASS`, `SSH_ASKPASS` or `core.askPass` (an editor's terminal sets one, and nobody answers it for the engine), and without the user's credential helpers, such as Git Credential Manager. Git's messages are in English whatever the user's language. A helper or askpass a caller really wants goes in `gitConfig`, which comes after these. This holds for HTTPS remotes: ssh's own questions, such as whether to trust a host key, are ssh's.
+
+So a refused login fails the command at once. `remoteRefused(result)` says whether a remote refused the login or the repository, and `commandFailed` gives the error an awaited command would have thrown, to keep as the cause:
+
+```ts
+import { commandFailed, remoteRefused, type GitClient } from '@mesh-flow/git'
+
+declare const git: GitClient
+
+const mirrorFetch = git.fetch('origin', ['+refs/heads/*:refs/heads/*'], { prune: true })
+const result = await mirrorFetch.run()
+if (remoteRefused(result)) {
+	throw new Error('The code host refused the token: check that it can read the repository.', {
+		cause: commandFailed(mirrorFetch.commandArguments, result),
+	})
+}
+```
+
 ### The commands
 
 `commands` holds the arguments of every command the client knows, and `formatCommand` renders arguments as a shell line. A new command goes in `commands` once, and the client has it. `rawGit` is every command rendered without a client: `rawGit.rebase('origin/main')` is `'git rebase origin/main'`, for a prompt written where no checkout is at hand.

@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { oneAtATime, type HostToolContext } from '@mesh-flow/gateway'
-import { commandFailed, gitClient, refusedLogin, type GitClient, type GitCommand } from '@mesh-flow/git'
+import { commandFailed, gitClient, remoteRefused, type GitClient, type GitCommand } from '@mesh-flow/git'
 import { withScratchFile } from '../scratch-file.mts'
 
 /** Where the host clones live and how it reaches the code host over git. */
@@ -18,10 +18,8 @@ export interface GitRemoteOptions {
 	readonly cloneSegments: (repository: string) => readonly string[]
 	/** Git's environment for a call, which carries the credential, such as `basicAuthHeaderEnvironment`. */
 	readonly credentialEnvironment: (context: HostToolContext) => Promise<Readonly<Record<string, string>>>
-	/** The code host's name in an error, such as `GitLab at https://gitlab.example.com`. Default: `the code host`. */
-	readonly codeHost?: string
-	/** Where its address is set, for an error that says to check it, such as `the URL of gitlab.connect`. Default: the code host's address. */
-	readonly addressSetting?: string
+	/** The code host's name in an error, such as `GitLab`. Default: `the code host`. */
+	readonly codeHostName?: string
 }
 
 /** A repository's clone on the host, kept between calls, that pushes and fetches with the credential. */
@@ -51,29 +49,36 @@ const mirrorRefspec = '+refs/heads/*:refs/heads/*'
 /** How long a call waits for the clone before the run's log says it waits for another call. */
 const logWaitingAfter = duration.of('1s')
 
+/** What an error calls the code host when the connector doesn't name it. */
+const unnamedCodeHost = 'the code host'
+
 /** Clones on the host for every repository, under `options.directory`. */
 export function gitRemote(options: GitRemoteOptions): GitRemote {
-	const codeHost = options.codeHost ?? 'the code host'
-	const addressSetting = options.addressSetting ?? `the address of ${codeHost}`
+	const codeHostName = options.codeHostName ?? unnamedCodeHost
 
 	/**
-	 * Runs a fetch or push with the remote. A refused login says what to check: git's own
-	 * "could not read Username" doesn't tell anyone that the address, path or token is wrong.
+	 * Runs a fetch or push against the remote. A refusal says what to check before what git said:
+	 * git's own "could not read Username" or "Repository not found" doesn't say that the token, the
+	 * path or the address is wrong. Git's error stays in the message, since the code host may say
+	 * more, such as that the branch is protected.
 	 */
-	async function withRemote(command: GitCommand, repository: string, access: 'read' | 'push to'): Promise<void> {
+	async function runAgainstRemote(command: GitCommand, repository: string, operation: 'fetch' | 'push'): Promise<void> {
 		const result = await command.run()
 		if (result.ok) return
-		if (!refusedLogin(result)) throw commandFailed(command.commandArguments, result)
+		const failure = commandFailed(command.commandArguments, result)
+		if (!remoteRefused(result)) throw failure
+		const access = operation === 'fetch' ? 'read' : 'push to'
 		throw new Error(
-			`Logging in to ${codeHost} for ${repository} was refused. Check ${addressSetting}, that ${repository} ` +
-				`is the repository's path there, and that the token can ${access} it.`,
-			{ cause: commandFailed(command.commandArguments, result) },
+			`${capitalized(codeHostName)} refused access to ${repository} with the token. Check that the token can ${access} it, ` +
+				`that ${repository} is the repository's path on ${codeHostName}, and that the address of ${codeHostName} is right. ` +
+				failure.message,
+			{ cause: failure },
 		)
 	}
 
 	/** Makes the clone's branches equal to the remote's. */
 	function mirror(git: GitClient, repository: string): Promise<void> {
-		return withRemote(git.fetch(origin, [mirrorRefspec], { prune: true, progress: true }), repository, 'read')
+		return runAgainstRemote(git.fetch(origin, [mirrorRefspec], { prune: true, progress: true }), repository, 'fetch')
 	}
 
 	function cloneOf(repository: string): string {
@@ -158,7 +163,7 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 					await git.fetch(file, [`+refs/heads/${branch}:refs/heads/${branch}`], { quiet: true })
 					return expected
 				})
-				await withRemote(git.push(origin, [`refs/heads/${branch}:refs/heads/${branch}`], { quiet: true }), repository, 'push to')
+				await runAgainstRemote(git.push(origin, [`refs/heads/${branch}:refs/heads/${branch}`], { quiet: true }), repository, 'push')
 				const pushed = (await git.revParse(`refs/heads/${branch}`)).stdout.trim()
 				if (pushed !== head) throw new Error(`Pushing ${branch} of ${repository} left it at ${pushed}, not at the bundle's ${head}.`)
 				return pushed
@@ -172,4 +177,9 @@ async function bundleHead(git: GitClient, file: string, branch: string): Promise
 	const [sha] = heads.stdout.trim().split(/\s+/)
 	if (sha === undefined || sha === '') throw new Error(`The bundle holds no ${branch}.`)
 	return sha
+}
+
+/** `text` with its first letter in upper case, to start a sentence with. */
+function capitalized(text: string): string {
+	return text.charAt(0).toUpperCase() + text.slice(1)
 }
