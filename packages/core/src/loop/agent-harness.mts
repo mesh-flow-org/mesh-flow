@@ -15,10 +15,10 @@ import {
 } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
-import { CodingTools } from '@earendil-works/pi-durable/tools'
 import type { Duration } from '@mesh-flow/duration'
 import { z } from 'zod'
 import { settledWithin } from '../run/settled-within.mts'
+import { FileTools } from './file-tools.mts'
 import type { ModelSource } from './model-source.mts'
 
 /**
@@ -67,19 +67,19 @@ const LoopRecords = defineDoc<{ byKey: Record<string, ConversationId>; results: 
 })
 
 /**
- * Opens the harness. Every conversation gets Pi's coding tools (`read`, `write`, `edit`, `bash`) in
- * the workspace. There is no compaction: a loop that hits the context limit fails
+ * Opens the harness. Every conversation gets the {@link FileTools} (`read`, `write`, `edit`) in the
+ * workspace, and no shell. There is no compaction: a loop that hits the context limit fails
  * ([design: Context](https://github.com/mesh-flow-org/mesh-flow/blob/main/docs/design.md#context)).
  */
 export async function openAgentHarness(options: AgentHarnessOptions, runAbortSignal: AbortSignal): Promise<AgentHarness> {
 	const registry = createRegistry()
-	registry.install(CodingTools)
+	registry.install(FileTools)
 	const harness = await Harness.open(
 		await openStorage(options.store),
 		{
 			models: options.models.models,
 			registry,
-			settings: { extensions: [CodingTools], compaction: { enabled: false }, afterFailedRun: 'withdraw' },
+			settings: { extensions: [FileTools], compaction: { enabled: false }, afterFailedRun: 'withdraw' },
 			env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? options.workspace }),
 			onReport: options.onReport,
 		},

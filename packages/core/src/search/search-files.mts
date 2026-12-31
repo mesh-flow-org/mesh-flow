@@ -37,9 +37,15 @@ export interface SearchedFiles {
 
 /**
  * The files in `folder` and its subfolders whose path in it `wanted` takes, absolute and sorted.
- * Links aren't followed, so nothing outside the folder is found.
+ * Links aren't followed, so nothing outside the folder is found. Subfolders named in `skipped`
+ * aren't walked.
  */
-export async function filesIn(folder: string, wanted: FileFilter, abortSignal: AbortSignal): Promise<readonly string[]> {
+export async function filesIn(
+	folder: string,
+	wanted: FileFilter,
+	abortSignal: AbortSignal,
+	skipped: ReadonlySet<string> = new Set(),
+): Promise<readonly string[]> {
 	const files: string[] = []
 	// Walked here, because `readdir`'s own `recursive` goes into links to folders.
 	const folders = [folder]
@@ -47,7 +53,7 @@ export async function filesIn(folder: string, wanted: FileFilter, abortSignal: A
 		abortSignal.throwIfAborted()
 		for (const entry of await readdir(current, { withFileTypes: true })) {
 			const found = path.join(current, entry.name)
-			if (entry.isDirectory()) folders.push(found)
+			if (entry.isDirectory() && !skipped.has(entry.name)) folders.push(found)
 			else if (entry.isFile() && wanted(toPosix(path.relative(folder, found)))) files.push(found)
 		}
 	}
