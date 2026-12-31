@@ -1,6 +1,6 @@
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { toPrompt, workspace, type ToolContext } from '@mesh-flow/core'
+import { oneAtATime, toPrompt, workspace, type ToolContext, type WorkspaceFolder } from '@mesh-flow/core'
 import type { GitClient } from '@mesh-flow/git'
 import { withScratchFile } from '../scratch-file.mts'
 import { localGit } from './local-git.mts'
@@ -26,7 +26,10 @@ export interface Checkout {
 export interface ClonedBundle {
 	readonly bundle: string
 	readonly defaultBranch: string
-	/** Whether the branch exists on the code host. When it doesn't, the bundle holds the default branch only. */
+	/**
+	 * Whether the branch exists on the code host. When it doesn't, or no branch was asked for, the
+	 * bundle holds the default branch only.
+	 */
 	readonly branchExists: boolean
 }
 
@@ -34,7 +37,8 @@ export interface ClonedBundle {
 export interface CheckoutOptions {
 	/** The repository as the code host names it. */
 	readonly repository: string
-	readonly branch: string
+	/** The branch to work on. Default: the default branch, as it is on the code host, for a checkout only to read. */
+	readonly branch?: string
 	/** The folder in the workspace the checkout goes in, such as the repository's own name. */
 	readonly folder: string
 	/**
@@ -44,23 +48,40 @@ export interface CheckoutOptions {
 	 */
 	readonly remote: string
 	/** The host tool that clones the repository and hands it over as a bundle. */
-	readonly clone: (input: { repository: string; branch: string }, context: ToolContext) => Promise<ClonedBundle>
+	readonly clone: (input: { repository: string; branch?: string }, context: ToolContext) => Promise<ClonedBundle>
 }
 
 /** Where the checkout remembers the remote's default branch, so a reused checkout needs no host call. */
 const defaultBranchConfigKey = 'mesh-flow.defaultBranch'
 
 /**
- * Checks a repository out into the workspace, on `branch`, which is made from the default branch
- * when the code host doesn't have it yet. The clone comes from the host as a git bundle, so no
- * credential reaches the sandbox. A checkout of the repository that is already there is reused,
- * switched to `branch` when it is on another; a folder left half-cloned is cloned again, and a
- * folder of the workflow's own that is no checkout is left alone, with an error.
+ * One checkout at a time per folder: two calls for one repository at once, such as an agent that
+ * browses a project twice in one round, would both clone into the folder. The second waits, then
+ * reuses what the first made.
  */
-export async function checkoutRepository(options: CheckoutOptions, context: ToolContext): Promise<Checkout> {
+const onFolder = oneAtATime()
+
+/**
+ * Checks a repository out into the workspace, on `branch`, which is made from the default branch
+ * when the code host doesn't have it yet, or on the default branch when no branch is given. The
+ * clone comes from the host as a git bundle, so no credential reaches the sandbox. A checkout of
+ * the repository that is already there is reused, switched to `branch` when it is on another; a
+ * folder left half-cloned, or whose clone stopped before its last step, is cloned again, and a
+ * folder of the workflow's own that is no checkout is left alone, with an error. Calls for one
+ * folder run one at a time.
+ */
+export function checkoutRepository(options: CheckoutOptions, context: ToolContext): Promise<Checkout> {
+	const folder = workspace.folder(options.folder)
+	return onFolder(folder.location(), context.abortSignal, () => checkoutInto(folder, options, context))
+}
+
+/**
+ * Checks the repository out into `folder`, or reuses the checkout there: the work of
+ * {@link checkoutRepository}, for one call at a time.
+ */
+async function checkoutInto(folder: WorkspaceFolder, options: CheckoutOptions, context: ToolContext): Promise<Checkout> {
 	const { repository, branch } = options
 	const { abortSignal } = context
-	const folder = workspace.folder(options.folder)
 	const directory = folder.location()
 	const git = localGit(directory, abortSignal)
 	const existing = await existingCheckout(git)
@@ -73,22 +94,23 @@ export async function checkoutRepository(options: CheckoutOptions, context: Tool
 			throw new Error(`${folder.path} holds a checkout of another repository (${url}), so ${repository} can't go there.`)
 		if (url !== options.remote) await git.remoteSetUrl(origin, options.remote)
 		const defaultBranch = (await git.config(defaultBranchConfigKey)).stdout.trim()
-		await switchTo(git, branch, defaultBranch)
-		return checkoutOf(repository, branch, defaultBranch, folder.path, directory)
+		const wanted = branch ?? defaultBranch
+		await switchTo(git, wanted, defaultBranch)
+		return checkoutOf(repository, wanted, defaultBranch, folder.path, directory)
 	}
-	const fetched = await options.clone({ repository, branch }, context)
+	const fetched = await options.clone(branch === undefined ? { repository } : { repository, branch }, context)
 	// The folder may be nested, such as `repositories/team/backend/api`, so its parent folders are made first.
 	await mkdir(path.dirname(directory), { recursive: true })
 	await withScratchFile('clone.bundle', async (bundle) => {
 		await writeFile(bundle, Buffer.from(fetched.bundle, 'base64'))
-		const from = fetched.branchExists ? branch : fetched.defaultBranch
+		const from = branch !== undefined && fetched.branchExists ? branch : fetched.defaultBranch
 		await localGit(path.dirname(directory), abortSignal).clone(bundle, directory, { branch: from, quiet: true })
 	})
-	if (!fetched.branchExists) await git.checkout(branch, { create: true, quiet: true })
+	if (branch !== undefined && !fetched.branchExists) await git.checkout(branch, { create: true, quiet: true })
 	// The bundle is gone: the remote is only where the pushed state is tracked, under refs/remotes/origin.
 	await git.remoteSetUrl(origin, options.remote)
 	await git.config(defaultBranchConfigKey, fetched.defaultBranch)
-	return checkoutOf(repository, branch, fetched.defaultBranch, folder.path, directory)
+	return checkoutOf(repository, branch ?? fetched.defaultBranch, fetched.defaultBranch, folder.path, directory)
 }
 
 function checkoutOf(name: string, branch: string, defaultBranch: string, folderPath: string, directory: string): Checkout {
@@ -113,7 +135,10 @@ async function existingCheckout(git: GitClient): Promise<'absent' | 'checkout' |
 	// `.git` as git names it: the folder is a repository of its own, not a folder in some other one.
 	const gitDirectory = await git.revParse('--git-dir').run()
 	const works = gitDirectory.ok && gitDirectory.stdout.trim() === '.git'
-	return works && (await git.hasReference('HEAD')) ? 'checkout' : 'broken'
+	if (!works || !(await git.hasReference('HEAD'))) return 'broken'
+	// Written last: a clone stopped before it, with its remote still the bundle, is no checkout yet.
+	const configured = await git.config(defaultBranchConfigKey).run()
+	return configured.ok && configured.stdout.trim() !== '' ? 'checkout' : 'broken'
 }
 
 /** Puts the checkout on `branch`: as it is when it's there, made from what the remote has otherwise. */

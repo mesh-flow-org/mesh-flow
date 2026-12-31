@@ -204,7 +204,7 @@ export const noTodos = check('no TODOs', async ({ abortSignal }) => {
 
 ### Values in prompts
 
-Values render themselves: tools as their name, a nested `prompt` in place, a value with a `[toPrompt]` method (the exported symbol) as what that returns, strings as they are, and anything else as indented JSON. Templates are dedented.
+Values render themselves: tools as their name, a nested `prompt` in place, a value with a `[toPrompt]` method (the exported symbol) as what that returns, strings as they are, and anything else as indented JSON. Templates are dedented. A nested prompt brings its tools into the loop, so a package can hand out a set of tools as one value: a GitLab connection from `@mesh-flow/gitlab` is a prompt, and `${companyGitlab}` gives the loop its tools for reading. Tools that need a value from the workflow, such as `companyGitlab.push(repository)`, stay out of such a set and go in the template on their own.
 
 ```ts
 import { succeed, toPrompt, workspace } from '@mesh-flow/core'

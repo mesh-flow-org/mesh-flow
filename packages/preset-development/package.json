@@ -48,6 +48,7 @@
 	},
 	"devDependencies": {
 		"@earendil-works/pi-ai": "^1.5.0",
+		"@mesh-flow/connector-test-support": "workspace:^",
 		"@mesh-flow/duration": "workspace:*",
 		"@mesh-flow/protocol": "workspace:*",
 		"@mesh-flow/test-support": "workspace:^",

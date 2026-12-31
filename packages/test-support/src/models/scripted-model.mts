@@ -10,6 +10,9 @@ import {
 import type { AssistantMessage, TranscriptContext as Context } from '@earendil-works/pi-ai'
 import type { Duration } from '@mesh-flow/duration'
 
+/** What a scripted model was sent in one request: the messages, the system's among them with the tools it added. */
+export type ModelRequest = Context
+
 /** A model for tests that answers from a script, one step per model turn. */
 export interface ScriptedModel {
 	readonly models: Models
@@ -18,7 +21,7 @@ export interface ScriptedModel {
 	/** How many requests the model got. */
 	readonly calls: () => number
 	/** What the model was sent, per request. */
-	readonly requests: readonly Context[]
+	readonly requests: readonly ModelRequest[]
 }
 
 export const modelId = 'scripted-model'

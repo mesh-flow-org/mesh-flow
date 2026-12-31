@@ -4,7 +4,7 @@ import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import type { HostToolContext } from '@mesh-flow/gateway'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
-import { git, localRemote, neverAnsweringProgram, refusingRemote } from '@mesh-flow/test-support/local-remote'
+import { git, hangingRemote, localRemote, neverAnsweringProgram, refusingRemote } from '@mesh-flow/test-support/local-remote'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { gitRemote } from '../src/host/git-remote.mts'
 import { testToken } from './support/test-run.mts'
@@ -162,7 +162,7 @@ describe('gitRemote', () => {
 
 	test('settles promptly when the call is stopped while the remote never answers', async () => {
 		// Arrange
-		const hanging = await hangingServer()
+		const hanging = await hangingRemote()
 		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${hanging}/team/app.git` })
 		const stop = new AbortController()
 
@@ -179,7 +179,7 @@ describe('gitRemote', () => {
 	test("says in a run's log which run's call it waits for on a shared clone", async () => {
 		// Arrange
 		const reached = vi.fn()
-		const hanging = await hangingServer(reached)
+		const hanging = await hangingRemote(reached)
 		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${hanging}/team/app.git` })
 		const stop = new AbortController()
 		onTestFinished(() => {
@@ -222,7 +222,7 @@ describe('gitRemote', () => {
 	test('keeps the token out of the arguments and sends it as a header', async () => {
 		// Arrange
 		const seen: string[] = []
-		const server = await hangingServer((authorization) => {
+		const server = await hangingRemote((authorization) => {
 			seen.push(authorization)
 		})
 		const host = gitRemote({ directory: await temporaryDirectory(), remoteUrl: () => `${server}/team/app.git` })
@@ -338,28 +338,6 @@ function packetLine(text: string): string {
 /** The base URL of an HTTP server that answers every request with `answer`. Closed when the test finishes. */
 async function listening(answer: (request: IncomingMessage, response: ServerResponse) => void): Promise<string> {
 	const server: Server = createServer(answer)
-	await new Promise<void>((resolve) => {
-		server.listen(0, '127.0.0.1', resolve)
-	})
-	onTestFinished(
-		() =>
-			new Promise<void>((resolve) => {
-				server.close(() => {
-					resolve()
-				})
-				server.closeAllConnections()
-			}),
-	)
-	const address = server.address()
-	if (address === null || typeof address === 'string') throw new Error('No port.')
-	return `http://127.0.0.1:${String(address.port)}`
-}
-
-/** An HTTP server that takes every request and never answers it, reporting the `Authorization` header it saw. */
-async function hangingServer(onRequest: (authorization: string) => void = () => undefined): Promise<string> {
-	const server: Server = createServer((request) => {
-		onRequest(request.headers.authorization ?? '')
-	})
 	await new Promise<void>((resolve) => {
 		server.listen(0, '127.0.0.1', resolve)
 	})

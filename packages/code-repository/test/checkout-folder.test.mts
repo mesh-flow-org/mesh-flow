@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { checkoutFolder } from '../src/checkout/checkout-folder.mts'
+import { browseFolder, checkoutFolder } from '../src/checkout/checkout-folder.mts'
 
 describe('checkoutFolder', () => {
 	test('puts a checkout under repositories/ at its whole name in lower case', () => {
@@ -16,5 +16,15 @@ describe('checkoutFolder', () => {
 
 		// Assert
 		expect(folders).toEqual(['repositories/team/aux-', 'repositories/team/con.api-', 'repositories/team/api.-'])
+	})
+})
+
+describe('browseFolder', () => {
+	test('puts a checkout to read under browsed/, apart from the checkouts to work in', () => {
+		// Act
+		const folder = browseFolder('Team/Backend/API')
+
+		// Assert
+		expect(folder).toBe('browsed/team/backend/api')
 	})
 })

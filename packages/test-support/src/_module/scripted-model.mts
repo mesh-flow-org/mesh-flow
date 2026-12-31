@@ -7,5 +7,6 @@ export {
 	scriptedModel,
 	slowly,
 	textOf,
+	type ModelRequest,
 	type ScriptedModel,
 } from '../models/scripted-model.mts'

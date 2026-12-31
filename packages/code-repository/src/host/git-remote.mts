@@ -32,11 +32,11 @@ export interface GitRemoteOptions {
 export interface GitRemote {
 	/**
 	 * Fetches every branch of the repository into its clone, then writes a bundle with the default
-	 * branch and `branch`, when the latter exists. Resolves to the bundle and what it holds.
+	 * branch and `branch`, when one is given and it exists. Resolves to the bundle and what it holds.
 	 */
 	readonly fetchBundle: (
 		repository: string,
-		branch: string,
+		branch: string | undefined,
 		context: HostToolContext,
 	) => Promise<{ bundle: Buffer; defaultBranch: string; branchExists: boolean }>
 	/**
@@ -158,7 +158,7 @@ export function gitRemote(options: GitRemoteOptions): GitRemote {
 				await mirror(git, repository, context)
 				await git.remoteSetHead(origin)
 				const defaultBranch = await git.defaultBranch(origin)
-				const exists = branch !== defaultBranch && (await git.hasLocalBranch(branch))
+				const exists = branch !== undefined && branch !== defaultBranch && (await git.hasLocalBranch(branch))
 				const references = exists ? [defaultBranch, branch] : [defaultBranch]
 				const bundle = await withScratchFile('clone.bundle', async (file) => {
 					await git.bundleCreate(file, references, { quiet: true })
