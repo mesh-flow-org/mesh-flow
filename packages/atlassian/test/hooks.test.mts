@@ -6,9 +6,19 @@ import { jira } from '../src/_module/hooks.mts'
 import { markdownToWiki } from '../src/host/jira/markdown-to-wiki.mts'
 import { signed } from '../src/host/signature.mts'
 
+/** The Jira the deliveries are from. */
+const companyJira = jira.connect({ url: 'https://jira.example.com' })
+
+/** An issue of `companyJira` as a delivery has it. */
+const issue = {
+	key: 'PROJ-7',
+	self: 'https://jira.example.com/rest/api/2/issue/10001',
+	fields: { summary: 'Login fails', labels: ['ai-develop'] },
+}
+
 const updated = (fromString: string | null, toString: string | null) => ({
 	webhookEvent: 'jira:issue_updated',
-	issue: { key: 'PROJ-7', fields: { summary: 'Login fails', labels: ['ai-develop'] } },
+	issue,
 	user: { displayName: 'Rita Reporter' },
 	changelog: { items: [{ field: 'labels', fromString, toString }] },
 })
@@ -18,7 +28,7 @@ describe('onIssueLabeled', () => {
 
 	test('starts the workflow with the key when the label is put on', () => {
 		// Arrange
-		const trigger = jira.onIssueLabeled(develop, 'ai-develop')
+		const trigger = companyJira.onIssueLabeled(develop, 'ai-develop')
 
 		// Act
 		const parameters = trigger.schema.safeParse(updated('web', 'web ai-develop'))
@@ -30,7 +40,7 @@ describe('onIssueLabeled', () => {
 
 	test('turns down an update that leaves the label as it was', () => {
 		// Arrange
-		const trigger = jira.onIssueLabeled(develop, 'ai-develop')
+		const trigger = companyJira.onIssueLabeled(develop, 'ai-develop')
 
 		// Act
 		const parameters = trigger.schema.safeParse(updated('ai-develop', 'ai-develop web'))
@@ -41,12 +51,26 @@ describe('onIssueLabeled', () => {
 })
 
 describe('issueUpdated', () => {
+	test('turns down an update of an issue on another Jira', () => {
+		// Arrange
+		const otherJira = {
+			...updated('web', 'web ai-develop'),
+			issue: { ...issue, self: 'https://jira.other.example/rest/api/2/issue/10001' },
+		}
+
+		// Act
+		const parsed = companyJira.issueUpdated.safeParse(otherJira)
+
+		// Assert
+		expect(parsed.success).toBe(false)
+	})
+
 	test('takes an update without a changelog, as Jira sends for a new comment', () => {
 		// Arrange
 		const { changelog: _changelog, ...withoutChangelog } = updated(null, null)
 
 		// Act
-		const parsed = jira.issueUpdated.safeParse(withoutChangelog)
+		const parsed = companyJira.issueUpdated.safeParse(withoutChangelog)
 
 		// Assert
 		expect(parsed.data?.changelog).toEqual({ items: [] })
@@ -57,7 +81,7 @@ describe('issueUpdated', () => {
 function commented(body: string | undefined) {
 	return {
 		webhookEvent: 'comment_created',
-		issue: { key: 'PROJ-7', fields: { summary: 'Login fails', labels: [] } },
+		issue,
 		comment: { id: '10', author: { displayName: 'Rita Reporter' }, ...(body === undefined ? {} : { body }) },
 	}
 }
@@ -72,10 +96,10 @@ describe('commentCreated', () => {
 		const bodyPattern = z.object({
 			properties: z.object({ comment: z.object({ properties: z.object({ body: z.object({ pattern: z.string() }) }) }) }),
 		})
-		const { pattern } = bodyPattern.parse(z.toJSONSchema(jira.commentCreated, { io: 'input' })).properties.comment.properties.body
+		const { pattern } = bodyPattern.parse(z.toJSONSchema(companyJira.commentCreated, { io: 'input' })).properties.comment.properties.body
 
 		// Act
-		const fits = bodies.map((body) => jira.commentCreated.safeParse(commented(body)).success)
+		const fits = bodies.map((body) => companyJira.commentCreated.safeParse(commented(body)).success)
 		const fitsStructure = [personComment, answer, markdownToWiki(answer), escaped].map((body) => new RegExp(pattern, 'u').test(body))
 
 		// Assert

@@ -1,51 +1,32 @@
-/** The Atlassian products this connector speaks to. */
-export const products = Object.freeze(['jira', 'confluence'] as const)
-export type Product = (typeof products)[number]
+import { atlassianConnector, isCloud, siteKey } from '../site.mts'
 
 /**
- * The names of the Atlassian Cloud credentials in the gateway's credential store. One site and one
- * API token serve Jira and Confluence:
+ * The names of a site's credentials in the gateway's credential store, under its host and path,
+ * so each only ever goes to its own site:
  *
- * - `atlassian/url`: the site, such as `https://example.atlassian.net`;
- * - `atlassian/email`: the account's email, which goes with the API token;
- * - `atlassian/token`: the API token.
- */
-export const cloudCredentialNames = Object.freeze({ url: 'atlassian/url', email: 'atlassian/email', token: 'atlassian/token' })
-
-/**
- * The names of a product's Data Center credentials in the gateway's credential store. Each product
- * has its own, since a Data Center install runs them on their own hosts:
+ * - `atlassian/<site>/token`: on Data Center a personal access token, on Cloud an API token;
+ * - `atlassian/<site>/email`: on Cloud only, the email of the account the API token is of.
  *
- * - `<product>/url`: the product's site, with its context path if it has one, such as
- *   `https://jira.example.com`;
- * - `<product>/token`: a personal access token.
+ * Jira and Confluence on one Cloud site share them; on Data Center each product's site has its own.
  *
- * A product whose `<product>/url` is set is spoken to as Data Center; one without, as Cloud.
- *
- * @param product - The product whose credentials to name: `jira` or `confluence`.
- * @returns The two names.
+ * @param site - The site's URL, such as `https://jira.example.com` or `https://example.atlassian.net`.
+ * @returns The names, with `email` only for a Cloud site.
  *
  * @example
  * ```ts
- * const names = dataCenterCredentialNames('confluence')
- * // { url: 'confluence/url', token: 'confluence/token' }
+ * const dataCenter = credentialNamesOf('https://wiki.example.com')
+ * // { token: 'atlassian/wiki.example.com/token' }
+ * const cloud = credentialNamesOf('https://example.atlassian.net')
+ * // { token: 'atlassian/example.atlassian.net/token', email: 'atlassian/example.atlassian.net/email' }
  * ```
  */
-export function dataCenterCredentialNames(product: Product): Readonly<{ url: string; token: string }> {
-	return Object.freeze({ url: `${product}/url`, token: `${product}/token` })
+export function credentialNamesOf(site: string): Readonly<{ token: string; email?: string }> {
+	const prefix = `${atlassianConnector}/${siteKey(site)}`
+	return Object.freeze({ token: `${prefix}/token`, ...(isCloud(site) ? { email: `${prefix}/email` } : {}) })
 }
 
-/** How a product is named in a message. */
-export const productNames: Readonly<Record<Product, string>> = Object.freeze({ jira: 'Jira', confluence: 'Confluence' })
-
-/** What a Cloud site's URL looks like. */
-export const exampleCloudUrl = 'https://example.atlassian.net'
-
-/** What a Data Center product's URL looks like. */
-export const exampleDataCenterUrls: Readonly<Record<Product, string>> = Object.freeze({
-	jira: 'https://jira.example.com',
-	confluence: 'https://wiki.example.com',
-})
+/** What a Cloud account's email looks like. */
+export const exampleCloudEmail = 'bot@example.com'
 
 /** Where a product runs, and how to sign in to it. */
 export type Site =

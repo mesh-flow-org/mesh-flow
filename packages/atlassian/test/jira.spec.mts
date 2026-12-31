@@ -5,10 +5,12 @@ import { jira } from '../src/_module/atlassian.mts'
 import { fakeIssue, pngSignature, rita } from './support/fake-atlassian.mts'
 import { runOnFake, type Arrangement } from './support/run-on-fake.mts'
 
+/** The Cloud Jira the issue is on. */
+const cloudJira = jira.connect({ url: 'https://example.atlassian.net' })
+
 const settings = {
-	'atlassian/url': 'https://example.atlassian.net',
-	'atlassian/email': 'bot@example.com',
-	'atlassian/token': 'cloud-token',
+	'atlassian/example.atlassian.net/email': 'bot@example.com',
+	'atlassian/example.atlassian.net/token': 'cloud-token',
 }
 
 /** An attachment that isn't an image, so it stays on the site. */
@@ -59,7 +61,7 @@ test('collect writes an issue as the Markdown in jira.spec.md', async () => {
 	}
 
 	// Act
-	const { result } = await runOnFake(settings, arrangement, async () => readFile((await jira.collect('PROJ-7'))[toPrompt](), 'utf8'))
+	const { result } = await runOnFake(settings, arrangement, async () => readFile((await cloudJira.collect('PROJ-7'))[toPrompt](), 'utf8'))
 
 	// Assert
 	await expect(result).toMatchFileSnapshot('./jira.spec.md')

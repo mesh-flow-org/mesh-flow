@@ -113,7 +113,7 @@ export interface ConnectorHostOptions {
 
 /**
  * What a connector's settings check gets: its directory, and every credential to read, not only
- * its own, since a connector may read settings under other names, as Atlassian reads `jira/url`.
+ * its own, since a connector may read settings under other names.
  * It reads, as its tools do through their context, and changes nothing.
  */
 export interface MissingSettingsOptions {

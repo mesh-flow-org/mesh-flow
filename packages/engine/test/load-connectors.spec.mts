@@ -125,7 +125,7 @@ describe('loadConnectors', () => {
 		expect(missing).toEqual([{ message: 'Set cloud/start-url.', fix: { kind: 'credential', name: 'cloud/start-url' } }])
 	})
 
-	test("lets a connector's settings check read credentials outside its own, such as Atlassian's jira/url", async ({ abortSignal }) => {
+	test("lets a connector's settings check read credentials outside its own", async ({ abortSignal }) => {
 		// Arrange
 		const readsOtherNames = `export const connector = {
 	name: 'wiki',

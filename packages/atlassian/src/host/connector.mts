@@ -1,4 +1,5 @@
 import { connectorHost, type ConnectorHost, type HostTool } from '@mesh-flow/gateway'
+import { atlassianConnector } from '../site.mts'
 import { confluenceApi } from './confluence/confluence-api.mts'
 import { confluenceHostTools } from './confluence/confluence-host-tools.mts'
 import type { AtlassianHostOptions } from './host-options.mts'
@@ -7,9 +8,10 @@ import { jiraHostTools } from './jira/jira-host-tools.mts'
 import { missingSiteSettings } from './missing-site-settings.mts'
 
 /**
- * The host halves of every Jira and Confluence tool, with each product's site and token read from
- * the gateway's credential store on every call (see `cloudCredentialNames` and
- * `dataCenterCredentialNames`). The engine loads them itself with
+ * The host halves of every Jira and Confluence tool, each on the site its call names, which has to
+ * be one the run's app connects to with `jira.connect` or `confluence.connect`, with that site's
+ * own credentials from the gateway's credential store, read on every call (see
+ * `credentialNamesOf`). The engine loads them itself with
  * `mesh-flow connector add @mesh-flow/atlassian`; call this when you embed a gateway of your own,
  * or to test a workflow against a fake site.
  *
@@ -30,24 +32,24 @@ export function atlassianHostTools(options: AtlassianHostOptions = {}): HostTool
 
 /**
  * The Atlassian connector's host half, as `mesh-flow connector add @mesh-flow/atlassian` loads it:
- * {@link atlassianHostTools} with the defaults. Set the sites and tokens it reads with
- * `mesh-flow credential set` (see `cloudCredentialNames` and `dataCenterCredentialNames`).
+ * {@link atlassianHostTools} with the defaults. Set the credentials of each site the app connects
+ * to with `mesh-flow credential set` (see `credentialNamesOf`); `mesh-flow deploy` and the UI's
+ * settings name the ones still missing.
  *
- * @example Atlassian Cloud, one site for Jira and Confluence
+ * @example An Atlassian Cloud site, for Jira and Confluence both
  * ```sh
  * mesh-flow connector add @mesh-flow/atlassian
- * echo 'https://example.atlassian.net' | mesh-flow credential set atlassian/url
- * echo 'bot@example.com' | mesh-flow credential set atlassian/email
- * mesh-flow credential set atlassian/token < api-token.txt
+ * echo 'bot@example.com' | mesh-flow credential set atlassian/example.atlassian.net/email
+ * mesh-flow credential set atlassian/example.atlassian.net/token < api-token.txt
  * ```
  *
- * @example Data Center, per product
+ * @example Jira and Confluence on Data Center, each on a site of its own
  * ```sh
  * mesh-flow connector add @mesh-flow/atlassian
- * echo 'https://jira.example.com' | mesh-flow credential set jira/url
- * mesh-flow credential set jira/token < personal-access-token.txt
+ * mesh-flow credential set atlassian/jira.example.com/token < jira-token.txt
+ * mesh-flow credential set atlassian/wiki.example.com/token < wiki-token.txt
  * ```
  */
-export const connector: ConnectorHost = connectorHost('atlassian', () => atlassianHostTools(), {
-	missingSettings: ({ credentials }, abortSignal) => missingSiteSettings(credentials, abortSignal),
+export const connector: ConnectorHost = connectorHost(atlassianConnector, () => atlassianHostTools(), {
+	missingSettings: ({ credentials, sites }, abortSignal) => missingSiteSettings(credentials, sites, abortSignal),
 })

@@ -10,7 +10,7 @@ import { workspace } from '@mesh-flow/core'
  * @example From code
  * ```ts
  * const notes = await Promise.all((await Research.files()).map((note) => note.read()))
- * await jira.comment(story, notes.join('\n\n'), { key: 'research' })
+ * await companyJira.comment(story, notes.join('\n\n'), { key: 'research' })
  * ```
  *
  * @example For an agent

@@ -63,16 +63,17 @@ The agents are the workflow repository's own; the package takes them as paramete
 
 ```ts
 // workflows/develop.mts
-import { jira, JiraIssueParameters } from '@mesh-flow/atlassian'
+import { JiraIssueParameters } from '@mesh-flow/atlassian'
 import { succeed, verify, workflow, type Agent } from '@mesh-flow/core'
 import { companyGitlab } from '../repositories/gitlab-hosts.mts'
+import { companyJira } from '../atlassian/sites.mts'
 
 // The workflow repository's own agents: packages ship none.
 declare const developer: Agent
 declare const writer: Agent
 
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
-	const story = await jira.collect(parameters.key)
+	const story = await companyJira.collect(parameters.key)
 	const repository = await companyGitlab.checkout({
 		repository: 'team/backend/api',
 		branch: `feature/${story.key}`,

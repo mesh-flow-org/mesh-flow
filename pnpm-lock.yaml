@@ -134,6 +134,9 @@ importers:
       '@mesh-flow/gateway':
         specifier: workspace:^
         version: link:../gateway
+      '@mesh-flow/protocol':
+        specifier: workspace:^
+        version: link:../protocol
       jira.js:
         specifier: ^6.4.0
         version: 6.4.0
@@ -162,9 +165,6 @@ importers:
       '@mesh-flow/duration':
         specifier: workspace:*
         version: link:../duration
-      '@mesh-flow/protocol':
-        specifier: workspace:*
-        version: link:../protocol
       '@mesh-flow/test-support':
         specifier: workspace:^
         version: link:../test-support

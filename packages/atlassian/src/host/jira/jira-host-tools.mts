@@ -26,8 +26,8 @@ export function jiraHostTools(api: JiraApi): HostTool[] {
 	// Two comments with one key at once would both be posted: the second waits for the first.
 	const oneCommentAtATime = oneAtATime()
 	return [
-		hostTool(getIssue, async ({ key }, context) => {
-			const site = await api(context)
+		hostTool(getIssue, async ({ site: url, key }, context) => {
+			const site = await api(context, url)
 			const raw = await withTransientFailures(() => site.issue(key, context.abortSignal))
 			const attachments = await issueAttachments(raw.key, site.url, raw.fields.attachment, site.download, context.abortSignal)
 			const richTexts = [raw.renderedFields.description, ...(raw.renderedFields.comment?.comments ?? []).map((comment) => comment.body)]
@@ -35,8 +35,8 @@ export function jiraHostTools(api: JiraApi): HostTool[] {
 			return issueData(raw, site.url, { attachments, people })
 		}),
 
-		hostTool(searchIssues, async ({ jql, limit = defaultIssueSearchLimit }, context) => {
-			const site = await api(context)
+		hostTool(searchIssues, async ({ site: url, jql, limit = defaultIssueSearchLimit }, context) => {
+			const site = await api(context, url)
 			const found = await withTransientFailures(() => site.search(jql, limit, context.abortSignal))
 			return {
 				issues: found.issues.map((issue) => ({
@@ -50,8 +50,8 @@ export function jiraHostTools(api: JiraApi): HostTool[] {
 			}
 		}),
 
-		hostTool(transitionIssue, async ({ key, status }, context) => {
-			const site = await api(context)
+		hostTool(transitionIssue, async ({ site: url, key, status }, context) => {
+			const site = await api(context, url)
 			const { abortSignal } = context
 			const issue = await withTransientFailures(() => site.issue(key, abortSignal))
 			const current = issue.fields.status?.name ?? ''
@@ -72,8 +72,8 @@ export function jiraHostTools(api: JiraApi): HostTool[] {
 			return { status: leading.to, moved: true }
 		}),
 
-		hostTool(commentOnIssue, async ({ key, body, commentKey }, context) => {
-			const site = await api(context)
+		hostTool(commentOnIssue, async ({ site: url, key, body, commentKey }, context) => {
+			const site = await api(context, url)
 			const { abortSignal } = context
 			const markdown = signed(body, context.runId)
 			const posted = (id: string) => ({ id, url: `${issueUrl(site.url, key)}?focusedCommentId=${id}` })

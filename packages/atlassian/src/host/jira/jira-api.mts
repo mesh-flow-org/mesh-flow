@@ -7,17 +7,17 @@ import { jiraCloud } from './jira-cloud.mts'
 import { jiraDataCenter } from './jira-data-center.mts'
 import type { JiraSite } from './jira-site.mts'
 
-/** A site for one call, with the credentials from the credential store. */
-export type JiraApi = (context: HostToolContext) => Promise<JiraSite>
+/** The site a call names, with its credentials from the credential store. */
+export type JiraApi = (context: HostToolContext, url: string) => Promise<JiraSite>
 
 /**
- * Opens Jira for host tools: every call reads the site and token from the credential store, so a
- * changed setting counts at once. With an email it's a Cloud site, signed in with the email and API
- * token; without one it's Data Center, with the token as a personal access token.
+ * Opens Jira for host tools: every call reads the token of the site it names from the credential
+ * store, so a changed credential counts at once. A Cloud site signs in with its email and API
+ * token, a Data Center site with its personal access token.
  */
 export function jiraApi(options: AtlassianHostOptions = {}): JiraApi {
-	return async (context) => {
-		const site = await readSite('jira', context)
+	return async (context, url) => {
+		const site = await readSite('jira', context, url)
 		// An attachment is read past the client, which has no call for its bytes, signed in the way the client is, and
 		// tried once: the issue is still worth reading without it.
 		const sendOnce = options.fetch ?? fetch

@@ -1,13 +1,13 @@
 /**
- * The Atlassian connector, as workflow code uses it. Jira: functions for code (`jira.collect`,
- * `jira.comment`, `jira.transition`) and tools for agents (`jira.search`, `jira.dump`).
- * Confluence: `confluence.collect` for code, and `confluence.search` and `confluence.dump` for
- * agents. Cloud and Data Center alike. Whatever needs the token runs on the host, through the
- * gateway; the sandbox never has it.
+ * The Atlassian connector, as workflow code uses it: `jira.connect({ url })` gives a connection to a
+ * Jira, with functions for code (`collect`, `comment`, `transition`) and tools for agents (`search`,
+ * `dump`); `confluence.connect({ url })` gives one to a Confluence, with `collect` for code and
+ * `search` and `dump` for agents. Cloud and Data Center alike, several sites in one app if need be.
+ * Whatever needs a token runs on the host, through the gateway; the sandbox never has it.
  *
- * Every call also fails, saying what to set, when the product's site or token isn't set on the
- * host: `atlassian/url`, `atlassian/email` and `atlassian/token` for Atlassian Cloud, or
- * `<product>/url` and `<product>/token` for a product on Data Center.
+ * Every call also fails, saying what to set, when its site's credentials aren't set on the host:
+ * `atlassian/<site>/email` and `atlassian/<site>/token` for an Atlassian Cloud site, or
+ * `atlassian/<site>/token` for a Data Center site.
  *
  * @module
  */

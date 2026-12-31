@@ -1,4 +1,5 @@
-export { collect, comment, dump, key, transition, type IssueReference, type JiraIssue } from './issue/issue.mts'
-export { search } from './issue/search.mts'
+export { connect, type JiraConnectOptions, type JiraConnection } from './jira-connection.mts'
+export { key, type CommentOptions, type IssueReference, type JiraIssue } from './issue/issue.mts'
+export type { IssueSearchInput, IssueSearchOutput } from './issue/search.mts'
 export type { FoundIssue } from './tools/issue-search-tools.mts'
 export type { IssueAttachment, IssueComment, IssueData, IssueLink, PostedComment, RelatedIssue } from './tools/issue-tools.mts'

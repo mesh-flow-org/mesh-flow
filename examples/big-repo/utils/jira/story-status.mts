@@ -1,7 +1,8 @@
 /**
  * How the `develop` workflow moves a story along on the team's board, as a run gets further.
  */
-import { jira, type JiraIssue } from '@mesh-flow/atlassian'
+import type { JiraIssue } from '@mesh-flow/atlassian'
+import { companyJira } from '../../atlassian/sites.mts'
 
 /** The statuses a run moves a story through, in their order. */
 const storyStatuses = ['In Progress', 'In Review', 'Done'] as const
@@ -9,7 +10,7 @@ const storyStatuses = ['In Progress', 'In Review', 'Done'] as const
 /** A status the run moves a story to. */
 export type StoryStatus = (typeof storyStatuses)[number]
 
-/** Whether two status names are the same: Jira matches them without regard to case, as `jira.transition` does. */
+/** Whether two status names are the same: Jira matches them without regard to case, as `transition` does. */
 function sameStatus(one: string, other: string): boolean {
 	return one.toLowerCase() === other.toLowerCase()
 }
@@ -19,7 +20,7 @@ function sameStatus(one: string, other: string): boolean {
  * by its key, `new`, which no language renames.
  */
 async function isToDo(story: JiraIssue): Promise<boolean> {
-	const { issues } = await jira.search({ jql: `key = ${story.key} AND statusCategory = new`, limit: 1 })
+	const { issues } = await companyJira.search({ jql: `key = ${story.key} AND statusCategory = new`, limit: 1 })
 	return issues.length > 0
 }
 
@@ -33,10 +34,10 @@ async function isToDo(story: JiraIssue): Promise<boolean> {
  */
 export async function moveOn(story: JiraIssue, status: StoryStatus): Promise<void> {
 	// A search reads the status alone, and leaves the story's file in the workspace as it is.
-	const { issues } = await jira.search({ jql: `key = ${story.key}`, limit: 1 })
+	const { issues } = await companyJira.search({ jql: `key = ${story.key}`, limit: 1 })
 	const currentStatus = issues[0]?.status
 	if (currentStatus === undefined) throw new Error(`Jira finds no story ${story.key}.`)
 	const reached = storyStatuses.findIndex((known) => sameStatus(known, currentStatus))
 	const behind = reached === -1 ? await isToDo(story) : reached < storyStatuses.indexOf(status)
-	if (behind) await jira.transition(story, status)
+	if (behind) await companyJira.transition(story, status)
 }

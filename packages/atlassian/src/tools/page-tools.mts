@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AtlassianSiteUrl } from '../site.mts'
 
 /** A Confluence page id: its number, as in `/pages/12345/` in its URL. */
 export const PageId = z.string().regex(/^[1-9]\d*$/, 'Use a Confluence page id, the number in its URL.')
@@ -20,7 +21,7 @@ export type PageData = z.infer<typeof PageData>
 export const getPage = {
 	name: 'confluencePage',
 	description: 'Reads a Confluence page',
-	input: z.object({ id: PageId }),
+	input: z.object({ site: AtlassianSiteUrl, id: PageId }),
 	output: PageData,
 }
 
@@ -45,6 +46,7 @@ export const searchPages = {
 	name: 'confluenceSearch',
 	description: 'Searches Confluence pages by their text. Returns their ids, titles, spaces and an excerpt; read one with the dump tool.',
 	input: z.object({
+		site: AtlassianSiteUrl,
 		text: z.string().min(1).describe('The words to look for'),
 		space: z.string().min(1).optional().describe('Only pages in the space with this key'),
 		limit: z

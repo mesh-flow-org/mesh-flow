@@ -7,7 +7,6 @@
  */
 export { connectorCredentials } from '../credentials/connector-credentials.mts'
 export { CredentialName, openCredentialStore, type CredentialReader, type CredentialStore } from '../credentials/credential-store.mts'
-export { siteUrl } from '../credentials/site-url.mts'
 export { defaultStoreKey, keyFile, keychainKey, type DefaultStoreKeyOptions, type StoreKey } from '../credentials/store-key.mts'
 export {
 	openGateway,

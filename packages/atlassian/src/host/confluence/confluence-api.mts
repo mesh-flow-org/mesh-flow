@@ -2,13 +2,14 @@ import { defaultFetchRetry, retryingFetch, type HostToolContext } from '@mesh-fl
 import { createClient, type Client } from 'jira.js/core'
 import { atlassianResends } from '../atlassian-resends.mts'
 import type { AtlassianHostOptions } from '../host-options.mts'
+import { cloudConfluencePath } from '../../site.mts'
 import { readSite } from '../read-site.mts'
 import type { ConfluenceSite } from './confluence-site.mts'
 import { RawPage, RawSearch } from './raw-page.mts'
 import { RawUser } from './raw-user.mts'
 
-/** A Confluence site for one call, with the credentials from the credential store. */
-export type ConfluenceApi = (context: HostToolContext) => Promise<ConfluenceSite>
+/** The Confluence site a call names, with its credentials from the credential store. */
+export type ConfluenceApi = (context: HostToolContext, url: string) => Promise<ConfluenceSite>
 
 /** What a read of a page expands: its rendered body, space and version. */
 const pageExpand = 'body.view,space,version'
@@ -18,14 +19,13 @@ const searchExpand = 'content.space'
 
 /**
  * Opens Confluence for host tools, on REST API v1, which Cloud and Data Center share. Every call
- * reads the site and token from the credential store. With an email it's a Cloud site, under
- * `/wiki`, signed in with the email and API token; without one it's Data Center, with the token as a
- * personal access token.
+ * reads the token of the site it names from the credential store. A Cloud site is under `/wiki`,
+ * signed in with its email and API token; a Data Center site signs in with its personal access token.
  */
 export function confluenceApi(options: AtlassianHostOptions = {}): ConfluenceApi {
-	return async (context) => {
-		const site = await readSite('confluence', context)
-		const url = site.deployment === 'cloud' && !site.url.endsWith('/wiki') ? `${site.url}/wiki` : site.url
+	return async (context, siteUrl) => {
+		const site = await readSite('confluence', context, siteUrl)
+		const url = site.deployment === 'cloud' ? `${site.url}${cloudConfluencePath}` : site.url
 		const config = {
 			host: url,
 			auth:

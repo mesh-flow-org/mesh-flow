@@ -16,11 +16,12 @@ packages together while on alpha: alphas may break each other. Setting up an app
 
 ```ts
 // workflows/develop.mts
-import { jira, JiraIssueParameters } from '@mesh-flow/atlassian'
+import { JiraIssueParameters } from '@mesh-flow/atlassian'
 import { inDependencyOrder, propose, succeed, verify, workflow, type Agent } from '@mesh-flow/core'
 import { gitlab } from '@mesh-flow/gitlab'
 import { codeReview, deliveryOrder, deviations, Plan, planFile, Research } from '@mesh-flow/preset-development'
 import { dotnet } from '@mesh-flow/toolchain-dotnet'
+import { companyJira } from '../atlassian/sites.mts'
 
 // The workflow repository's own agents: packages ship none.
 declare const developer: Agent
@@ -28,7 +29,7 @@ declare const planner: Agent
 declare const reviewer: Agent
 
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
-	const story = await jira.collect(parameters.key)
+	const story = await companyJira.collect(parameters.key)
 
 	const research = await planner.loop`Research ${story}. Write your notes in ${Research}, then ${succeed(Research)}.`
 	const plan = await planner.loop`
