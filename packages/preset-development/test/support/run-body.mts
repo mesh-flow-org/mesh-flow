@@ -1,5 +1,6 @@
 import type { Models } from '@earendil-works/pi-ai/models'
-import { runWorkflow, workflow, type RunChannel, type RunOutcome } from '@mesh-flow/core'
+import { silentChannel } from '@mesh-flow/connector-test-support'
+import { runWorkflow, workflow, type RunOutcome } from '@mesh-flow/core'
 import { onTestFinished } from 'vitest'
 import { temporaryDirectory } from '@mesh-flow/test-support'
 
@@ -10,17 +11,6 @@ export interface BodyRun<Result> {
 	readonly outcome: Promise<RunOutcome>
 	/** What the body returned, or why it threw. */
 	readonly result: Promise<Result>
-}
-
-/** A channel that keeps nothing and answers no request: the preset asks no person anything. */
-const silentChannel: RunChannel = {
-	send: () => undefined,
-	answer: (_requestId, abortSignal) =>
-		new Promise((_resolve, reject) => {
-			abortSignal.addEventListener('abort', () => {
-				reject(abortSignal.reason)
-			})
-		}),
 }
 
 /** Runs `body` as a workflow in a fresh workspace, with `models` for its agents. The run is stopped when the test ends. */

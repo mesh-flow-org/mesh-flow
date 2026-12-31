@@ -1,13 +1,13 @@
-import { describe, expect, test } from 'vitest'
+import { test } from '@mesh-flow/test-support'
+import { describe, expect, onTestFinished } from 'vitest'
 import { oneAtATime } from '../src/run/one-at-a-time.mts'
 
 describe('oneAtATime', () => {
-	test('runs calls with one key one after another, and calls with other keys side by side', async () => {
+	test('runs calls with one key one after another, and calls with other keys side by side', async ({ abortSignal }) => {
 		// Arrange
 		const queue = oneAtATime()
 		const events: string[] = []
 		const { promise: firstHeld, resolve: releaseFirst } = Promise.withResolvers<undefined>()
-		const abortSignal = new AbortController().signal
 
 		// Act
 		const first = queue('folder', abortSignal, async () => {
@@ -31,13 +31,17 @@ describe('oneAtATime', () => {
 		expect(events).toEqual(['first started', 'other started', 'first ended', 'second started'])
 	})
 
-	test('rejects a call whose signal aborts while it waits, and never runs it', async () => {
+	test('rejects a call whose signal aborts while it waits, and never runs it', async ({ abortSignal }) => {
 		// Arrange
 		const queue = oneAtATime()
 		const { promise: firstHeld, resolve: releaseFirst } = Promise.withResolvers<undefined>()
+		const first = queue('folder', abortSignal, () => firstHeld)
+		onTestFinished(async () => {
+			releaseFirst(undefined)
+			await first
+		})
 		const controller = new AbortController()
 		let ran = false
-		const first = queue('folder', new AbortController().signal, () => firstHeld)
 
 		// Act
 		const waiting = queue('folder', controller.signal, () => {
@@ -48,8 +52,6 @@ describe('oneAtATime', () => {
 
 		// Assert
 		await expect(waiting).rejects.toThrow('The run stopped.')
-		releaseFirst(undefined)
-		await first
 		expect(ran).toBe(false)
 	})
 })

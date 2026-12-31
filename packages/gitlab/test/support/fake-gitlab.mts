@@ -133,6 +133,9 @@ export interface FakeGitlab {
 
 const siteUrl = 'https://gitlab.example'
 
+/** The longest search GitLab's advanced search takes, in the fake. */
+const maxSearchCharacters = 64
+
 const now = () => new Date().toISOString()
 
 const BodyField = z.object({ body: z.string() })
@@ -538,9 +541,6 @@ export async function fakeGitlab(): Promise<FakeGitlab> {
 		close,
 	}
 }
-
-/** The longest search GitLab's advanced search takes, in the fake. */
-const maxSearchCharacters = 64
 
 /** The lines of a project's files that hold `search`, as GitLab's code search lists them: one result per line. */
 function blobMatches(project: FakeProject, search: string) {

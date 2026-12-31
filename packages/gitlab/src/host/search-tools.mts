@@ -25,6 +25,15 @@ const ApiBlob = z.object({
 /** A project as GitLab answers for its id, for the path a code search result doesn't have. */
 const ApiProjectPath = z.object({ path_with_namespace: z.string() })
 
+/** The first line of a file, as a match counts lines. */
+const firstLine = 1
+
+/**
+ * What GitLab says when it has no code search across projects: no advanced search, no exact code
+ * search, or search turned off.
+ */
+const noSearchAcrossProjects = /advanced search|exact code search|zoekt|global search is disabled|scope not supported/i
+
 /** The host half of the project search and the code search. */
 export function searchHostTools(api: ApiClient): HostTool[] {
 	return [
@@ -71,9 +80,6 @@ export function searchHostTools(api: ApiClient): HostTool[] {
 	]
 }
 
-/** The first line of a file, as a match counts lines. */
-const firstLine = 1
-
 /**
  * The path of each project the code search found, by its id: the project searched in, or asked of
  * GitLab, once per project and one after another, for a search across projects.
@@ -89,14 +95,12 @@ async function projectPaths(
 		const project = await client.request('GET', `/projects/${String(id)}`, ApiProjectPath)
 		paths.set(id, project.path_with_namespace)
 	}
-	return (id) => paths.get(id) ?? String(id)
+	return (id) => {
+		const path = paths.get(id)
+		if (path === undefined) throw new Error(`The code search found project ${String(id)}, whose path wasn't looked up.`)
+		return path
+	}
 }
-
-/**
- * What GitLab says when it has no code search across projects: no advanced search, no exact code
- * search, or search turned off.
- */
-const noSearchAcrossProjects = /advanced search|exact code search|zoekt|global search is disabled|scope not supported/i
 
 /**
  * Why GitLab didn't search, when that's something the agent can work around: a project it doesn't
