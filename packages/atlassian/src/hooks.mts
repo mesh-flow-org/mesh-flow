@@ -1,6 +1,6 @@
 import { webhook, type WebhookSignature, type WebhookTrigger, type Workflow } from '@mesh-flow/core'
 import { z } from 'zod'
-import { atlassianSite } from './site.mts'
+import { atlassianSite } from './atlassian-site.mts'
 import { IssueKey } from './tools/issue-key.mts'
 
 /** How Jira signs a delivery to a webhook with a secret: the hex HMAC-SHA256 of the body in `x-hub-signature`, after `sha256=`. */
@@ -130,7 +130,7 @@ const LabelName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'Use lowercase letter
  * the engine skips it before it makes a sandbox.
  */
 export interface JiraHooks {
-	/** The Jira's URL, such as `https://jira.example.com`, without a slash at the end. */
+	/** The Jira's URL, such as `https://example.atlassian.net`, without a slash at the end. */
 	readonly url: string
 
 	/**
@@ -223,8 +223,8 @@ export interface JiraHooksOptions {
  *
  * @param options - `url`: where the Jira is.
  * @returns The events, each a zod schema for a `webhook` trigger, and `onIssueLabeled`.
- * @throws When `options.url` isn't an https URL of a site (or http on this machine), and when a
- * Cloud site's URL has a path.
+ * @throws When `options.url` isn't an Atlassian Cloud site (`<name>.atlassian.net`), and when it
+ * has a port or a path.
  *
  * @example
  * ```ts

@@ -1,18 +1,18 @@
 import { connectorSite, type Tool, type ToolContext } from '@mesh-flow/core'
 import { collect, comment, dumpOn, transition, type CommentOptions, type IssueReference, type JiraIssue } from './issue/issue.mts'
 import { searchOn, type IssueSearchInput, type IssueSearchOutput } from './issue/search.mts'
-import { atlassianConnector, atlassianSite, otherSite } from './site.mts'
+import { atlassianConnector, atlassianSite, isSite, otherSiteMessage } from './atlassian-site.mts'
 import type { IssueKey } from './tools/issue-key.mts'
 import type { PostedComment } from './tools/issue-tools.mts'
 
 /**
- * One Jira, as workflow code reaches it: `atlassian.cloud({ jira })`. Everything a workflow does on that
- * Jira goes through it, and an issue it collected remembers its Jira: handing one to the
- * connection of another Jira throws. Its host tools only reach this site, with this site's own
- * credentials. Two connections' tools can't share one loop, as they have the same names.
+ * One Jira, as workflow code reaches it: `atlassian.cloud({ jira })`. Everything a workflow does on
+ * that Jira goes through it, and an issue it collected or found remembers its Jira: handing one to
+ * the connection of another Jira fails. Its host tools only reach this site, signed in as the app's
+ * Atlassian account. Two connections' tools can't share one loop, as they have the same names.
  */
 export interface JiraConnection {
-	/** The Jira's URL, such as `https://jira.example.com`, without a slash at the end. */
+	/** The Jira's URL, such as `https://example.atlassian.net`, without a slash at the end. */
 	readonly url: string
 
 	/**
@@ -103,9 +103,9 @@ export interface JiraConnection {
 	readonly search: Tool<IssueSearchInput, IssueSearchOutput>
 
 	/**
-	 * Comments on an issue, in Markdown, which is turned into what the site takes: Atlassian's document
-	 * format. Every comment ends in a footer that names mesh-flow
-	 * and the run, so a reader knows where it came from.
+	 * Comments on an issue, in Markdown, which is turned into what the site takes: Atlassian's
+	 * document format. Every comment ends in a footer that names mesh-flow and the run, so a reader
+	 * knows where it came from.
 	 *
 	 * With a `key`, commenting again with the same key updates the earlier comment instead of adding a
 	 * new one, so a rerun, or a status that changes as the run goes on, keeps one comment. Without one,
@@ -164,15 +164,16 @@ export function jiraConnection(url: string): JiraConnection {
 	const site = connectorSite(atlassianConnector, atlassianSite('jira', url)).url
 	const ownKey = (issue: IssueReference): IssueKey => {
 		if (typeof issue === 'string') return issue
-		if (issue.site !== undefined && issue.site !== site) throw new Error(otherSite('jira', `The issue ${issue.key}`, issue.site, site))
+		if (issue.site !== undefined && !isSite(issue.site, site))
+			throw new Error(otherSiteMessage('jira', `The issue ${issue.key}`, issue.site, site))
 		return issue.key
 	}
 	return Object.freeze<JiraConnection>({
 		url: site,
-		collect: (issue, context) => collect(site, ownKey(issue), context),
+		collect: async (issue, context) => collect(site, ownKey(issue), context),
 		dump: dumpOn(site),
 		search: searchOn(site),
-		comment: (issue, body, options = {}, context) => comment(site, ownKey(issue), body, options, context),
-		transition: (issue, status, context) => transition(site, ownKey(issue), status, context),
+		comment: async (issue, body, options = {}, context) => comment(site, ownKey(issue), body, options, context),
+		transition: async (issue, status, context) => transition(site, ownKey(issue), status, context),
 	})
 }

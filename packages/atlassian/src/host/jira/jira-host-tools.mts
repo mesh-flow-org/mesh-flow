@@ -41,6 +41,7 @@ export function jiraHostTools(api: JiraApi): HostTool[] {
 			return {
 				issues: found.issues.map((issue) => ({
 					key: issue.key,
+					site: url,
 					summary: issue.fields.summary,
 					status: issue.fields.status?.name ?? '',
 					type: issue.fields.issuetype?.name ?? '',

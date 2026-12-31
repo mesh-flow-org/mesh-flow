@@ -136,8 +136,7 @@ const notFound = () => json(404, { errorMessages: ['Not found'] })
 
 /**
  * Jira and Confluence in one `fetch`, on Cloud's paths: `/rest/api/3` for Jira and `/wiki/rest/api`
- * for Confluence. Holds just enough to
- * answer the connector's calls.
+ * for Confluence. Holds just enough to answer the connector's calls.
  */
 export function fakeAtlassian(): FakeAtlassian {
 	const requests: FakeRequest[] = []

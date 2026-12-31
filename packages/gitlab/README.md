@@ -65,8 +65,8 @@ The agents are the workflow repository's own; the package takes them as paramete
 // workflows/develop.mts
 import { JiraIssueParameters } from '@mesh-flow/atlassian'
 import { succeed, verify, workflow, type Agent } from '@mesh-flow/core'
-import { companyGitlab } from '../repositories/gitlab-hosts.mts'
 import { companyAtlassian } from '../atlassian/sites.mts'
+import { companyGitlab } from '../repositories/gitlab-hosts.mts'
 
 // The workflow repository's own agents: packages ship none.
 declare const developer: Agent

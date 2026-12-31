@@ -19,7 +19,7 @@ describe('missingCredentials', () => {
 			[
 				{ name: 'forge/url', example: 'https://forge.example.com' },
 				{ name: 'forge/token' },
-				{ name: 'jira/url', example: 'https://example.atlassian.net' },
+				{ name: 'atlassian/cloud/email', example: 'bot@example.com' },
 			],
 			abortSignal,
 		)
@@ -31,8 +31,8 @@ describe('missingCredentials', () => {
 				fix: { kind: 'credential', name: 'forge/token' },
 			},
 			{
-				message: "jira/url isn't set. Set it with `echo 'https://example.atlassian.net' | mesh-flow credential set jira/url`.",
-				fix: { kind: 'credential', name: 'jira/url', example: 'https://example.atlassian.net' },
+				message: "atlassian/cloud/email isn't set. Set it with `echo 'bot@example.com' | mesh-flow credential set atlassian/cloud/email`.",
+				fix: { kind: 'credential', name: 'atlassian/cloud/email', example: 'bot@example.com' },
 			},
 		])
 	})

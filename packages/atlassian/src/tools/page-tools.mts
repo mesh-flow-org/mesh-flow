@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AtlassianSiteUrl } from '../site.mts'
+import { AtlassianSiteUrl } from '../atlassian-site.mts'
 
 /** A Confluence page id: its number, as in `/pages/12345/` in its URL. */
 export const PageId = z.string().regex(/^[1-9]\d*$/, 'Use a Confluence page id, the number in its URL.')
@@ -34,6 +34,7 @@ export const maxPageSearchLimit = 50
 /** A page a search found. */
 export const FoundPage = z.object({
 	id: PageId,
+	site: AtlassianSiteUrl.describe('The Confluence the page is on'),
 	title: z.string(),
 	space: z.string(),
 	url: z.url(),

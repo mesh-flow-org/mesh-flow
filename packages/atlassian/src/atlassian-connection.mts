@@ -1,12 +1,12 @@
 import { confluenceConnection, type ConfluenceConnection } from './confluence-connection.mts'
 import { jiraConnection, type JiraConnection } from './jira-connection.mts'
-import type { Product } from './site.mts'
+import type { Product } from './atlassian-site.mts'
 
 /** Where an organization's Jira and Confluence are: either, or both. */
 export interface AtlassianSites {
 	/** Jira's URL, such as `https://example.atlassian.net`. */
 	readonly jira?: string
-	/** Confluence's URL, such as `https://example-wiki.atlassian.net`, with or without `/wiki` on Cloud. */
+	/** Confluence's URL, such as `https://example-wiki.atlassian.net`, with or without `/wiki`. */
 	readonly confluence?: string
 }
 

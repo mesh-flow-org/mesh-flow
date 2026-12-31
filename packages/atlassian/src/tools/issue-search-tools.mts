@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AtlassianSiteUrl } from '../site.mts'
+import { AtlassianSiteUrl } from '../atlassian-site.mts'
 import { IssueKey } from './issue-key.mts'
 
 /** The most issues a search hands back when it isn't told. */
@@ -11,6 +11,7 @@ export const maxIssueSearchLimit = 100
 /** An issue a search found. */
 export const FoundIssue = z.object({
 	key: IssueKey,
+	site: AtlassianSiteUrl.describe('The Jira the issue is on'),
 	summary: z.string(),
 	status: z.string(),
 	type: z.string(),

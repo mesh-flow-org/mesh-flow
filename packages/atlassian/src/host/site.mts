@@ -1,4 +1,4 @@
-import { atlassianConnector } from '../site.mts'
+import { atlassianConnector } from '../atlassian-site.mts'
 
 /**
  * The names of the Atlassian account's credentials in the gateway's credential store, which every

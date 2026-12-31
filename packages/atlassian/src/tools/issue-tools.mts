@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AtlassianSiteUrl } from '../site.mts'
+import { AtlassianSiteUrl } from '../atlassian-site.mts'
 import { IssueKey } from './issue-key.mts'
 import { StatusCategory, type ShownIssue } from './shown-issue.mts'
 

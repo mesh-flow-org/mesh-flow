@@ -1,7 +1,7 @@
 /**
- * Jira's webhooks for `webhook` triggers: `jira.connect({ url })` gives a schema per event of that
- * Jira, at the URL `atlassian.cloud` connects to, and `onIssueLabeled(workflow, label)` as a ready-made trigger, and `jira.triggerOptions` has
- * Jira's signature scheme and delivery header filled in.
+ * Jira's webhooks for `webhook` triggers. `jira.connect({ url })` gives the events of the Jira at
+ * that URL, as zod schemas, and `onIssueLabeled(workflow, label)` as a ready-made trigger.
+ * `jira.triggerOptions` has Jira's signature scheme and delivery header filled in.
  *
  * @module
  */

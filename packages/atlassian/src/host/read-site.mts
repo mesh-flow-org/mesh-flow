@@ -1,5 +1,5 @@
 import { declaredSite, type HostToolContext } from '@mesh-flow/gateway'
-import { atlassianConnector, isCloud, productNames, type Product } from '../site.mts'
+import { atlassianConnector, isCloud, productNames, type Product } from '../atlassian-site.mts'
 import { cloudCredentialNames, type Site } from './site.mts'
 
 /**
@@ -14,10 +14,10 @@ export async function readSite(product: Product, { credentials, abortSignal, sit
 	const site = declaredSite({ sites }, atlassianConnector, url)
 	// The account's token only goes to Atlassian's own hosts.
 	if (!isCloud(site)) throw new Error(`${site} isn't an Atlassian Cloud site, so the Atlassian account doesn't sign in to it.`)
-	const names = cloudCredentialNames
-	const [email, token] = await Promise.all([credentials.get(names.email, abortSignal), credentials.get(names.token, abortSignal)])
+	const { email: emailName, token: tokenName } = cloudCredentialNames
+	const [email, token] = await Promise.all([credentials.get(emailName, abortSignal), credentials.get(tokenName, abortSignal)])
 	if (email === undefined || token === undefined) {
-		const missing = [email === undefined ? names.email : undefined, token === undefined ? names.token : undefined]
+		const missing = [email === undefined ? emailName : undefined, token === undefined ? tokenName : undefined]
 			.filter((name) => name !== undefined)
 			.map((name) => `\`mesh-flow credential set ${name}\``)
 		throw new Error(`There is no ${productNames[product]} sign-in for ${site}. Set ${missing.join(' and ')}.`)

@@ -64,6 +64,20 @@ describe('issueUpdated', () => {
 		expect(parsed.success).toBe(false)
 	})
 
+	test("turns down an update of an issue on a host that only starts like the Jira's", () => {
+		// Arrange
+		const lookAlike = {
+			...updated('web', 'web ai-develop'),
+			issue: { ...issue, self: 'https://example.atlassian.net.example.org/rest/api/3/issue/10001' },
+		}
+
+		// Act
+		const parsed = companyJira.issueUpdated.safeParse(lookAlike)
+
+		// Assert
+		expect(parsed.success).toBe(false)
+	})
+
 	test('takes an update without a changelog, as Jira sends for a new comment', () => {
 		// Arrange
 		const { changelog: _changelog, ...withoutChangelog } = updated(null, null)
@@ -106,5 +120,18 @@ describe('commentCreated', () => {
 		expect(escaped).toContain('@mesh-flow/\\*')
 		expect(fits).toEqual([true, true, false, false])
 		expect(fitsStructure).toEqual([true, false, false])
+	})
+})
+
+describe('connect', () => {
+	test('refuses a Jira on a custom domain', () => {
+		// Arrange
+		const url = 'https://jira.example.com'
+
+		// Act
+		const connect = () => jira.connect({ url })
+
+		// Assert
+		expect(connect).toThrow("https://jira.example.com isn't an Atlassian Cloud site.")
 	})
 })

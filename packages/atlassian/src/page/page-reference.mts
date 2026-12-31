@@ -1,4 +1,4 @@
-import { otherSite } from '../site.mts'
+import { isSite, otherSiteMessage } from '../atlassian-site.mts'
 import { PageId } from '../tools/page-tools.mts'
 
 /**
@@ -32,11 +32,11 @@ export function pageIdOf(page: PageReference): PageId {
  */
 export function pageIdOn(site: string, page: PageReference): PageId {
 	if (typeof page !== 'string') {
-		if (page.site !== undefined && page.site !== site) throw new Error(otherSite('confluence', `The page ${page.id}`, page.site, site))
+		if (page.site !== undefined && !isSite(page.site, site))
+			throw new Error(otherSiteMessage('confluence', `The page ${page.id}`, page.site, site))
 		return pageIdOf(page)
 	}
 	const url = URL.parse(page.trim())
-	if (url !== null && !`${url.href}/`.startsWith(`${site}/`))
-		throw new Error(`${page} is not a page of the Confluence at ${site}: use the connection of its own site.`)
+	if (url !== null && !isSite(url.href, site)) throw new Error(otherSiteMessage('confluence', `The page ${page.trim()}`, url.origin, site))
 	return pageIdOf(page)
 }

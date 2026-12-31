@@ -14,7 +14,7 @@ packages together while on alpha: alphas may break each other. Setting up an app
 
 ## Setup
 
-Where an organization's Jira and Confluence are is config, in the workflow repository's code: connect to them once, in a module of your own, and import the connection where a workflow uses it. Each is named by its own `<name>.atlassian.net` site, so they may be on one site or on two. Atlassian's REST API doesn't answer on a custom domain, so a custom domain isn't taken; on Cloud, Confluence is at `/wiki` on its site, which the connector adds, so its URL may be given with or without it.
+Where an organization's Jira and Confluence are is config, in the workflow repository's code: connect to them once, in a module of your own, and import the connection where a workflow uses it. Each is named by its own `<name>.atlassian.net` site, so they may be on one site or on two. Atlassian's REST API doesn't answer on a custom domain, so a custom domain isn't taken. Confluence is at `/wiki` on its site, which the connector adds, so its URL may be given with or without it.
 
 ```ts
 // atlassian/sites.mts
@@ -37,8 +37,7 @@ echo 'bot@example.com' | mesh-flow credential set atlassian/cloud/email
 mesh-flow credential set atlassian/cloud/token < api-token.txt
 ```
 
-`mesh-flow deploy`, a trigger and the UI's settings say when they're missing. Every call reads them again, so a changed token counts at once. They only go to the sites the app connects to: a run reaches the sites its app names in `atlassian.cloud` in a module, so at load time rather than inside a workflow, and a call for any other site is refused before anything is sent.
-
+`mesh-flow deploy`, a trigger and the UI's settings say when they're missing. Every call reads them again, so a changed token counts at once. They only go to the sites the app connects to. A run reaches only the sites its app names with `atlassian.cloud`. Call it in a module, so the sites are known at load time, not inside a workflow. A call for any other site is refused before anything is sent.
 
 ## Usage
 
@@ -67,11 +66,11 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 })
 ```
 
-An issue or a page remembers the site it came from, and the connection of another site refuses it.
-
-### Jira
+An issue or a page remembers the site it came from, also one a search found, and the connection of another site refuses it.
 
 Each function below is one of the connection's, `companyAtlassian.jira` or `companyAtlassian.confluence`.
+
+### Jira
 
 `JiraIssueParameters` is what a workflow on one issue takes, `{ key }`, where `jira.key` is an issue key such as `PROJ-123`; a workflow that takes more declares `{ ...JiraIssueParameters, reviewer: z.string() }`.
 
@@ -123,6 +122,8 @@ Point a Jira webhook for updated issues at it, with a secret. Jira's changelog c
 
 Set the webhook's secret with `mesh-flow webhook secret <webhook> --generate` and paste it into Jira as the webhook's secret, with the webhook URL `mesh-flow serve --webhook-port` prints.
 
+Set the webhook up in Jira's own settings (System, WebHooks). A delivery is matched to its Jira by the issue's `self` link, which has to be on the Jira's `<name>.atlassian.net` site, so a delivery that links it through another address, such as an app's `api.atlassian.com`, fits none of the events.
+
 A delivery without `x-atlassian-webhook-identifier` is told apart by a hash of its body, which holds a timestamp, so a redelivery still reuses its run.
 
 ## In the run view
@@ -131,7 +132,7 @@ A delivery without `x-atlassian-webhook-identifier` is told apart by a hash of i
 
 ## The host half
 
-`@mesh-flow/atlassian/host` is what the engine loads: `connector`, with the host halves of every tool, and `atlassianHostTools` for a test that points them at a fake. Each call names its site, which has to be one the run's app connects to, and takes the Atlassian account's credentials: `credentialNamesOf('https://example.atlassian.net')` names them.
+`@mesh-flow/atlassian/host` is what the engine loads: `connector`, with the host halves of every tool, and `atlassianHostTools` for a test that points them at a fake. Each call names its site, which has to be one the run's app connects to, and takes the Atlassian account's credentials, which `cloudCredentialNames` names (`atlassian/cloud/email`, `atlassian/cloud/token`).
 
 ```ts
 import { atlassianHostTools, defaultFetchRetry } from '@mesh-flow/atlassian/host'

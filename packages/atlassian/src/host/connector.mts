@@ -1,5 +1,5 @@
 import { connectorHost, type ConnectorHost, type HostTool } from '@mesh-flow/gateway'
-import { atlassianConnector } from '../site.mts'
+import { atlassianConnector } from '../atlassian-site.mts'
 import { confluenceApi } from './confluence/confluence-api.mts'
 import { confluenceHostTools } from './confluence/confluence-host-tools.mts'
 import type { AtlassianHostOptions } from './host-options.mts'

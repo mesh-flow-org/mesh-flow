@@ -1,16 +1,17 @@
 import { connectorSite, type Tool, type ToolContext } from '@mesh-flow/core'
 import { collect, dumpOn, searchOn, type ConfluencePage, type PageSearchInput, type PageSearchOutput } from './page/page.mts'
 import { pageIdOn, type PageReference } from './page/page-reference.mts'
-import { atlassianConnector, atlassianSite } from './site.mts'
+import { atlassianConnector, atlassianSite } from './atlassian-site.mts'
 
 /**
- * One Confluence, as workflow code reaches it: `atlassian.cloud({ confluence })`. Everything a workflow
- * reads there goes through it, and a page it collected remembers its Confluence: handing one to the
- * connection of another Confluence throws. Its host tools only reach this site, with this site's
- * own credentials. Two connections' tools can't share one loop, as they have the same names.
+ * One Confluence, as workflow code reaches it: `atlassian.cloud({ confluence })`. Everything a
+ * workflow reads there goes through it, and a page it collected or found remembers its Confluence:
+ * handing one to the connection of another Confluence fails. Its host tools only reach this site,
+ * signed in as the app's Atlassian account. Two connections' tools can't share one loop, as they
+ * have the same names.
  */
 export interface ConfluenceConnection {
-	/** The Confluence's URL, such as `https://wiki.example.com`, without a slash at the end. On Cloud, the site's, without `/wiki`. */
+	/** The Confluence's URL, such as `https://example-wiki.atlassian.net`, without `/wiki` or a slash at the end. */
 	readonly url: string
 
 	/**
@@ -38,7 +39,7 @@ export interface ConfluenceConnection {
 	 *
 	 * @example From code
 	 * ```ts
-	 * const guidelines = await companyAtlassian.confluence.collect('https://wiki.example.com/spaces/TEAM/pages/12345/Guidelines')
+	 * const guidelines = await companyAtlassian.confluence.collect('https://example-wiki.atlassian.net/wiki/spaces/TEAM/pages/12345/Guidelines')
 	 * const version = String(guidelines.version)
 	 * await companyAtlassian.jira.comment(story, `Follows [${guidelines.title}](${guidelines.url}), version ${version}.`, { key: 'guidelines' })
 	 * ```
@@ -105,7 +106,7 @@ export function confluenceConnection(url: string): ConfluenceConnection {
 	const idOf = (page: PageReference) => pageIdOn(site, page)
 	return Object.freeze<ConfluenceConnection>({
 		url: site,
-		collect: (page, context) => collect(site, idOf(page), context),
+		collect: async (page, context) => collect(site, idOf(page), context),
 		dump: dumpOn(site, idOf),
 		search: searchOn(site),
 	})

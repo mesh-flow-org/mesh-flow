@@ -23,7 +23,7 @@ describe('missingSiteSettings', () => {
 		])
 	})
 
-	test('asks for nothing once every site is set', async ({ abortSignal }) => {
+	test("asks for nothing once the Atlassian account's email and token are set", async ({ abortSignal }) => {
 		// Arrange
 		const credentials = readerWith({
 			'atlassian/cloud/email': 'bot@example.com',

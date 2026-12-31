@@ -36,6 +36,7 @@ export function confluenceHostTools(api: ConfluenceApi): HostTool[] {
 			return {
 				pages: found.results.map(({ content: page, excerpt }) => ({
 					id: page.id,
+					site: url,
 					title: page.title,
 					space: page.space?.key ?? '',
 					url: pageUrl(site.url, page),

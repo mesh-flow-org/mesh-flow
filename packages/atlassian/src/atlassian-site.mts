@@ -12,7 +12,7 @@ export type Product = (typeof products)[number]
 export const productNames: Readonly<Record<Product, string>> = Object.freeze({ jira: 'Jira', confluence: 'Confluence' })
 
 /**
- * The site a host tool's call is for, by its URL, such as `https://jira.example.com`. The
+ * The site a host tool's call is for, by its URL, such as `https://example.atlassian.net`. The
  * connection fills it in, never an agent; the host checks it is a site the app declares.
  */
 export const AtlassianSiteUrl = z.string().min(1)
@@ -37,7 +37,7 @@ export function isCloud(site: string): boolean {
  * Confluence's `/wiki`, which the connector adds to every call.
  *
  * @throws When `url` isn't a site's URL, when it isn't an Atlassian Cloud site, such as a custom
- * domain, and when it has a path other than Confluence's.
+ * domain, and when it has a port, or a path other than Confluence's.
  */
 export function atlassianSite(product: Product, url: string): string {
 	const site = SiteUrl.parse(url)
@@ -45,12 +45,24 @@ export function atlassianSite(product: Product, url: string): string {
 		throw new Error(
 			`${url} isn't an Atlassian Cloud site. Use ${productNames[product]}'s <name>.atlassian.net address: Atlassian's REST API doesn't answer on a custom domain.`,
 		)
-	const { origin, pathname } = new URL(site)
+	const { origin, pathname, port } = new URL(site)
+	if (port !== '')
+		throw new Error(
+			`${url} is an Atlassian Cloud site with a port: Cloud only answers on HTTPS's own, so use ${origin.replace(`:${port}`, '')}.`,
+		)
 	if (pathname === '/' || (product === 'confluence' && pathname === cloudConfluencePath)) return origin
 	throw new Error(`${url} is an Atlassian Cloud site with a path: use the site itself, such as ${origin}.`)
 }
 
-/** Says that `what` is on the site at `itsSite`, not on this connection's. */
-export function otherSite(product: Product, what: string, itsSite: string, site: string): string {
-	return `${what} is on the ${productNames[product]} at ${itsSite}, not on ${site}: use the connection it came from.`
+/**
+ * Whether `itsSite`, as an issue, a page or a person wrote it, is the connection's `connectionSite`:
+ * compared by origin, so case, a slash at the end or Confluence's `/wiki` don't count.
+ */
+export function isSite(itsSite: string, connectionSite: string): boolean {
+	return URL.parse(itsSite)?.origin === connectionSite
+}
+
+/** Says that `what` is on the site at `itsSite`, not on the connection's `connectionSite`. */
+export function otherSiteMessage(product: Product, what: string, itsSite: string, connectionSite: string): string {
+	return `${what} is on the ${productNames[product]} at ${itsSite}, not on ${connectionSite}: use the connection it came from.`
 }
