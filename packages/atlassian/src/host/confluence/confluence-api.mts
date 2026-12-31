@@ -7,12 +7,17 @@ import { readSite } from '../read-site.mts'
 import type { ConfluenceSite } from './confluence-site.mts'
 import { RawPage, RawSearch } from './raw-page.mts'
 import { RawUser } from './raw-user.mts'
+import { orWhenSignedOut } from '../signed-out.mts'
+import { z } from 'zod'
 
 /** The Confluence site a call names, with its credentials from the credential store. */
 export type ConfluenceApi = (context: HostToolContext, url: string) => Promise<ConfluenceSite>
 
 /** What a read of a page expands: its rendered body, space and version. */
 const pageExpand = 'body.view,space,version'
+
+/** Who Confluence says the credentials are: `anonymous` when it doesn't take them. */
+const CurrentUser = z.object({ type: z.string().optional(), accountId: z.string().optional() })
 
 /** What a search expands: each result's space. */
 const searchExpand = 'content.space'
@@ -51,6 +56,11 @@ function confluenceSite(client: Client, url: string): ConfluenceSite {
 				searchParams: { cql, limit, expand: searchExpand, excerpt: 'highlight' },
 				schema: RawSearch,
 				signal: abortSignal,
+			}),
+		signedIn: (abortSignal) =>
+			orWhenSignedOut(async () => {
+				const user = await client.sendRequest({ url: '/rest/api/user/current', schema: CurrentUser, signal: abortSignal })
+				return user.type !== 'anonymous' && user.accountId !== undefined
 			}),
 		async user({ accountId }, abortSignal) {
 			if (accountId === undefined) return undefined

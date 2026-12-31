@@ -14,6 +14,7 @@ export interface Arrangement {
 	readonly losesAnswers?: readonly string[]
 	readonly latency?: Duration
 	readonly users?: Readonly<Record<string, FakeUser>>
+	readonly signedOut?: boolean
 }
 
 /**
@@ -27,6 +28,7 @@ export async function runOnFake<Result>(settings: Readonly<Record<string, string
 	fake.failNext.push(...(arrangement.failNext ?? []))
 	for (const request of arrangement.losesAnswers ?? []) fake.losesAnswers.add(request)
 	fake.latency = arrangement.latency ?? duration({})
+	fake.signedOut = arrangement.signedOut ?? false
 	for (const [id, user] of Object.entries(arrangement.users ?? {})) fake.users.set(id, user)
 	const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch, retry: quickRetry }), settings)
 	const started = await runOnGateway(gateway, body)

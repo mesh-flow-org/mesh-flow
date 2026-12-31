@@ -9,6 +9,8 @@ export interface ConfluenceSite {
 	readonly page: (id: string, abortSignal: AbortSignal) => Promise<RawPage>
 	/** Searches pages with CQL, with each result's space and highlighted excerpt. */
 	readonly search: (cql: string, limit: number, abortSignal: AbortSignal) => Promise<RawSearch>
+	/** Whether the site takes the Atlassian account: it knows who the credentials are, rather than someone signed out. */
+	readonly signedIn: (abortSignal: AbortSignal) => Promise<boolean>
 	/** Who a mention names, by account id. */
 	readonly user: UserLookup
 }

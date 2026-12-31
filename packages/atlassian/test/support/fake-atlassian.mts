@@ -95,6 +95,8 @@ export interface FakeAtlassian {
 	readonly losesAnswers: Set<string>
 	/** How long each answer takes, in milliseconds: room for calls to interleave. */
 	latency: Duration
+	/** Whether the site doesn't take the credentials, and answers every request as to someone signed out. */
+	signedOut: boolean
 }
 
 /** The first bytes of a PNG file: enough of an image for the fake to serve. */
@@ -134,6 +136,9 @@ const json = (status: number, body: unknown) =>
 const noContent = () => new Response(null, { status: 204 })
 const notFound = () => json(404, { errorMessages: ['Not found'] })
 
+/** The account id of the account the connector signs in as. */
+const botAccountId = '7c20'
+
 /**
  * Jira and Confluence in one `fetch`, on Cloud's paths: `/rest/api/3` for Jira and `/wiki/rest/api`
  * for Confluence. Holds just enough to answer the connector's calls.
@@ -156,6 +161,12 @@ export function fakeAtlassian(): FakeAtlassian {
 	}
 
 	const serveJira = (method: string, route: string, query: URLSearchParams, body: unknown): Response => {
+		if (route === '/myself')
+			return state.signedOut
+				? new Response('Client must be authenticated to access this resource.', { status: 401 })
+				: json(200, { accountId: botAccountId })
+		// As Jira answers someone signed out: what they may not see isn't there.
+		if (state.signedOut) return json(404, { errorMessages: ['Issue does not exist or you do not have permission to see it.'] })
 		if (method === 'GET' && route === '/user') return user(query, 'emailAddress')
 		if (method === 'POST' && route === '/search/jql') return search(SearchBody.parse(body).jql)
 		const match = /^\/issue\/([^/]+)(\/.*)?$/.exec(route)
@@ -218,6 +229,8 @@ export function fakeAtlassian(): FakeAtlassian {
 	}
 
 	const serveConfluence = (route: string, query: URLSearchParams): Response => {
+		if (route === '/user/current') return json(200, state.signedOut ? { type: 'anonymous' } : { type: 'known', accountId: botAccountId })
+		if (state.signedOut) return notFound()
 		if (route === '/user') return user(query, 'email')
 		if (route === '/search') {
 			const text = /text ~ "([^"]*)"/.exec(query.get('cql') ?? '')?.[1] ?? ''
@@ -279,7 +292,18 @@ export function fakeAtlassian(): FakeAtlassian {
 		return losesAnswers.has(`${method} ${url.pathname}`) ? json(504, { errorMessages: ['Gateway timeout'] }) : served
 	}
 
-	const state: FakeAtlassian = { fetch: fake, requests, issues, pages, users, hanging, failNext, losesAnswers, latency: duration({}) }
+	const state: FakeAtlassian = {
+		fetch: fake,
+		requests,
+		issues,
+		pages,
+		users,
+		hanging,
+		failNext,
+		losesAnswers,
+		latency: duration({}),
+		signedOut: false,
+	}
 	return state
 }
 

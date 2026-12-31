@@ -39,6 +39,8 @@ mesh-flow credential set atlassian/cloud/token < api-token.txt
 
 `mesh-flow deploy`, a trigger and the UI's settings say when they're missing. Every call reads them again, so a changed token counts at once. They only go to the sites the app connects to. A run reaches only the sites its app names with `atlassian.cloud`. Call it in a module, so the sites are known at load time, not inside a workflow. A call for any other site is refused before anything is sent.
 
+The token is an API token of that account made without scopes: a site's address doesn't take a token with scopes. A site that doesn't take the account answers as to someone signed out, and Jira then says an issue isn't there. So when a call is refused or finds nothing, the connector asks the site who the account is (`/rest/api/3/myself`, or `/wiki/rest/api/user/current`), and when no one, the call fails saying which credentials to check and how to test them, rather than with the site's answer.
+
 ## Usage
 
 ```ts
