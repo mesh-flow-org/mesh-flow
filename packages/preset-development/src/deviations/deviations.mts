@@ -93,7 +93,7 @@ async function recordNow(deviation: Deviation, { abortSignal }: ToolContext): Pr
  * 	reason: 'The pipeline needs .NET 10, which the plan assumed was there already',
  * 	change: 'global.json pins the SDK first',
  * })
- * await companyJira.comment(story, await deviations.read(), { key: 'deviations' })
+ * await companyAtlassian.jira.comment(story, await deviations.read(), { key: 'deviations' })
  * ```
  *
  * @example For an agent

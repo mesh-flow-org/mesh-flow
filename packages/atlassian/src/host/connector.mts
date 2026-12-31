@@ -9,9 +9,8 @@ import { missingSiteSettings } from './missing-site-settings.mts'
 
 /**
  * The host halves of every Jira and Confluence tool, each on the site its call names, which has to
- * be one the run's app connects to with `jira.connect` or `confluence.connect`, with that site's
- * own credentials from the gateway's credential store, read on every call (see
- * `credentialNamesOf`). The engine loads them itself with
+ * be one the run's app connects to with `atlassian.cloud`, with the credentials from the gateway's
+ * credential store, read on every call (see `credentialNamesOf`). The engine loads them itself with
  * `mesh-flow connector add @mesh-flow/atlassian`; call this when you embed a gateway of your own,
  * or to test a workflow against a fake site.
  *
@@ -32,22 +31,15 @@ export function atlassianHostTools(options: AtlassianHostOptions = {}): HostTool
 
 /**
  * The Atlassian connector's host half, as `mesh-flow connector add @mesh-flow/atlassian` loads it:
- * {@link atlassianHostTools} with the defaults. Set the credentials of each site the app connects
- * to with `mesh-flow credential set` (see `credentialNamesOf`); `mesh-flow deploy` and the UI's
- * settings name the ones still missing.
+ * {@link atlassianHostTools} with the defaults. Set the Atlassian account's email and API token
+ * with `mesh-flow credential set` (see `credentialNamesOf`); `mesh-flow deploy` and the UI's
+ * settings say when they're missing.
  *
- * @example An Atlassian Cloud site, for Jira and Confluence both
+ * @example
  * ```sh
  * mesh-flow connector add @mesh-flow/atlassian
- * echo 'bot@example.com' | mesh-flow credential set atlassian/example.atlassian.net/email
- * mesh-flow credential set atlassian/example.atlassian.net/token < api-token.txt
- * ```
- *
- * @example Jira and Confluence on Data Center, each on a site of its own
- * ```sh
- * mesh-flow connector add @mesh-flow/atlassian
- * mesh-flow credential set atlassian/jira.example.com/token < jira-token.txt
- * mesh-flow credential set atlassian/wiki.example.com/token < wiki-token.txt
+ * echo 'bot@example.com' | mesh-flow credential set atlassian/cloud/email
+ * mesh-flow credential set atlassian/cloud/token < api-token.txt
  * ```
  */
 export const connector: ConnectorHost = connectorHost(atlassianConnector, () => atlassianHostTools(), {

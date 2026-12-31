@@ -1,6 +1,6 @@
 # `@mesh-flow/atlassian`
 
-The Atlassian connector for mesh-flow. A connector gives workflows one outside system; this one gives them Jira and Confluence, on Atlassian Cloud and on Data Center: functions for code, tools for agents, and Jira's webhooks for triggers. Several sites of each in one app if need be, with their URLs in code. Whatever needs a token runs on the host through the gateway; the sandbox never has one, and needs no network for Atlassian at all.
+The Atlassian connector for mesh-flow. A connector gives workflows one outside system; this one gives them Jira and Confluence on Atlassian Cloud: functions for code, tools for agents, and Jira's webhooks for triggers, with the sites' URLs in code. Whatever needs a token runs on the host through the gateway; the sandbox never has one, and needs no network for Atlassian at all.
 
 ## Install
 
@@ -14,45 +14,32 @@ packages together while on alpha: alphas may break each other. Setting up an app
 
 ## Setup
 
-A Jira's or a Confluence's URL is config, in the workflow repository's code: connect to it once, in a module of your own, and import the connection where a workflow uses it. Jira and Confluence each have a connection of their own, so they may be on different sites, and an app may connect to several of each.
+Where an organization's Jira and Confluence are is config, in the workflow repository's code: connect to them once, in a module of your own, and import the connection where a workflow uses it. Each is named by its own `<name>.atlassian.net` site, so they may be on one site or on two. Atlassian's REST API doesn't answer on a custom domain, so a custom domain isn't taken; on Cloud, Confluence is at `/wiki` on its site, which the connector adds, so its URL may be given with or without it.
 
 ```ts
 // atlassian/sites.mts
-import { confluence, jira } from '@mesh-flow/atlassian'
+import { atlassian } from '@mesh-flow/atlassian'
 
-export const companyJira = jira.connect({
-	url: 'https://jira.example.com',
-})
-
-export const companyWiki = confluence.connect({
-	url: 'https://wiki.example.com',
+export const companyAtlassian = atlassian.cloud({
+	jira: 'https://example.atlassian.net',
+	confluence: 'https://example-wiki.atlassian.net',
 })
 ```
 
-Install the package where `mesh-flow serve` runs and add it as a connector:
+An app that uses only one of them names only that one, and its connection has only that product.
+
+Install the package where `mesh-flow serve` runs, add it as a connector, and set the Atlassian account the runs act as: its email and an API token of it, made at id.atlassian.com without scopes. One account signs in to every Cloud site, so Jira and Confluence share it.
 
 ```sh
 pnpm add @mesh-flow/atlassian
 mesh-flow connector add @mesh-flow/atlassian
+echo 'bot@example.com' | mesh-flow credential set atlassian/cloud/email
+mesh-flow credential set atlassian/cloud/token < api-token.txt
 ```
 
-A site at `<name>.atlassian.net` is Atlassian Cloud; any other is Data Center. A Cloud site with a custom domain is still connected to at its `atlassian.net` address, as Atlassian's REST API only answers there. On Cloud, Confluence is at `/wiki` on the site, which the connector adds; `confluence.connect` takes the site's URL with or without it.
+`mesh-flow deploy`, a trigger and the UI's settings say when they're missing. Every call reads them again, so a changed token counts at once. They only go to the sites the app connects to: a run reaches the sites its app names in `atlassian.cloud` in a module, so at load time rather than inside a workflow, and a call for any other site is refused before anything is sent.
 
-Each site's credentials are named after its host and path, so they only ever go to the site they were set for. A Data Center site takes a personal access token, one per site, also when Jira and Confluence share a sign-in page:
-
-```sh
-mesh-flow credential set atlassian/jira.example.com/token < jira-token.txt
-mesh-flow credential set atlassian/wiki.example.com/token < wiki-token.txt
-```
-
-A Cloud site takes the email of an account and an API token of that account, which Jira and Confluence on that site share:
-
-```sh
-echo 'bot@example.com' | mesh-flow credential set atlassian/example.atlassian.net/email
-mesh-flow credential set atlassian/example.atlassian.net/token < api-token.txt
-```
-
-`mesh-flow deploy`, a trigger and the UI's settings name the ones still missing. Every call reads them again, so a changed token counts at once. A run reaches the sites its app connects to with `jira.connect` or `confluence.connect` in a module, so at load time rather than inside a workflow; a call for any other site is refused before anything is sent.
+The host half also speaks Data Center's API, with a personal access token per site (`atlassian/<host>/token`), but there's no connection to a Data Center site yet.
 
 ## Usage
 
@@ -60,7 +47,7 @@ mesh-flow credential set atlassian/example.atlassian.net/token < api-token.txt
 // workflows/develop.mts
 import { JiraIssueParameters } from '@mesh-flow/atlassian'
 import { succeed, workflow, workspace, type Agent } from '@mesh-flow/core'
-import { companyJira, companyWiki } from '../atlassian/sites.mts'
+import { companyAtlassian } from '../atlassian/sites.mts'
 
 // The workflow repository's own agent: packages ship none.
 declare const planner: Agent
@@ -68,24 +55,24 @@ declare const planner: Agent
 const Research = workspace.folder('research', { description: 'Research notes', minFiles: 1 })
 
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
-	const story = await companyJira.collect(parameters.key)
-	await companyJira.transition(story, 'In Progress')
+	const story = await companyAtlassian.jira.collect(parameters.key)
+	await companyAtlassian.jira.transition(story, 'In Progress')
 
 	await planner.loop`
-		Research ${story}. Find related issues with ${companyJira.search} and read them with ${companyJira.dump}.
-		Look for the team's guidelines with ${companyWiki.search} and read them with ${companyWiki.dump}.
+		Research ${story}. Find related issues with ${companyAtlassian.jira.search} and read them with ${companyAtlassian.jira.dump}.
+		Look for the team's guidelines with ${companyAtlassian.confluence.search} and read them with ${companyAtlassian.confluence.dump}.
 		Write your findings in ${Research}, then ${succeed(Research)}.
 	`
 
-	await companyJira.comment(story, 'Research is done, planning next.', { key: 'progress' })
+	await companyAtlassian.jira.comment(story, 'Research is done, planning next.', { key: 'progress' })
 })
 ```
 
-An issue or a page remembers the site it came from, and the connection of another site refuses it, so two Jiras in one workflow never mix. Two connections' tools can't share one loop, as they have the same names.
+An issue or a page remembers the site it came from, and the connection of another site refuses it.
 
 ### Jira
 
-Each function below is one of a connection's, written here as `companyJira` or `companyWiki`.
+Each function below is one of the connection's, `companyAtlassian.jira` or `companyAtlassian.confluence`.
 
 `JiraIssueParameters` is what a workflow on one issue takes, `{ key }`, where `jira.key` is an issue key such as `PROJ-123`; a workflow that takes more declares `{ ...JiraIssueParameters, reviewer: z.string() }`.
 
@@ -106,7 +93,7 @@ Each takes an issue by its key or as `collect` gave it.
 - `dump` is the same for agents.
 - `search` is a tool, and a function for code: it takes the words to look for, a space key to look in and a `limit` (default 20, at most 50), and answers with ids, titles, spaces, URLs and excerpts.
 
-Confluence is read through REST API v1, which Cloud and Data Center share; on Cloud it's under `/wiki`, which the connector adds to the site.
+Confluence is read through REST API v1, under `/wiki` on its site, which the connector adds.
 
 ### Webhooks
 
@@ -115,12 +102,12 @@ Confluence is read through REST API v1, which Cloud and Data Center share; on Cl
 ```ts
 import { jira } from '@mesh-flow/atlassian/hooks'
 import { defineMeshFlow, image, userTrigger } from '@mesh-flow/core'
-import { companyJira } from './atlassian/sites.mts'
+import { companyAtlassian } from './atlassian/sites.mts'
 import { develop } from './workflows/develop.mts'
 
 // The webhooks of the Jira the workflows connect to.
 const jiraHooks = jira.connect({
-	url: companyJira.url,
+	url: companyAtlassian.jira.url,
 })
 
 export default defineMeshFlow({
@@ -145,7 +132,7 @@ On Data Center, a webhook has a secret, and so a signature, only on recent versi
 
 ## The host half
 
-`@mesh-flow/atlassian/host` is what the engine loads: `connector`, with the host halves of every tool, and `atlassianHostTools` for a test that points them at a fake. Each call names its site, which has to be one the run's app connects to, and takes that site's credentials: `credentialNamesOf('https://jira.example.com')` names them.
+`@mesh-flow/atlassian/host` is what the engine loads: `connector`, with the host halves of every tool, and `atlassianHostTools` for a test that points them at a fake. Each call names its site, which has to be one the run's app connects to, and takes the Atlassian account's credentials: `credentialNamesOf('https://example.atlassian.net')` names them.
 
 ```ts
 import { atlassianHostTools, defaultFetchRetry } from '@mesh-flow/atlassian/host'

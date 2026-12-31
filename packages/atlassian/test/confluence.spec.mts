@@ -1,16 +1,16 @@
 import { readFile } from 'node:fs/promises'
 import { toPrompt } from '@mesh-flow/core'
 import { expect, test } from 'vitest'
-import { confluence } from '../src/_module/atlassian.mts'
+import { atlassian } from '../src/_module/atlassian.mts'
 import { rita } from './support/fake-atlassian.mts'
 import { runOnFake, type Arrangement } from './support/run-on-fake.mts'
 
 /** The Cloud Confluence the page is on. */
-const cloudWiki = confluence.connect({ url: 'https://example.atlassian.net' })
+const cloudWiki = atlassian.cloud({ confluence: 'https://example.atlassian.net' }).confluence
 
 const settings = {
-	'atlassian/example.atlassian.net/email': 'bot@example.com',
-	'atlassian/example.atlassian.net/token': 'cloud-token',
+	'atlassian/cloud/email': 'bot@example.com',
+	'atlassian/cloud/token': 'cloud-token',
 }
 
 const html = [

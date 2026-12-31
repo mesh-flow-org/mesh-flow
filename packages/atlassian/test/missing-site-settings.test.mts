@@ -8,19 +8,19 @@ function readerWith(values: Readonly<Record<string, string>>): CredentialReader 
 	return { get: async (name) => values[name] }
 }
 
-/** The sites of an app with Jira on Data Center and Confluence on Cloud. */
-const sites = [{ url: 'https://jira.example.com' }, { url: 'https://example.atlassian.net' }]
+/** The sites of an app with Jira on Data Center and Confluence on two Cloud sites. */
+const sites = [{ url: 'https://jira.example.com' }, { url: 'https://example.atlassian.net' }, { url: 'https://example-wiki.atlassian.net' }]
 
 describe('missingSiteSettings', () => {
-	test("asks for a Data Center site's token and a Cloud site's email and token", async ({ abortSignal }) => {
+	test("asks for a Data Center site's token, and once for the Atlassian account of the Cloud sites", async ({ abortSignal }) => {
 		// Act
 		const missing = await missingSiteSettings(readerWith({}), sites, abortSignal)
 
 		// Assert
 		expect(missing.map(({ fix }) => fix)).toEqual([
 			{ kind: 'credential', name: 'atlassian/jira.example.com/token' },
-			{ kind: 'credential', name: 'atlassian/example.atlassian.net/email', example: 'bot@example.com' },
-			{ kind: 'credential', name: 'atlassian/example.atlassian.net/token' },
+			{ kind: 'credential', name: 'atlassian/cloud/email', example: 'bot@example.com' },
+			{ kind: 'credential', name: 'atlassian/cloud/token' },
 		])
 	})
 
@@ -28,8 +28,8 @@ describe('missingSiteSettings', () => {
 		// Arrange
 		const credentials = readerWith({
 			'atlassian/jira.example.com/token': 'jira-token',
-			'atlassian/example.atlassian.net/email': 'bot@example.com',
-			'atlassian/example.atlassian.net/token': 'cloud-token',
+			'atlassian/cloud/email': 'bot@example.com',
+			'atlassian/cloud/token': 'cloud-token',
 		})
 
 		// Act

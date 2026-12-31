@@ -1,13 +1,13 @@
 import { atlassianConnector, isCloud, siteKey } from '../site.mts'
 
 /**
- * The names of a site's credentials in the gateway's credential store, under its host and path,
- * so each only ever goes to its own site:
+ * The names of a site's credentials in the gateway's credential store:
  *
- * - `atlassian/<site>/token`: on Data Center a personal access token, on Cloud an API token;
- * - `atlassian/<site>/email`: on Cloud only, the email of the account the API token is of.
- *
- * Jira and Confluence on one Cloud site share them; on Data Center each product's site has its own.
+ * - On Atlassian Cloud, the account's, which every Cloud site the app connects to shares, as one
+ *   Atlassian account signs in to all of them: `atlassian/cloud/email`, the account's email, and
+ *   `atlassian/cloud/token`, an API token of that account.
+ * - On Data Center, the site's own, under its host and path, so it only ever goes to that site:
+ *   `atlassian/<site>/token`, a personal access token.
  *
  * @param site - The site's URL, such as `https://jira.example.com` or `https://example.atlassian.net`.
  * @returns The names, with `email` only for a Cloud site.
@@ -17,13 +17,16 @@ import { atlassianConnector, isCloud, siteKey } from '../site.mts'
  * const dataCenter = credentialNamesOf('https://wiki.example.com')
  * // { token: 'atlassian/wiki.example.com/token' }
  * const cloud = credentialNamesOf('https://example.atlassian.net')
- * // { token: 'atlassian/example.atlassian.net/token', email: 'atlassian/example.atlassian.net/email' }
+ * // { token: 'atlassian/cloud/token', email: 'atlassian/cloud/email' }
  * ```
  */
 export function credentialNamesOf(site: string): Readonly<{ token: string; email?: string }> {
-	const prefix = `${atlassianConnector}/${siteKey(site)}`
-	return Object.freeze({ token: `${prefix}/token`, ...(isCloud(site) ? { email: `${prefix}/email` } : {}) })
+	if (isCloud(site)) return cloudCredentialNames
+	return Object.freeze({ token: `${atlassianConnector}/${siteKey(site)}/token` })
 }
+
+/** The Atlassian Cloud account's credentials, which every Cloud site shares. */
+const cloudCredentialNames = Object.freeze({ email: `${atlassianConnector}/cloud/email`, token: `${atlassianConnector}/cloud/token` })
 
 /** What a Cloud account's email looks like. */
 export const exampleCloudEmail = 'bot@example.com'

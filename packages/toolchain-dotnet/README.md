@@ -22,14 +22,14 @@ import { JiraIssueParameters } from '@mesh-flow/atlassian'
 import { verify, workflow, type Agent } from '@mesh-flow/core'
 import { gitlab } from '@mesh-flow/gitlab'
 import { dotnet } from '@mesh-flow/toolchain-dotnet'
-import { companyJira } from '../atlassian/sites.mts'
+import { companyAtlassian } from '../atlassian/sites.mts'
 
 // The workflow repository's own agent: packages ship none.
 declare const developer: Agent
 
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
 	await dotnet.requireSdk()
-	const story = await companyJira.collect(parameters.key)
+	const story = await companyAtlassian.jira.collect(parameters.key)
 	const repository = await gitlab.public.checkout({ repository: 'team/backend/api', branch: `feature/${story.key}` })
 	await dotnet.updatePackages(repository, [{ name: 'Team.Contracts', version: '2.4.0' }])
 	const dependencies = await dotnet.installDependencies(repository)

@@ -85,10 +85,10 @@ run gets started is in the entry file ([Triggers](#triggers)).
 
 ```ts
 export const develop = workflow('develop', { key: jira.key }, async ({ parameters }) => {
-    const story = await companyJira.collect(parameters.key);
+    const story = await companyAtlassian.jira.collect(parameters.key);
 
     const research = await planner.loop`
-        Research ${story}. Find related issues with ${companyJira.search} and read them with ${companyJira.dump}.
+        Research ${story}. Find related issues with ${companyAtlassian.jira.search} and read them with ${companyAtlassian.jira.dump}.
         Write your findings as Markdown in ${Research}, then ${succeed(Research)}.
     `;
 
@@ -205,9 +205,9 @@ and interpolate the result instead. It saves a model turn and makes the input vi
 This works because a tool is also a function:
 
 ```ts
-const related = await companyJira.search({ jql: `text ~ "${story.summary}"` });
+const related = await companyAtlassian.jira.search({ jql: `text ~ "${story.summary}"` });
 const research = await planner.loop`
-    Research ${story}. These issues look related: ${related}. Read them with ${companyJira.dump}.
+    Research ${story}. These issues look related: ${related}. Read them with ${companyAtlassian.jira.dump}.
     ...
 `;
 ```
@@ -217,8 +217,8 @@ const research = await planner.loop`
 Packages export three kinds of things, and nothing else (`companyGitlab` is a connection the
 workflow repository makes with `gitlab.connect`):
 
-- **Functions** for code: `companyJira.collect`, `companyGitlab.openMergeRequest`, `dotnet.updatePackages`.
-- **Tools** for agents: `companyJira.search`, `companyGitlab.searchRepositories`, `companyGitlab.push(repository)`.
+- **Functions** for code: `companyAtlassian.jira.collect`, `companyGitlab.openMergeRequest`, `dotnet.updatePackages`.
+- **Tools** for agents: `companyAtlassian.jira.search`, `companyGitlab.searchRepositories`, `companyGitlab.push(repository)`.
   Every tool is also callable as a function. A tool validates its own arguments, retries its own
   transient failures and caps its own output ([Context](#context)).
 - **Checks** for `verify`: `dotnet.testsPass(repository)`, `codeReview(reviewer, repository, plan)`,
@@ -534,8 +534,8 @@ export const aws = connector({
   description lists the site (`connectorSite` in `@mesh-flow/core`). The engine asks for each
   site's own credential or sign-in, a run's host tools reach only the sites its app lists, and a
   credential is only ever sent to its own site. One workflow can reach several sites of one
-  connector, or Jira and Confluence on sites of their own (`jira.connect({ url })`,
-  `confluence.connect({ url })`). A site declared with an OAuth client ID (`gitlab.connect({ url, clientId })`) signs
+  connector, or Jira and Confluence on Cloud sites of their own
+  (`atlassian.cloud({ jira, confluence })`, one Atlassian account for both). A site declared with an OAuth client ID (`gitlab.connect({ url, clientId })`) signs
   in instead of taking a token: one sign-in and one session per site, like AWS's, so a run that
   finds no session waits for the user, and `mesh-flow login <connector> <site>` and the UI show
   one row per site. A site of the connector's own that the app doesn't declare, such as

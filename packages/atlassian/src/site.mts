@@ -26,7 +26,8 @@ export const cloudConfluencePath = '/wiki'
 /**
  * Whether `site` is on Atlassian Cloud, by its host: every Cloud site is at `<name>.atlassian.net`,
  * and its REST API only answers there, also when the site has a custom domain. Any other site is
- * Data Center.
+ * Data Center. A Cloud site is where the Atlassian account's credentials may go, so a custom
+ * domain never gets them.
  */
 export function isCloud(site: string): boolean {
 	return new URL(site).hostname.endsWith(cloudDomain)
@@ -51,8 +52,8 @@ const replacement = '_'
 
 /**
  * A site's URL as a name: its host, with `_` for the `:` before a port, and its path, such as
- * `jira.example.com` or `example.com_8443/confluence`. The site's credentials go under it, so two
- * sites never share one.
+ * `jira.example.com` or `example.com_8443/confluence`. A Data Center site's token goes under it,
+ * so two sites never share one.
  */
 export function siteKey(site: string): string {
 	const { host, pathname } = new URL(site)

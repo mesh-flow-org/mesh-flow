@@ -4,7 +4,7 @@ import { pageIdOn, type PageReference } from './page/page-reference.mts'
 import { atlassianConnector, atlassianSite } from './site.mts'
 
 /**
- * One Confluence, as workflow code reaches it: `confluence.connect({ url })`. Everything a workflow
+ * One Confluence, as workflow code reaches it: `atlassian.cloud({ confluence })`. Everything a workflow
  * reads there goes through it, and a page it collected remembers its Confluence: handing one to the
  * connection of another Confluence throws. Its host tools only reach this site, with this site's
  * own credentials. Two connections' tools can't share one loop, as they have the same names.
@@ -38,14 +38,14 @@ export interface ConfluenceConnection {
 	 *
 	 * @example From code
 	 * ```ts
-	 * const guidelines = await companyWiki.collect('https://wiki.example.com/spaces/TEAM/pages/12345/Guidelines')
+	 * const guidelines = await companyAtlassian.confluence.collect('https://wiki.example.com/spaces/TEAM/pages/12345/Guidelines')
 	 * const version = String(guidelines.version)
-	 * await companyJira.comment(story, `Follows [${guidelines.title}](${guidelines.url}), version ${version}.`, { key: 'guidelines' })
+	 * await companyAtlassian.jira.comment(story, `Follows [${guidelines.title}](${guidelines.url}), version ${version}.`, { key: 'guidelines' })
 	 * ```
 	 *
 	 * @example In a prompt
 	 * ```ts
-	 * const guidelines = await companyWiki.collect('12345')
+	 * const guidelines = await companyAtlassian.confluence.collect('12345')
 	 * await developer.loop`Implement ${story} in ${repository}. Follow ${guidelines} while you work.`
 	 * ```
 	 */
@@ -63,12 +63,12 @@ export interface ConfluenceConnection {
 	 *
 	 * @example From code
 	 * ```ts
-	 * const { path } = await companyWiki.dump({ page: '12345' })
+	 * const { path } = await companyAtlassian.confluence.dump({ page: '12345' })
 	 * ```
 	 *
 	 * @example For an agent
 	 * ```ts
-	 * await researcher.loop`Research ${story}. Read the pages it links to with ${companyWiki.dump}.`
+	 * await researcher.loop`Research ${story}. Read the pages it links to with ${companyAtlassian.confluence.dump}.`
 	 * ```
 	 */
 	readonly dump: Tool<{ page: string }, { path: string }>
@@ -86,55 +86,21 @@ export interface ConfluenceConnection {
 	 *
 	 * @example From code
 	 * ```ts
-	 * const { pages } = await companyWiki.search({ text: 'release process', space: 'TEAM', limit: 5 })
+	 * const { pages } = await companyAtlassian.confluence.search({ text: 'release process', space: 'TEAM', limit: 5 })
 	 * const [first] = pages
-	 * const releaseProcess = first === undefined ? undefined : await companyWiki.collect(first)
+	 * const releaseProcess = first === undefined ? undefined : await companyAtlassian.confluence.collect(first)
 	 * ```
 	 *
 	 * @example For an agent
 	 * ```ts
-	 * await researcher.loop`Research ${story}. Find the team's guidelines with ${companyWiki.search} and read them with ${companyWiki.dump}.`
+	 * await researcher.loop`Research ${story}. Find the team's guidelines with ${companyAtlassian.confluence.search} and read them with ${companyAtlassian.confluence.dump}.`
 	 * ```
 	 */
 	readonly search: Tool<PageSearchInput, PageSearchOutput>
 }
 
-/** Which Confluence {@link connect} reaches. */
-export interface ConfluenceConnectOptions {
-	/**
-	 * Where the Confluence is: an Atlassian Cloud site, such as `https://example.atlassian.net`, with
-	 * or without `/wiki`, or a Data Center site, such as `https://wiki.example.com`, with its context
-	 * path if it has one, such as `https://example.com/confluence`. A Cloud site with a custom domain
-	 * is still reached at its `atlassian.net` address, as Atlassian's REST API only answers there.
-	 */
-	readonly url: string
-}
-
-/**
- * Connects workflow code to the Confluence at `options.url`: what a workflow reads there goes
- * through the connection it gives. The URL is config in code, not a setting: the app's build lists
- * it, and a run's host tools reach this site and the others the app connects to, and no other. A
- * site at `<name>.atlassian.net` is Atlassian Cloud, which signs in with an email and API token,
- * the same as Jira on that site; any other is Data Center, which signs in with a personal access
- * token. `mesh-flow deploy` and the UI ask for them. Connect once, in a module of the workflow
- * repository's own, and import the connection where a workflow uses it.
- *
- * @param options - The Confluence's URL.
- * @returns The connection.
- * @throws When `options.url` isn't an https URL of a site (or http on this machine), and when a
- * Cloud site's URL has a path other than `/wiki`.
- *
- * @example
- * ```ts
- * // sites/atlassian.mts
- * import { confluence } from '@mesh-flow/atlassian'
- *
- * export const companyWiki = confluence.connect({
- * 	url: 'https://wiki.example.com',
- * })
- * ```
- */
-export function connect({ url }: ConfluenceConnectOptions): ConfluenceConnection {
+/** The connection to the Confluence at `url`, declared as a site of the app: see `atlassian.cloud`. */
+export function confluenceConnection(url: string): ConfluenceConnection {
 	const site = connectorSite(atlassianConnector, atlassianSite('confluence', url)).url
 	const idOf = (page: PageReference) => pageIdOn(site, page)
 	return Object.freeze<ConfluenceConnection>({

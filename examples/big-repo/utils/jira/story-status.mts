@@ -2,7 +2,7 @@
  * How the `develop` workflow moves a story along on the team's board, as a run gets further.
  */
 import type { JiraIssue } from '@mesh-flow/atlassian'
-import { companyJira } from '../../atlassian/sites.mts'
+import { companyAtlassian } from '../../atlassian/sites.mts'
 
 /** The statuses a run moves a story through, in their order. */
 const storyStatuses = ['In Progress', 'In Review', 'Done'] as const
@@ -20,7 +20,7 @@ function sameStatus(one: string, other: string): boolean {
  * by its key, `new`, which no language renames.
  */
 async function isToDo(story: JiraIssue): Promise<boolean> {
-	const { issues } = await companyJira.search({ jql: `key = ${story.key} AND statusCategory = new`, limit: 1 })
+	const { issues } = await companyAtlassian.jira.search({ jql: `key = ${story.key} AND statusCategory = new`, limit: 1 })
 	return issues.length > 0
 }
 
@@ -34,10 +34,10 @@ async function isToDo(story: JiraIssue): Promise<boolean> {
  */
 export async function moveOn(story: JiraIssue, status: StoryStatus): Promise<void> {
 	// A search reads the status alone, and leaves the story's file in the workspace as it is.
-	const { issues } = await companyJira.search({ jql: `key = ${story.key}`, limit: 1 })
+	const { issues } = await companyAtlassian.jira.search({ jql: `key = ${story.key}`, limit: 1 })
 	const currentStatus = issues[0]?.status
 	if (currentStatus === undefined) throw new Error(`Jira finds no story ${story.key}.`)
 	const reached = storyStatuses.findIndex((known) => sameStatus(known, currentStatus))
 	const behind = reached === -1 ? await isToDo(story) : reached < storyStatuses.indexOf(status)
-	if (behind) await companyJira.transition(story, status)
+	if (behind) await companyAtlassian.jira.transition(story, status)
 }

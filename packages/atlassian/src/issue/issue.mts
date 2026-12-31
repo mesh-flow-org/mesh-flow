@@ -14,7 +14,7 @@ import { issueMarkdownOf } from './markdown.mts'
  * @example A workflow parameter
  * ```ts
  * export const develop = workflow('develop', { key: jira.key }, async ({ parameters }) => {
- * 	const story = await companyJira.collect(parameters.key)
+ * 	const story = await companyAtlassian.jira.collect(parameters.key)
  * })
  * ```
  *
@@ -36,10 +36,10 @@ export const key = IssueKey
  * import { JiraIssueParameters } from '@mesh-flow/atlassian'
  * import { workflow } from '@mesh-flow/core'
  * import { z } from 'zod'
- * import { companyJira } from '../sites/atlassian.mts'
+ * import { companyAtlassian } from '../atlassian/sites.mts'
  *
  * export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
- * 	const story = await companyJira.collect(parameters.key)
+ * 	const story = await companyAtlassian.jira.collect(parameters.key)
  * })
  *
  * export const estimate = workflow('estimate', { ...JiraIssueParameters, team: z.string().optional() }, async ({ parameters }) => {

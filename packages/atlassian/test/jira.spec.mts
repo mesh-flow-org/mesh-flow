@@ -1,16 +1,16 @@
 import { readFile } from 'node:fs/promises'
 import { toPrompt } from '@mesh-flow/core'
 import { expect, test } from 'vitest'
-import { jira } from '../src/_module/atlassian.mts'
+import { atlassian } from '../src/_module/atlassian.mts'
 import { fakeIssue, pngSignature, rita } from './support/fake-atlassian.mts'
 import { runOnFake, type Arrangement } from './support/run-on-fake.mts'
 
 /** The Cloud Jira the issue is on. */
-const cloudJira = jira.connect({ url: 'https://example.atlassian.net' })
+const cloudJira = atlassian.cloud({ jira: 'https://example.atlassian.net' }).jira
 
 const settings = {
-	'atlassian/example.atlassian.net/email': 'bot@example.com',
-	'atlassian/example.atlassian.net/token': 'cloud-token',
+	'atlassian/cloud/email': 'bot@example.com',
+	'atlassian/cloud/token': 'cloud-token',
 }
 
 /** An attachment that isn't an image, so it stays on the site. */

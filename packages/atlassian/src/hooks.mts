@@ -19,10 +19,10 @@ export const deliveryHeader = 'x-atlassian-webhook-identifier'
  * import { webhook } from '@mesh-flow/core'
  * import { triage } from './workflows/triage.mts'
  *
- * const companyJira = jira.connect({
- * 	url: 'https://jira.example.com',
+ * const jiraHooks = jira.connect({
+ * 	url: 'https://example.atlassian.net',
  * })
- * const created = companyJira.issueCreated.transform((event) => ({ key: event.issue.key }))
+ * const created = jiraHooks.issueCreated.transform((event) => ({ key: event.issue.key }))
  * export const onCreated = webhook(triage, created, { name: 'triage-new', ...jira.triggerOptions })
  * ```
  */
@@ -106,7 +106,7 @@ function labelsIn(text: string | null): string[] {
  *
  * @example
  * ```ts
- * const labeledUrgent = companyJira.issueUpdated
+ * const labeledUrgent = jiraHooks.issueUpdated
  * 	.refine((event) => jira.addsLabel(event, 'urgent'))
  * 	.transform((event) => ({ key: event.issue.key }))
  * ```
@@ -140,7 +140,7 @@ export interface JiraHooks {
 	 *
 	 * @example
 	 * ```ts
-	 * const created = companyJira.issueCreated.transform((event) => ({ key: event.issue.key }))
+	 * const created = jiraHooks.issueCreated.transform((event) => ({ key: event.issue.key }))
 	 * webhook(triage, created, { name: 'triage-new', ...jira.triggerOptions })
 	 * ```
 	 */
@@ -154,7 +154,7 @@ export interface JiraHooks {
 	 *
 	 * @example A trigger on a move to a status
 	 * ```ts
-	 * const movedToReview = companyJira.issueUpdated
+	 * const movedToReview = jiraHooks.issueUpdated
 	 * 	.refine((event) => event.changelog.items.some((item) => item.field === 'status' && item.toString === 'In Review'))
 	 * 	.transform((event) => ({ key: event.issue.key }))
 	 * webhook(review, movedToReview, { name: 'review-on-status', ...jira.triggerOptions })
@@ -169,7 +169,7 @@ export interface JiraHooks {
 	 *
 	 * @example
 	 * ```ts
-	 * const commented = companyJira.commentCreated.transform((event) => ({ key: event.issue.key }))
+	 * const commented = jiraHooks.commentCreated.transform((event) => ({ key: event.issue.key }))
 	 * webhook(answer, commented, { name: 'answer-on-comment', ...jira.triggerOptions })
 	 * ```
 	 */
@@ -198,28 +198,28 @@ export interface JiraHooks {
 	 * import { defineMeshFlow, image, userTrigger } from '@mesh-flow/core'
 	 * import { develop } from './workflows/develop.mts'
 	 *
-	 * const companyJira = jira.connect({
-	 * 	url: 'https://jira.example.com',
+	 * const jiraHooks = jira.connect({
+	 * 	url: 'https://example.atlassian.net',
 	 * })
 	 *
 	 * export default defineMeshFlow({
 	 * 	sandbox: image({ name: 'node:26-bookworm' }),
-	 * 	workflows: [userTrigger(develop), companyJira.onIssueLabeled(develop, 'ai-develop')],
+	 * 	workflows: [userTrigger(develop), jiraHooks.onIssueLabeled(develop, 'ai-develop')],
 	 * })
 	 * ```
 	 */
 	readonly onIssueLabeled: <Shape extends z.ZodRawShape>(workflow: TakesJiraIssue<Shape>, label: string) => WebhookTrigger
 }
 
-/** Which Jira {@link connect} gives the events of: as `jira.connect` in `@mesh-flow/atlassian` takes it, so one value serves both. */
+/** Which Jira {@link connect} gives the events of: the same URL as `jira` in `atlassian.cloud`, such as `companyAtlassian.jira.url`. */
 export interface JiraHooksOptions {
-	/** Where the Jira is, such as `https://jira.example.com` or `https://example.atlassian.net`. */
+	/** Where the Jira is, such as `https://example.atlassian.net`. */
 	readonly url: string
 }
 
 /**
  * The webhook events of the Jira at `options.url`, the same Jira its workflows connect to with
- * `jira.connect` in `@mesh-flow/atlassian`.
+ * `atlassian.cloud({ jira })` in `@mesh-flow/atlassian`.
  *
  * @param options - `url`: where the Jira is.
  * @returns The events, each a zod schema for a `webhook` trigger, and `onIssueLabeled`.
@@ -232,15 +232,15 @@ export interface JiraHooksOptions {
  * import { webhook } from '@mesh-flow/core'
  * import { triage } from './workflows/triage.mts'
  *
- * const companyJira = jira.connect({
- * 	url: 'https://jira.example.com',
+ * const jiraHooks = jira.connect({
+ * 	url: 'https://example.atlassian.net',
  * })
- * const created = companyJira.issueCreated.transform((event) => ({ key: event.issue.key }))
+ * const created = jiraHooks.issueCreated.transform((event) => ({ key: event.issue.key }))
  * export const onCreated = webhook(triage, created, { name: 'triage-new', ...jira.triggerOptions })
  * ```
  */
 export function connect({ url }: JiraHooksOptions): JiraHooks {
-	// One way of writing a site, as `jira.connect` keeps it, so the two agree on which Jira it is.
+	// One way of writing a site, as the connection keeps it, so the two agree on which Jira it is.
 	const site = atlassianSite('jira', url)
 	const issue = issueOn(site)
 	const updated = issueUpdated(issue)

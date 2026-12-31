@@ -4,8 +4,9 @@ import { toPrompt } from '@mesh-flow/core'
 import { duration } from '@mesh-flow/duration'
 import { describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
-import { confluence, jira } from '../src/_module/atlassian.mts'
-import type { JiraConnection } from '../src/jira-connection.mts'
+import { atlassian } from '../src/_module/atlassian.mts'
+import { confluenceConnection } from '../src/confluence-connection.mts'
+import { jiraConnection, type JiraConnection } from '../src/jira-connection.mts'
 import { atlassianHostTools } from '../src/_module/host.mts'
 import { stubs } from '../src/stubs.mts'
 import { maxImageBytes, maxImageBytesPerIssue } from '../src/host/jira/attachments.mts'
@@ -14,18 +15,22 @@ import { fakeAtlassian, fakeIssue, pngSignature, type FakeAtlassian, type FakeRe
 import { quickRetry, runOnFake, type Arrangement } from './support/run-on-fake.mts'
 import { runOnGateway, testGateway } from '@mesh-flow/connector-test-support'
 
-/** The Jira of the Cloud site, which the tests of another site's issue compare with. */
-const cloudJira = jira.connect({ url: 'https://example.atlassian.net' })
+/** The organization's Jira and Confluence on one Cloud site. */
+const cloudAtlassian = atlassian.cloud({
+	jira: 'https://example.atlassian.net',
+	confluence: 'https://example.atlassian.net',
+})
+const cloudJira = cloudAtlassian.jira
 
 const deployments = [
 	{
 		deployment: 'Cloud',
 		settings: {
-			'atlassian/example.atlassian.net/email': 'bot@example.com',
-			'atlassian/example.atlassian.net/token': 'cloud-token',
+			'atlassian/cloud/email': 'bot@example.com',
+			'atlassian/cloud/token': 'cloud-token',
 		},
 		companyJira: cloudJira,
-		companyWiki: confluence.connect({ url: 'https://example.atlassian.net' }),
+		companyWiki: cloudAtlassian.confluence,
 		jiraUrl: 'https://example.atlassian.net',
 		jiraApi: '/rest/api/3',
 		confluenceApi: '/wiki/rest/api',
@@ -40,8 +45,9 @@ const deployments = [
 			'atlassian/jira.example.com/token': 'jira-pat',
 			'atlassian/wiki.example.com/token': 'wiki-pat',
 		},
-		companyJira: jira.connect({ url: 'https://jira.example.com/' }),
-		companyWiki: confluence.connect({ url: 'https://wiki.example.com' }),
+		// Data Center has no public connection yet; the host still speaks to it, reached here as a connection would.
+		companyJira: jiraConnection('https://jira.example.com/'),
+		companyWiki: confluenceConnection('https://wiki.example.com'),
 		jiraUrl: 'https://jira.example.com',
 		jiraApi: '/rest/api/2',
 		confluenceApi: '/rest/api',
@@ -587,7 +593,7 @@ describe('sites', () => {
 			deployment: 'Cloud',
 			connection: cloudJira,
 			message:
-				'There is no Jira sign-in for https://example.atlassian.net. Set `mesh-flow credential set atlassian/example.atlassian.net/email` and `mesh-flow credential set atlassian/example.atlassian.net/token`.',
+				'There is no Jira sign-in for https://example.atlassian.net. Set `mesh-flow credential set atlassian/cloud/email` and `mesh-flow credential set atlassian/cloud/token`.',
 		},
 		{
 			deployment: 'Data Center',
@@ -654,10 +660,10 @@ describe('sites', () => {
 		{ site: 'a Data Center site under a context path', url: 'https://example.com/confluence/', path: '/confluence/rest/api/content/12345' },
 	])('$site keeps its path once', async ({ url, path: expected }) => {
 		// Arrange
-		const wiki = confluence.connect({ url })
+		const wiki = confluenceConnection(url)
 		const settings = {
-			'atlassian/example.atlassian.net/email': 'bot@example.com',
-			'atlassian/example.atlassian.net/token': 'token',
+			'atlassian/cloud/email': 'bot@example.com',
+			'atlassian/cloud/token': 'token',
 			'atlassian/example.com/confluence/token': 'token',
 		}
 		const arrangement: Arrangement = { pages: [{ id: '12345', title: 'Guidelines', space: 'TEAM', html: '<p>Hi</p>', version: 1 }] }
@@ -669,12 +675,61 @@ describe('sites', () => {
 		expect(fake.requests[0]?.path).toBe(expected)
 	})
 
+	test('Jira and Confluence on Cloud sites of their own share the Atlassian account', async () => {
+		// Arrange
+		const organization = atlassian.cloud({
+			jira: 'https://example.atlassian.net',
+			confluence: 'https://example-wiki.atlassian.net',
+		})
+		const arrangement: Arrangement = {
+			issues: [fakeIssue({ key: 'PROJ-7' })],
+			pages: [{ id: '12345', title: 'Guidelines', space: 'TEAM', html: '<p>Hi</p>', version: 1 }],
+		}
+		const hosts: string[] = []
+		const fake = fakeAtlassian()
+		for (const issue of arrangement.issues ?? []) fake.issues.set(issue.key, issue)
+		for (const page of arrangement.pages ?? []) fake.pages.set(page.id, page)
+		const send: typeof fetch = async (input, init) => {
+			hosts.push(new URL(input instanceof Request ? input.url : input).host)
+			return fake.fetch(input, init)
+		}
+		const gateway = await testGateway(atlassianHostTools({ fetch: send }), deployments[0].settings)
+
+		// Act
+		const started = await runOnGateway(gateway, async () => {
+			const story = await organization.jira.collect('PROJ-7')
+			const page = await organization.confluence.collect('12345')
+			return { story, page }
+		})
+		const { story, page } = await started.result
+
+		// Assert
+		expect(hosts).toEqual(['example.atlassian.net', 'example-wiki.atlassian.net'])
+		expect(fake.requests.map(({ path: requested, authorization }) => [requested, authorization])).toEqual([
+			['/rest/api/3/issue/PROJ-7', deployments[0].authorization],
+			['/wiki/rest/api/content/12345', deployments[0].authorization],
+		])
+		expect(story.url).toBe('https://example.atlassian.net/browse/PROJ-7')
+		expect(page.url).toBe('https://example-wiki.atlassian.net/wiki/spaces/TEAM/pages/12345')
+	})
+
+	test('a custom domain is refused for Cloud, as its REST API only answers on atlassian.net', () => {
+		// Arrange
+		const url = 'https://wiki.example.com'
+
+		// Act
+		const connect = () => atlassian.cloud({ confluence: url })
+
+		// Assert
+		expect(connect).toThrow("https://wiki.example.com isn't an Atlassian Cloud site. Use Confluence's <name>.atlassian.net address")
+	})
+
 	test('a Cloud site with a path of its own is refused', () => {
 		// Arrange
 		const url = 'https://example.atlassian.net/jira'
 
 		// Act
-		const connect = () => jira.connect({ url })
+		const connect = () => atlassian.cloud({ jira: url })
 
 		// Assert
 		expect(connect).toThrow('https://example.atlassian.net/jira is an Atlassian Cloud site with a path')

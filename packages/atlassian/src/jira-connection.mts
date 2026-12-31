@@ -6,7 +6,7 @@ import type { IssueKey } from './tools/issue-key.mts'
 import type { PostedComment } from './tools/issue-tools.mts'
 
 /**
- * One Jira, as workflow code reaches it: `jira.connect({ url })`. Everything a workflow does on that
+ * One Jira, as workflow code reaches it: `atlassian.cloud({ jira })`. Everything a workflow does on that
  * Jira goes through it, and an issue it collected remembers its Jira: handing one to the
  * connection of another Jira throws. Its host tools only reach this site, with this site's own
  * credentials. Two connections' tools can't share one loop, as they have the same names.
@@ -41,15 +41,15 @@ export interface JiraConnection {
 	 *
 	 * @example From code
 	 * ```ts
-	 * const story = await companyJira.collect(parameters.key)
+	 * const story = await companyAtlassian.jira.collect(parameters.key)
 	 * if (story.labels.includes('blocked')) return
 	 * const linked = story.links.filter((link) => link.relation === 'is blocked by' && link.status !== 'Done')
-	 * if (linked.length > 0) await companyJira.comment(story, `Waiting on ${linked.map((link) => link.key).join(', ')}.`)
+	 * if (linked.length > 0) await companyAtlassian.jira.comment(story, `Waiting on ${linked.map((link) => link.key).join(', ')}.`)
 	 * ```
 	 *
 	 * @example In a prompt
 	 * ```ts
-	 * const story = await companyJira.collect(parameters.key)
+	 * const story = await companyAtlassian.jira.collect(parameters.key)
 	 * const research = await researcher.loop`Research ${story}, then hand in with ${succeed(Research)}.`
 	 * ```
 	 */
@@ -66,12 +66,12 @@ export interface JiraConnection {
 	 *
 	 * @example From code
 	 * ```ts
-	 * const { path } = await companyJira.dump({ key: 'PROJ-123' })
+	 * const { path } = await companyAtlassian.jira.dump({ key: 'PROJ-123' })
 	 * ```
 	 *
 	 * @example For an agent
 	 * ```ts
-	 * await researcher.loop`Research ${story}. Find related issues with ${companyJira.search} and read the ones that matter with ${companyJira.dump}.`
+	 * await researcher.loop`Research ${story}. Find related issues with ${companyAtlassian.jira.search} and read the ones that matter with ${companyAtlassian.jira.dump}.`
 	 * ```
 	 */
 	readonly dump: Tool<{ key: IssueKey }, { path: string }>
@@ -90,14 +90,14 @@ export interface JiraConnection {
 	 * @example From code
 	 * ```ts
 	 * const limit = 50
-	 * const { issues, more } = await companyJira.search({ jql: `parent = ${story.key} AND statusCategory != Done`, limit })
-	 * for (const subtask of issues) await companyJira.transition(subtask, 'In Progress')
-	 * if (more) await companyJira.comment(story, `More than ${String(limit)} open subtasks: the rest wait for the next run.`, { key: 'subtasks' })
+	 * const { issues, more } = await companyAtlassian.jira.search({ jql: `parent = ${story.key} AND statusCategory != Done`, limit })
+	 * for (const subtask of issues) await companyAtlassian.jira.transition(subtask, 'In Progress')
+	 * if (more) await companyAtlassian.jira.comment(story, `More than ${String(limit)} open subtasks: the rest wait for the next run.`, { key: 'subtasks' })
 	 * ```
 	 *
 	 * @example For an agent
 	 * ```ts
-	 * await researcher.loop`Research ${story}. Find related issues with ${companyJira.search} and read them with ${companyJira.dump}.`
+	 * await researcher.loop`Research ${story}. Find related issues with ${companyAtlassian.jira.search} and read them with ${companyAtlassian.jira.dump}.`
 	 * ```
 	 */
 	readonly search: Tool<IssueSearchInput, IssueSearchOutput>
@@ -124,14 +124,14 @@ export interface JiraConnection {
 	 *
 	 * @example A comment per run step, kept up to date
 	 * ```ts
-	 * await companyJira.comment(story, 'Picked up: researching.', { key: 'status' })
+	 * await companyAtlassian.jira.comment(story, 'Picked up: researching.', { key: 'status' })
 	 * // ...
-	 * await companyJira.comment(story, `Merge requests are open:\n\n${links.join('\n')}`, { key: 'status' })
+	 * await companyAtlassian.jira.comment(story, `Merge requests are open:\n\n${links.join('\n')}`, { key: 'status' })
 	 * ```
 	 *
 	 * @example A comment of its own
 	 * ```ts
-	 * const { url } = await companyJira.comment('PROJ-123', `Released in **${version}**.`)
+	 * const { url } = await companyAtlassian.jira.comment('PROJ-123', `Released in **${version}**.`)
 	 * ```
 	 */
 	readonly comment: (issue: IssueReference, body: string, options?: CommentOptions, context?: ToolContext) => Promise<PostedComment>
@@ -152,49 +152,15 @@ export interface JiraConnection {
 	 *
 	 * @example
 	 * ```ts
-	 * const { moved } = await companyJira.transition(story, 'In Progress')
-	 * if (moved) await companyJira.comment(story, 'Picked up by mesh-flow.', { key: 'status' })
+	 * const { moved } = await companyAtlassian.jira.transition(story, 'In Progress')
+	 * if (moved) await companyAtlassian.jira.comment(story, 'Picked up by mesh-flow.', { key: 'status' })
 	 * ```
 	 */
 	readonly transition: (issue: IssueReference, status: string, context?: ToolContext) => Promise<{ readonly moved: boolean }>
 }
 
-/** Which Jira {@link connect} reaches. */
-export interface JiraConnectOptions {
-	/**
-	 * Where the Jira is: an Atlassian Cloud site, such as `https://example.atlassian.net`, or a Data
-	 * Center site, such as `https://jira.example.com`, with its context path if it has one, such as
-	 * `https://example.com/jira`. A Cloud site with a custom domain is still reached at its
-	 * `atlassian.net` address, as Atlassian's REST API only answers there.
-	 */
-	readonly url: string
-}
-
-/**
- * Connects workflow code to the Jira at `options.url`: what a workflow does there goes through the
- * connection it gives. The URL is config in code, not a setting: the app's build lists it, and a
- * run's host tools reach this site and the others the app connects to, and no other. A site at
- * `<name>.atlassian.net` is Atlassian Cloud, which signs in with an email and API token; any other
- * is Data Center, which signs in with a personal access token. `mesh-flow deploy` and the UI ask
- * for them. Connect once, in a module of the workflow repository's own, and import the connection
- * where a workflow uses it.
- *
- * @param options - The Jira's URL.
- * @returns The connection.
- * @throws When `options.url` isn't an https URL of a site (or http on this machine), and when a
- * Cloud site's URL has a path.
- *
- * @example
- * ```ts
- * // sites/atlassian.mts
- * import { jira } from '@mesh-flow/atlassian'
- *
- * export const companyJira = jira.connect({
- * 	url: 'https://jira.example.com',
- * })
- * ```
- */
-export function connect({ url }: JiraConnectOptions): JiraConnection {
+/** The connection to the Jira at `url`, declared as a site of the app: see `atlassian.cloud`. */
+export function jiraConnection(url: string): JiraConnection {
 	const site = connectorSite(atlassianConnector, atlassianSite('jira', url)).url
 	const ownKey = (issue: IssueReference): IssueKey => {
 		if (typeof issue === 'string') return issue

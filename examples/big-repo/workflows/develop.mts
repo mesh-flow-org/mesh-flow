@@ -11,7 +11,7 @@ import { codeReview, deliveryOrder, deviations, Plan, planFile, Research, type D
 import { dotnet, nugetOrg } from '@mesh-flow/toolchain-dotnet'
 import { developer, planner, reviewer, writer } from '../agents.mts'
 import { awsCodeArtifacts } from '../artifactories/aws-codeartifact.mts'
-import { companyJira, companyWiki } from '../atlassian/sites.mts'
+import { companyAtlassian } from '../atlassian/sites.mts'
 import { companyGitlab } from '../repositories/gitlab-hosts.mts'
 import { moveOn } from '../utils/jira/story-status.mts'
 
@@ -31,13 +31,13 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 	await dotnet.configureSources({
 		sources: [awsCodeArtifacts, nugetOrg],
 	})
-	const story = await companyJira.collect(parameters.key)
+	const story = await companyAtlassian.jira.collect(parameters.key)
 	await moveOn(story, 'In Progress')
 
 	const research = await planner.loop`
 		Do preliminary research for ${story}.
-		Find related issues with ${companyJira.search} and read them with ${companyJira.dump}.
-		Look for the team's guidelines with ${companyWiki.search} and read them with ${companyWiki.dump}.
+		Find related issues with ${companyAtlassian.jira.search} and read them with ${companyAtlassian.jira.dump}.
+		Look for the team's guidelines with ${companyAtlassian.confluence.search} and read them with ${companyAtlassian.confluence.dump}.
 		Find the repositories each part of the work touches with ${companyGitlab.searchRepositories}.
 		Write your findings as Markdown in ${Research}, then ${succeed(Research)}.
 	`
@@ -52,7 +52,7 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 		When the proposal is rejected, revise the plan with the feedback and propose it again.
 		If the story can't be planned with the information available, ${fail}.
 	`
-	await companyJira.comment(
+	await companyAtlassian.jira.comment(
 		story,
 		`The plan is approved, for ${plan.repositories.map(({ repository }) => repository).join(', ')}.`,
 		progressComment,
@@ -88,7 +88,7 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 		if (mergeRequest.state === 'closed' && !mergeRequest.merged)
 			throw new Error(`${mergeRequest.url} was closed, so ${part.repository} isn't delivered.`)
 		await moveOn(story, 'In Review')
-		await companyJira.comment(story, `Merge request for ${part.repository}: ${mergeRequest.url}`, {
+		await companyAtlassian.jira.comment(story, `Merge request for ${part.repository}: ${mergeRequest.url}`, {
 			key: `merge-request ${part.repository}`,
 		})
 
@@ -146,5 +146,5 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 	})
 
 	await moveOn(story, 'Done')
-	await companyJira.comment(story, 'Every merge request is merged.', progressComment)
+	await companyAtlassian.jira.comment(story, 'Every merge request is merged.', progressComment)
 })
