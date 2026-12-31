@@ -1,43 +1,26 @@
-import { siteUrl, type HostToolContext } from '@mesh-flow/gateway'
-import { hasOldCloudSetup, oldCloudSetupMessage } from './old-cloud-setup.mts'
-import {
-	cloudCredentialNames,
-	dataCenterCredentialNames,
-	exampleCloudUrl,
-	exampleDataCenterUrls,
-	productNames,
-	type Product,
-	type Site,
-} from './site.mts'
+import { declaredSite, type HostToolContext } from '@mesh-flow/gateway'
+import { atlassianConnector, isCloud, productNames, type Product } from '../atlassian-site.mts'
+import { cloudCredentialNames, type Site } from './site.mts'
 
 /**
- * The product's site from the call's credential store, read on every call so a changed credential
- * counts at once: its Data Center site when `<product>/url` is set, the Cloud site otherwise. An
- * error says how to set what's missing.
+ * The site a call names, once it is an Atlassian Cloud site the run's app declares, with the
+ * Atlassian account's email and API token from the call's credential store, read on every call so
+ * a changed credential counts at once. An error says how to set what's missing.
+ *
+ * @throws When the app doesn't declare the site, when it isn't a Cloud site, and when the
+ * account's credentials aren't set.
  */
-export async function readSite(product: Product, { credentials, abortSignal }: HostToolContext): Promise<Site> {
-	const dataCenter = dataCenterCredentialNames(product)
-	const dataCenterUrl = await credentials.get(dataCenter.url, abortSignal)
-	if (dataCenterUrl !== undefined) {
-		if (await hasOldCloudSetup(product, credentials, abortSignal)) throw new Error(oldCloudSetupMessage(product))
-		const token = await credentials.get(dataCenter.token, abortSignal)
-		if (token === undefined)
-			throw new Error(
-				`There is no ${productNames[product]} Data Center token. Set it with \`mesh-flow credential set ${dataCenter.token}\`.`,
-			)
-		return { deployment: 'data-center', url: siteUrl(dataCenterUrl, dataCenter.url, exampleDataCenterUrls[product]), token }
+export async function readSite(product: Product, { credentials, abortSignal, sites }: HostToolContext, url: string): Promise<Site> {
+	const site = declaredSite({ sites }, atlassianConnector, url)
+	// The account's token only goes to Atlassian's own hosts.
+	if (!isCloud(site)) throw new Error(`${site} isn't an Atlassian Cloud site, so the Atlassian account doesn't sign in to it.`)
+	const { email: emailName, token: tokenName } = cloudCredentialNames
+	const [email, token] = await Promise.all([credentials.get(emailName, abortSignal), credentials.get(tokenName, abortSignal)])
+	if (email === undefined || token === undefined) {
+		const missing = [email === undefined ? emailName : undefined, token === undefined ? tokenName : undefined]
+			.filter((name) => name !== undefined)
+			.map((name) => `\`mesh-flow credential set ${name}\``)
+		throw new Error(`There is no ${productNames[product]} sign-in for ${site}. Set ${missing.join(' and ')}.`)
 	}
-	const cloud = cloudCredentialNames
-	const [url, email, token] = await Promise.all([
-		credentials.get(cloud.url, abortSignal),
-		credentials.get(cloud.email, abortSignal),
-		credentials.get(cloud.token, abortSignal),
-	])
-	if (url === undefined || email === undefined || token === undefined) {
-		throw new Error(
-			`There is no ${productNames[product]} site. Set ${cloud.url}, ${cloud.email} and ${cloud.token} for Atlassian Cloud, ` +
-				`or ${dataCenter.url} and ${dataCenter.token} for ${productNames[product]} Data Center, each with \`mesh-flow credential set\`.`,
-		)
-	}
-	return { deployment: 'cloud', url: siteUrl(url, cloud.url, exampleCloudUrl), email, token }
+	return { url: site, email, token }
 }

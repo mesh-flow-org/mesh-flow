@@ -2,13 +2,14 @@ import { defaultFetchRetry, retryingFetch, type HostToolContext } from '@mesh-fl
 import { createClient, type Client } from 'jira.js/core'
 import { atlassianResends } from '../atlassian-resends.mts'
 import type { AtlassianHostOptions } from '../host-options.mts'
+import { cloudConfluencePath } from '../../atlassian-site.mts'
 import { readSite } from '../read-site.mts'
 import type { ConfluenceSite } from './confluence-site.mts'
 import { RawPage, RawSearch } from './raw-page.mts'
 import { RawUser } from './raw-user.mts'
 
-/** A Confluence site for one call, with the credentials from the credential store. */
-export type ConfluenceApi = (context: HostToolContext) => Promise<ConfluenceSite>
+/** The Confluence site a call names, with its credentials from the credential store. */
+export type ConfluenceApi = (context: HostToolContext, url: string) => Promise<ConfluenceSite>
 
 /** What a read of a page expands: its rendered body, space and version. */
 const pageExpand = 'body.view,space,version'
@@ -17,21 +18,16 @@ const pageExpand = 'body.view,space,version'
 const searchExpand = 'content.space'
 
 /**
- * Opens Confluence for host tools, on REST API v1, which Cloud and Data Center share. Every call
- * reads the site and token from the credential store. With an email it's a Cloud site, under
- * `/wiki`, signed in with the email and API token; without one it's Data Center, with the token as a
- * personal access token.
+ * Opens Confluence for host tools, on REST API v1, under `/wiki` on its site. Every call reads the
+ * Atlassian account's email and API token from the credential store, and signs in with them.
  */
 export function confluenceApi(options: AtlassianHostOptions = {}): ConfluenceApi {
-	return async (context) => {
-		const site = await readSite('confluence', context)
-		const url = site.deployment === 'cloud' && !site.url.endsWith('/wiki') ? `${site.url}/wiki` : site.url
+	return async (context, siteUrl) => {
+		const site = await readSite('confluence', context, siteUrl)
+		const url = `${site.url}${cloudConfluencePath}`
 		const config = {
 			host: url,
-			auth:
-				site.deployment === 'cloud'
-					? ({ type: 'basic', email: site.email, apiToken: site.token } as const)
-					: ({ type: 'bearer', token: site.token } as const),
+			auth: { type: 'basic', email: site.email, apiToken: site.token } as const,
 			// The client sends each request once; what may be sent again is sent again here, as by the code host connectors.
 			fetch: retryingFetch(options.fetch ?? fetch, options.retry ?? defaultFetchRetry, atlassianResends),
 		}
@@ -56,14 +52,10 @@ function confluenceSite(client: Client, url: string): ConfluenceSite {
 				schema: RawSearch,
 				signal: abortSignal,
 			}),
-		async user({ accountId, username }, abortSignal) {
-			const lookup = async (searchParams: Record<string, string>) => {
-				const user = await client.sendRequest({ url: '/rest/api/user', searchParams, schema: RawUser, signal: abortSignal })
-				return { name: user.displayName, email: user.email }
-			}
-			if (accountId !== undefined) return lookup({ accountId })
-			if (username !== undefined) return lookup({ username })
-			return undefined
+		async user({ accountId }, abortSignal) {
+			if (accountId === undefined) return undefined
+			const user = await client.sendRequest({ url: '/rest/api/user', searchParams: { accountId }, schema: RawUser, signal: abortSignal })
+			return { name: user.displayName, email: user.email }
 		},
 	}
 }

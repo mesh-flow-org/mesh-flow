@@ -10,7 +10,7 @@ import { z } from 'zod'
  * @example From code
  * ```ts
  * const markdown = await planFile.read()
- * await jira.comment(story, markdown, { key: 'plan' })
+ * await companyAtlassian.jira.comment(story, markdown, { key: 'plan' })
  * ```
  */
 export const planFile = workspace.file('plan.md')

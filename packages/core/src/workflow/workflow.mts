@@ -37,7 +37,7 @@ export const WorkflowName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'Use lowerc
  *
  * ```ts
  * export const develop = workflow('develop', { key: jira.key }, async ({ parameters }) => {
- * 	const story = await jira.collect(parameters.key)
+ * 	const story = await companyAtlassian.jira.collect(parameters.key)
  * 	const plan = await planner.loop`Plan ${story}, then propose it with ${propose(Plan)}.`
  * 	// ...
  * })

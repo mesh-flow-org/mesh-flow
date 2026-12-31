@@ -383,7 +383,7 @@ export interface GitlabConnection extends Prompt {
 	 * 	description: 'Updates every NuGet package to its latest minor version.',
 	 * 	closes: story,
 	 * })
-	 * await jira.comment(story, `Opened ${mergeRequest.url}`, { key: `mr-${repository.name}` })
+	 * await companyAtlassian.jira.comment(story, `Opened ${mergeRequest.url}`, { key: `mr-${repository.name}` })
 	 * ```
 	 */
 	readonly openMergeRequest: (repository: Repository, content: MergeRequestContent, context?: ToolContext) => Promise<MergeRequest>
@@ -442,7 +442,7 @@ export interface GitlabConnection extends Prompt {
 	 * @example
 	 * ```ts
 	 * const current = await companyGitlab.mergeRequest({ repository: 'team/api', number: 7 })
-	 * if (current.merged) await jira.transition(story, 'Done')
+	 * if (current.merged) await companyAtlassian.jira.transition(story, 'Done')
 	 * ```
 	 */
 	readonly mergeRequest: (reference: MergeRequestReference, context?: ToolContext) => Promise<MergeRequest>
@@ -492,7 +492,7 @@ export interface GitlabConnection extends Prompt {
 	 * @example Wait for a merge without handling anything
 	 * ```ts
 	 * const { state } = await companyGitlab.review(mergeRequest, {})
-	 * if (state === 'merged') await jira.transition(story, 'Done')
+	 * if (state === 'merged') await companyAtlassian.jira.transition(story, 'Done')
 	 * ```
 	 *
 	 * @example Handle review and pipeline failures with agents
@@ -610,7 +610,7 @@ export interface GitlabConnection extends Prompt {
 	 * const pipeline = companyGitlab.pipelinePasses(mergeRequest, { checkout: repository })
 	 * const findings = await runCheck(pipeline, { abortSignal })
 	 * const list = findings.map((finding) => `- ${finding.message}`).join('\n')
-	 * if (findings.length > 0) await jira.comment(story, `The pipeline failed:\n\n${list}`)
+	 * if (findings.length > 0) await companyAtlassian.jira.comment(story, `The pipeline failed:\n\n${list}`)
 	 * ```
 	 *
 	 * @example For an agent

@@ -28,7 +28,7 @@ const findingSource = 'vulnerable packages'
  * @example From code
  * ```ts
  * const findings = await runCheck(dotnet.security(repository), { abortSignal })
- * for (const finding of findings) await jira.comment(story, finding.message)
+ * for (const finding of findings) await companyAtlassian.jira.comment(story, finding.message)
  * ```
  *
  * @example For an agent

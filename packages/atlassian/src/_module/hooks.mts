@@ -1,6 +1,7 @@
 /**
- * Jira's webhooks for `webhook` triggers: a schema per event with Jira's signature scheme and
- * delivery header filled in, and `jira.onIssueLabeled(workflow, label)` as a ready-made trigger.
+ * Jira's webhooks for `webhook` triggers. `jira.connect({ url })` gives the events of the Jira at
+ * that URL, as zod schemas, and `onIssueLabeled(workflow, label)` as a ready-made trigger.
+ * `jira.triggerOptions` has Jira's signature scheme and delivery header filled in.
  *
  * @module
  */

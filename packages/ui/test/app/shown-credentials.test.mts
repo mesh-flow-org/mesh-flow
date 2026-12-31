@@ -13,12 +13,12 @@ describe('shownCredentials', () => {
 		const missing: MissingSetting[] = [{ message: 'Set github/token.', fix: { kind: 'credential', name: 'github/token' } }]
 
 		// Act
-		const shown = shownCredentials(['webhook/opened', 'atlassian/url'], [anthropic], missing)
+		const shown = shownCredentials(['webhook/opened', 'atlassian/cloud/email'], [anthropic], missing)
 
 		// Assert
 		expect(shown.map(({ name, needed }) => [name, needed])).toEqual([
 			['github/token', true],
-			['atlassian/url', false],
+			['atlassian/cloud/email', false],
 			['provider/anthropic', false],
 			['webhook/opened', false],
 		])
@@ -27,7 +27,7 @@ describe('shownCredentials', () => {
 	test('adds a row for a credential the app needs that is not stored, with the example it gave', () => {
 		// Arrange
 		const missing: MissingSetting[] = [
-			{ message: 'Set jira/url.', fix: { kind: 'credential', name: 'jira/url', example: 'https://jira.example.com' } },
+			{ message: 'Set atlassian/cloud/token.', fix: { kind: 'credential', name: 'atlassian/cloud/token', example: 'api-token' } },
 		]
 
 		// Act
@@ -35,13 +35,13 @@ describe('shownCredentials', () => {
 
 		// Assert
 		expect(shown).toEqual({
-			name: 'jira/url',
+			name: 'atlassian/cloud/token',
 			stateText: 'not set',
 			stored: false,
 			settable: true,
 			needed: true,
-			neededBecause: 'Set jira/url.',
-			example: 'https://jira.example.com',
+			neededBecause: 'Set atlassian/cloud/token.',
+			example: 'api-token',
 		})
 	})
 

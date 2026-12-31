@@ -1,6 +1,7 @@
 import { HostToolTransientError } from '@mesh-flow/gateway'
 import { isApiError, isNetworkError, isRateLimitError, isServerError } from 'jira.js'
-import { productNames, type Product } from './site.mts'
+import { productNames, type Product } from '../atlassian-site.mts'
+import { cloudCredentialNames } from './site.mts'
 
 /** The answer to a request without credentials the product takes. */
 const unauthorized = 401
@@ -45,7 +46,7 @@ function shortMessage(product: Product, url: string, error: unknown): string {
 	const answer = `${name} at ${url} answered ${String(error.status)} ${error.statusText}`.trimEnd()
 	const message = said === undefined ? `${answer}.` : `${answer}: ${said}`
 	if (error.status !== unauthorized && error.status !== forbidden) return message
-	return `${message} Check that ${url} is the address of your ${name}, and that its credentials can read ${name} there.`
+	return `${message} Check that ${url} is the address of your ${name}, and that the Atlassian account (\`${cloudCredentialNames.email}\`, \`${cloudCredentialNames.token}\`) can read ${name} there.`
 }
 
 /** What an Atlassian product said in a JSON error body, such as `{ message }` or Jira's `{ errorMessages }`. */

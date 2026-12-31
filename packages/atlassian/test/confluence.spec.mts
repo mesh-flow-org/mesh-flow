@@ -1,14 +1,16 @@
 import { readFile } from 'node:fs/promises'
 import { toPrompt } from '@mesh-flow/core'
 import { expect, test } from 'vitest'
-import { confluence } from '../src/_module/atlassian.mts'
+import { atlassian } from '../src/_module/atlassian.mts'
 import { rita } from './support/fake-atlassian.mts'
 import { runOnFake, type Arrangement } from './support/run-on-fake.mts'
 
+/** The Cloud Confluence the page is on. */
+const cloudWiki = atlassian.cloud({ confluence: 'https://example.atlassian.net' }).confluence
+
 const settings = {
-	'atlassian/url': 'https://example.atlassian.net',
-	'atlassian/email': 'bot@example.com',
-	'atlassian/token': 'cloud-token',
+	'atlassian/cloud/email': 'bot@example.com',
+	'atlassian/cloud/token': 'cloud-token',
 }
 
 const html = [
@@ -30,7 +32,7 @@ test('collect writes a page as the Markdown in confluence.spec.md', async () => 
 	}
 
 	// Act
-	const { result } = await runOnFake(settings, arrangement, async () => readFile((await confluence.collect('12345'))[toPrompt](), 'utf8'))
+	const { result } = await runOnFake(settings, arrangement, async () => readFile((await cloudWiki.collect('12345'))[toPrompt](), 'utf8'))
 
 	// Assert
 	await expect(result).toMatchFileSnapshot('./confluence.spec.md')

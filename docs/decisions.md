@@ -264,6 +264,16 @@ Came out of building `@mesh-flow/engine` in November 2026; its
   was set, or to gitlab.com when none was, so a token meant for one GitLab could be sent to
   another. Now the app's build lists the sites its modules declare, each has a token (or
   sign-in) of its own, and a host tool refuses any site its app doesn't list.
+- **Atlassian sites as settings** (`atlassian/url` with one email and token for Jira and
+  Confluence on Cloud, `jira/url` and `confluence/url` per product on Data Center). Superseded in
+  December 2026 by `atlassian.cloud({ jira, confluence })`, for the same reasons as GitLab's: on
+  Cloud, Confluence could only be at `/wiki` on Jira's site, so a Confluence on a Cloud site of its
+  own was out of reach. Each product names its own `atlassian.net` site, and one Atlassian account
+  (`atlassian/cloud/email`, `atlassian/cloud/token`) signs in to all of them, as id.atlassian.com
+  does; a credential per site was rejected for that reason. Custom domains aren't taken: Cloud's
+  REST API doesn't answer on them. Sign-in stays an API token for now: Atlassian has no device
+  flow, and Cloud's OAuth needs a client secret and a browser redirect back to the engine (#166).
+  Data Center support was removed with it, as no app needs it now; git history has it.
 - **A token as the only way into a GitLab.** Superseded in December 2026: a GitLab connected to
   with a client ID signs in with OAuth's device flow, as AWS does with Identity Center, which
   needs no secret on the machine, only the application ID, and renews its session with the

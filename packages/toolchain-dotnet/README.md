@@ -18,17 +18,18 @@ Everything takes a checkout by where it is on disk, `{ directory }`, which a con
 
 ```ts
 // workflows/develop.mts
-import { jira, JiraIssueParameters } from '@mesh-flow/atlassian'
+import { JiraIssueParameters } from '@mesh-flow/atlassian'
 import { verify, workflow, type Agent } from '@mesh-flow/core'
 import { gitlab } from '@mesh-flow/gitlab'
 import { dotnet } from '@mesh-flow/toolchain-dotnet'
+import { companyAtlassian } from '../sites/atlassian/hosts.mts'
 
 // The workflow repository's own agent: packages ship none.
 declare const developer: Agent
 
 export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
 	await dotnet.requireSdk()
-	const story = await jira.collect(parameters.key)
+	const story = await companyAtlassian.jira.collect(parameters.key)
 	const repository = await gitlab.public.checkout({ repository: 'team/backend/api', branch: `feature/${story.key}` })
 	await dotnet.updatePackages(repository, [{ name: 'Team.Contracts', version: '2.4.0' }])
 	const dependencies = await dotnet.installDependencies(repository)

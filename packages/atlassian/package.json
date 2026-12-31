@@ -1,7 +1,7 @@
 {
 	"name": "@mesh-flow/atlassian",
 	"version": "1.0.0-alpha.0",
-	"description": "Atlassian connector for mesh-flow: Jira issues, search, transitions, comments and webhooks, and Confluence pages and search, on Cloud and Data Center, with credentials on the host only",
+	"description": "Atlassian connector for mesh-flow: Jira issues, search, transitions, comments and webhooks, and Confluence pages and search, on Atlassian Cloud, with credentials on the host only",
 	"keywords": [
 		"agents",
 		"atlassian",
@@ -60,8 +60,8 @@
 	"dependencies": {
 		"@mesh-flow/core": "workspace:^",
 		"@mesh-flow/gateway": "workspace:^",
+		"@mesh-flow/protocol": "workspace:^",
 		"jira.js": "^6.4.0",
-		"jira2md": "^3.0.1",
 		"marklassian": "^1.2.1",
 		"turndown": "^7.2.5",
 		"yaml": "^2.9.1",
@@ -71,7 +71,6 @@
 		"@hono/node-server": "^2.1.6",
 		"@mesh-flow/connector-test-support": "workspace:^",
 		"@mesh-flow/duration": "workspace:*",
-		"@mesh-flow/protocol": "workspace:*",
 		"@mesh-flow/test-support": "workspace:^",
 		"@mesh-flow/ui": "workspace:*",
 		"@rooted/components": "1.0.0-beta.17",

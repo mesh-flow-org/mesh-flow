@@ -8,56 +8,38 @@ function readerWith(values: Readonly<Record<string, string>>): CredentialReader 
 	return { get: async (name) => values[name] }
 }
 
+/** The sites of an app with Jira and Confluence on Cloud sites of their own. */
+const sites = [{ url: 'https://example.atlassian.net' }, { url: 'https://example-wiki.atlassian.net' }]
+
 describe('missingSiteSettings', () => {
-	test('asks for the Cloud settings when no product is on Data Center', async ({ abortSignal }) => {
+	test('asks once for the Atlassian account the Cloud sites share', async ({ abortSignal }) => {
 		// Act
-		const missing = await missingSiteSettings(readerWith({ 'atlassian/url': 'https://example.atlassian.net' }), abortSignal)
+		const missing = await missingSiteSettings(readerWith({}), sites, abortSignal)
 
 		// Assert
 		expect(missing.map(({ fix }) => fix)).toEqual([
-			{ kind: 'credential', name: 'atlassian/email', example: 'bot@example.com' },
-			{ kind: 'credential', name: 'atlassian/token' },
+			{ kind: 'credential', name: 'atlassian/cloud/email', example: 'bot@example.com' },
+			{ kind: 'credential', name: 'atlassian/cloud/token' },
 		])
 	})
 
-	test("asks for each Data Center product's token, and not for Cloud", async ({ abortSignal }) => {
-		// Act
-		const missing = await missingSiteSettings(readerWith({ 'jira/url': 'https://jira.example.com' }), abortSignal)
-
-		// Assert
-		expect(missing.map(({ fix }) => fix)).toEqual([{ kind: 'credential', name: 'jira/token' }])
-	})
-
-	test('asks to move an old Cloud setup to the shared site, rather than take it for Data Center', async ({ abortSignal }) => {
+	test("asks for nothing once the Atlassian account's email and token are set", async ({ abortSignal }) => {
 		// Arrange
 		const credentials = readerWith({
-			'jira/url': 'https://example.atlassian.net',
-			'jira/email': 'bot@example.com',
-			'jira/token': 'token',
+			'atlassian/cloud/email': 'bot@example.com',
+			'atlassian/cloud/token': 'cloud-token',
 		})
 
 		// Act
-		const missing = await missingSiteSettings(credentials, abortSignal)
+		const missing = await missingSiteSettings(credentials, sites, abortSignal)
 
 		// Assert
-		expect(missing).toEqual([
-			{
-				message: expect.stringContaining('Set atlassian/url, atlassian/email and atlassian/token instead') as unknown,
-				fix: { kind: 'other' },
-			},
-		])
+		expect(missing).toEqual([])
 	})
 
-	test('asks for nothing once Cloud is set', async ({ abortSignal }) => {
-		// Arrange
-		const credentials = readerWith({
-			'atlassian/url': 'https://example.atlassian.net',
-			'atlassian/email': 'bot@example.com',
-			'atlassian/token': 'token',
-		})
-
+	test('asks for nothing for an app without Atlassian sites', async ({ abortSignal }) => {
 		// Act
-		const missing = await missingSiteSettings(credentials, abortSignal)
+		const missing = await missingSiteSettings(readerWith({}), [], abortSignal)
 
 		// Assert
 		expect(missing).toEqual([])

@@ -13,8 +13,8 @@ const highlightMarkers = /@@@(?:end)?hl@@@/g
 /** The host halves of the Confluence tools. */
 export function confluenceHostTools(api: ConfluenceApi): HostTool[] {
 	return [
-		hostTool(getPage, async ({ id }, context) => {
-			const site = await api(context)
+		hostTool(getPage, async ({ site: url, id }, context) => {
+			const site = await api(context, url)
 			const page = await atlassianCall('confluence', site.url, () => site.page(id, context.abortSignal))
 			const html = page.body?.view?.value
 			const people = await peopleIn([html], site.user, context.abortSignal)
@@ -29,13 +29,14 @@ export function confluenceHostTools(api: ConfluenceApi): HostTool[] {
 			}
 		}),
 
-		hostTool(searchPages, async ({ text, space, limit = defaultPageSearchLimit }, context) => {
-			const site = await api(context)
+		hostTool(searchPages, async ({ site: url, text, space, limit = defaultPageSearchLimit }, context) => {
+			const site = await api(context, url)
 			const cql = pageSearchCql(text, space)
 			const found = await atlassianCall('confluence', site.url, () => site.search(cql, limit, context.abortSignal))
 			return {
 				pages: found.results.map(({ content: page, excerpt }) => ({
 					id: page.id,
+					site: new URL(site.url).origin,
 					title: page.title,
 					space: page.space?.key ?? '',
 					url: pageUrl(site.url, page),

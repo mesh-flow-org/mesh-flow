@@ -1,14 +1,16 @@
 import { readFile } from 'node:fs/promises'
 import { toPrompt } from '@mesh-flow/core'
 import { expect, test } from 'vitest'
-import { jira } from '../src/_module/atlassian.mts'
+import { atlassian } from '../src/_module/atlassian.mts'
 import { fakeIssue, pngSignature, rita } from './support/fake-atlassian.mts'
 import { runOnFake, type Arrangement } from './support/run-on-fake.mts'
 
+/** The Cloud Jira the issue is on. */
+const cloudJira = atlassian.cloud({ jira: 'https://example.atlassian.net' }).jira
+
 const settings = {
-	'atlassian/url': 'https://example.atlassian.net',
-	'atlassian/email': 'bot@example.com',
-	'atlassian/token': 'cloud-token',
+	'atlassian/cloud/email': 'bot@example.com',
+	'atlassian/cloud/token': 'cloud-token',
 }
 
 /** An attachment that isn't an image, so it stays on the site. */
@@ -59,7 +61,7 @@ test('collect writes an issue as the Markdown in jira.spec.md', async () => {
 	}
 
 	// Act
-	const { result } = await runOnFake(settings, arrangement, async () => readFile((await jira.collect('PROJ-7'))[toPrompt](), 'utf8'))
+	const { result } = await runOnFake(settings, arrangement, async () => readFile((await cloudJira.collect('PROJ-7'))[toPrompt](), 'utf8'))
 
 	// Assert
 	await expect(result).toMatchFileSnapshot('./jira.spec.md')

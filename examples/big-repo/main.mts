@@ -14,10 +14,16 @@ import { allowDebian, defineMeshFlow, dockerfile, githubCopilot, openAiCompatibl
 import { allowDotnetInstall, nugetOrg } from '@mesh-flow/toolchain-dotnet'
 import { allowNpm } from '@mesh-flow/toolchain-node'
 import { awsCodeArtifacts } from './artifactories/aws-codeartifact.mts'
+import { companyAtlassian } from './sites/atlassian/hosts.mts'
 import { develop } from './workflows/develop.mts'
 
 /** The Jira label that starts a run for a story. */
 const startLabel = 'ai-develop'
+
+/** The webhooks of the team's Jira, the one its workflows connect to. */
+const jiraHooks = jira.connect({
+	url: companyAtlassian.jira.url,
+})
 
 export default defineMeshFlow({
 	sandbox: dockerfile({
@@ -44,6 +50,6 @@ export default defineMeshFlow({
 		// A button in the UI, with the story's key as its form.
 		userTrigger(develop),
 		// A Jira webhook: labelling a story with the start label starts a run for it.
-		jira.onIssueLabeled(develop, startLabel),
+		jiraHooks.onIssueLabeled(develop, startLabel),
 	],
 })

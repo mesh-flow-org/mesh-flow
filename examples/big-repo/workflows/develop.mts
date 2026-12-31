@@ -4,7 +4,7 @@
  * are calls inside it. While the run waits for a person or for GitLab, the sandbox can be paused;
  * the answer resumes it and the await resolves in the same stack.
  */
-import { confluence, jira, JiraIssueParameters } from '@mesh-flow/atlassian'
+import { JiraIssueParameters } from '@mesh-flow/atlassian'
 import { duration, fail, inDependencyOrder, limit, propose, succeed, verify, workflow } from '@mesh-flow/core'
 import type { gitlab } from '@mesh-flow/gitlab'
 import { codeReview, deliveryOrder, deviations, Plan, planFile, Research, type Delivery } from '@mesh-flow/preset-development'
@@ -12,7 +12,8 @@ import { dotnet, nugetOrg } from '@mesh-flow/toolchain-dotnet'
 import { developer, planner, reviewer, writer } from '../agents.mts'
 import { awsCodeArtifacts } from '../artifactories/aws-codeartifact.mts'
 import { companyGitlab } from '../repositories/gitlab-hosts.mts'
-import { moveOn } from '../utils/jira/story-status.mts'
+import { moveOn } from '../sites/atlassian/helpers.mts'
+import { companyAtlassian } from '../sites/atlassian/hosts.mts'
 
 /** How long a developer may take for its part of the plan, waits on a person not counted. */
 const implementationTime = duration.of('2h')
@@ -30,13 +31,13 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 	await dotnet.configureSources({
 		sources: [awsCodeArtifacts, nugetOrg],
 	})
-	const story = await jira.collect(parameters.key)
+	const story = await companyAtlassian.jira.collect(parameters.key)
 	await moveOn(story, 'In Progress')
 
 	const research = await planner.loop`
 		Do preliminary research for ${story}.
-		Find related issues with ${jira.search} and read them with ${jira.dump}.
-		Look for the team's guidelines with ${confluence.search} and read them with ${confluence.dump}.
+		Find related issues with ${companyAtlassian.jira.search} and read them with ${companyAtlassian.jira.dump}.
+		Look for the team's guidelines with ${companyAtlassian.confluence.search} and read them with ${companyAtlassian.confluence.dump}.
 		Find the repositories each part of the work touches in ${companyGitlab}, and read their code.
 		Write your findings as Markdown in ${Research}, then ${succeed(Research)}.
 	`
@@ -51,7 +52,7 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 		When the proposal is rejected, revise the plan with the feedback and propose it again.
 		If the story can't be planned with the information available, ${fail}.
 	`
-	await jira.comment(
+	await companyAtlassian.jira.comment(
 		story,
 		`The plan is approved, for ${plan.repositories.map(({ repository }) => repository).join(', ')}.`,
 		progressComment,
@@ -87,7 +88,9 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 		if (mergeRequest.state === 'closed' && !mergeRequest.merged)
 			throw new Error(`${mergeRequest.url} was closed, so ${part.repository} isn't delivered.`)
 		await moveOn(story, 'In Review')
-		await jira.comment(story, `Merge request for ${part.repository}: ${mergeRequest.url}`, { key: `merge-request ${part.repository}` })
+		await companyAtlassian.jira.comment(story, `Merge request for ${part.repository}: ${mergeRequest.url}`, {
+			key: `merge-request ${part.repository}`,
+		})
 
 		// A merge request merged meanwhile has no review left to watch.
 		if (mergeRequest.merged) return mergeRequest
@@ -143,5 +146,5 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 	})
 
 	await moveOn(story, 'Done')
-	await jira.comment(story, 'Every merge request is merged.', progressComment)
+	await companyAtlassian.jira.comment(story, 'Every merge request is merged.', progressComment)
 })

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AtlassianSiteUrl } from '../atlassian-site.mts'
 import { IssueKey } from './issue-key.mts'
 
 /** The most issues a search hands back when it isn't told. */
@@ -10,6 +11,7 @@ export const maxIssueSearchLimit = 100
 /** An issue a search found. */
 export const FoundIssue = z.object({
 	key: IssueKey,
+	site: AtlassianSiteUrl.describe('The Jira the issue is on'),
 	summary: z.string(),
 	status: z.string(),
 	type: z.string(),
@@ -23,6 +25,7 @@ export const searchIssues = {
 	description:
 		'Searches Jira issues with JQL, such as `project = PROJ AND text ~ "login"`. Returns their keys, summaries, statuses and types; read one with the dump tool.',
 	input: z.object({
+		site: AtlassianSiteUrl,
 		jql: z.string().min(1).describe('The JQL query'),
 		limit: z
 			.int()

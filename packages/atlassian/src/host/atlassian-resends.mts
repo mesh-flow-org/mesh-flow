@@ -1,6 +1,6 @@
 import { readsOnly, type FetchResends } from '@mesh-flow/gateway'
 
-/** The searches that are sent as a POST, and read all the same: Jira Cloud's and Data Center's. */
+/** The searches that are sent as a POST, and read all the same: Jira's. */
 const searchPath = /\/search(?:\/jql)?$/u
 
 /** Who a mention names: worth one try, since without an answer the mention keeps what its link holds. */

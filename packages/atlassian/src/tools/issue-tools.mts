@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AtlassianSiteUrl } from '../atlassian-site.mts'
 import { IssueKey } from './issue-key.mts'
 import { StatusCategory, type ShownIssue } from './shown-issue.mts'
 
@@ -67,7 +68,7 @@ export type IssueData = z.infer<typeof IssueData>
 export const getIssue = {
 	name: 'jiraIssue',
 	description: 'Reads a Jira issue with its comments, links and subtasks',
-	input: z.object({ key: IssueKey }),
+	input: z.object({ site: AtlassianSiteUrl, key: IssueKey }),
 	output: IssueData,
 	describe: ({ key }: { readonly key: string }) => `Read ${key} from Jira`,
 	display: (_input: unknown, { key, url, type, status, statusCategory, priority, summary, assignee, labels }: IssueData): ShownIssue => ({
@@ -91,7 +92,7 @@ export type PostedComment = z.infer<typeof PostedComment>
 export const commentOnIssue = {
 	name: 'jiraComment',
 	description: 'Comments on a Jira issue, in Markdown. With a key, a later comment with the same key updates the earlier one.',
-	input: z.object({ key: IssueKey, body: z.string().min(1), commentKey: z.string().min(1).optional() }),
+	input: z.object({ site: AtlassianSiteUrl, key: IssueKey, body: z.string().min(1), commentKey: z.string().min(1).optional() }),
 	output: PostedComment,
 }
 
@@ -99,6 +100,6 @@ export const commentOnIssue = {
 export const transitionIssue = {
 	name: 'jiraTransition',
 	description: 'Moves a Jira issue to a status. Does nothing when it already has that status.',
-	input: z.object({ key: IssueKey, status: z.string().trim().min(1) }),
+	input: z.object({ site: AtlassianSiteUrl, key: IssueKey, status: z.string().trim().min(1) }),
 	output: z.object({ status: z.string(), moved: z.boolean() }),
 }
