@@ -17,6 +17,7 @@ import { reply } from './merge-request/reply.mts'
 import { review, type ReviewHandlers, type ReviewOptions, type ReviewOutcome } from './merge-request/review.mts'
 import { triage, type PlannedChange, type TriageOptions as SiteTriageOptions } from './merge-request/triage.mts'
 import type { ProjectPath } from './project-path.mts'
+import { browseOn, type BrowsedRepository, type BrowseInput } from './repository/browse.mts'
 import { push } from './repository/push.mts'
 import { checkoutOn, type CheckoutInput, type Repository } from './repository/repository.mts'
 import { searchOn, type SearchInput, type SearchOutput } from './repository/search.mts'
@@ -128,6 +129,41 @@ export interface GitlabConnection {
 	 * ```
 	 */
 	readonly searchRepositories: Tool<SearchInput, SearchOutput>
+
+	/**
+	 * Puts a project's default branch in the workspace, only to read: a tool for agents that have to
+	 * see the code of a project `searchRepositories` found before there is a plan, and a function for
+	 * code. The clone comes from the host as a git bundle, as a checkout's does. It goes in a folder
+	 * apart from the checkouts to work in, under `browsed/`, such as
+	 * `browsed/gitlab.example.com/team/api`, so a look never moves a checkout to another branch. A
+	 * project browsed before in the run is reused as it is.
+	 *
+	 * What it gives has no branch to push: `push` and the merge request functions take a checkout from
+	 * `checkout`. Two connections' browse tools can't share one loop, as they have the same name.
+	 *
+	 * Input: `{ repository }`, the project's path with its groups, such as `team/api`, as
+	 * `searchRepositories` lists it. The result is where it is, `{ directory, path, defaultBranch }`
+	 * among others; in a prompt it renders as `directory`.
+	 *
+	 * @throws When GitLab has no such project or the token can't read it, and when the folder holds
+	 * files of the workflow's own that aren't a checkout.
+	 *
+	 * @example For an agent
+	 * ```ts
+	 * await planner.loop`
+	 * 	Find the repositories ${story} touches with ${companyGitlab.searchRepositories}.
+	 * 	Read the code of each with ${companyGitlab.browse}.
+	 * 	Write your findings in ${Research}, then ${succeed(Research)}.
+	 * `
+	 * ```
+	 *
+	 * @example From code
+	 * ```ts
+	 * const contracts = await companyGitlab.browse({ repository: 'team/contracts' })
+	 * await planner.loop`Plan ${story} against the contracts in ${contracts}, then ${propose(Plan)}.`
+	 * ```
+	 */
+	readonly browse: Tool<BrowseInput, BrowsedRepository>
 
 	/**
 	 * The tool that commits every change in the checkout and pushes the branch, for an agent to call
@@ -586,6 +622,7 @@ export function connect({ url, clientId }: ConnectOptions): GitlabConnection {
 function connectionTo(site: string): GitlabConnection {
 	const checkout = checkoutOn(site)
 	const searchRepositories = searchOn(site)
+	const browse = browseOn(site)
 	const ownRepository = (repository: Repository): Repository => {
 		if (repository.site !== site) throw new Error(otherSite(`The checkout ${repository.path}`, repository.site, site))
 		return repository
@@ -599,6 +636,7 @@ function connectionTo(site: string): GitlabConnection {
 		url: site,
 		checkout,
 		searchRepositories,
+		browse,
 		push: (repository) => push(ownRepository(repository)),
 		describe: (agent, repository, options = {}) => {
 			const { mergeRequest: describedAgain, ...describeOptions } = options
