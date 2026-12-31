@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { Message } from '@earendil-works/pi-ai'
 import { duration } from '@mesh-flow/duration'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
-import { callsTool, says, scriptedModel, textOf } from '@mesh-flow/test-support/scripted-model'
+import { asInRequest, callsTool, says, scriptedModel, textOf } from '@mesh-flow/test-support/scripted-model'
 import { describe, expect } from 'vitest'
 import { agent } from '../src/agent/agent.mts'
 import { renderValue } from '../src/render/to-prompt.mts'
@@ -63,7 +63,7 @@ describe("an agent's tools", () => {
 
 		// Assert
 		expect(await run.result).toBe('done')
-		expect(textOf(model.requests[1])).toContain(`${path.join(run.workspace, 'missing')} isn't a folder.`)
+		expect(textOf(model.requests[1])).toContain(asInRequest(`${path.join(run.workspace, 'missing')} isn't a folder.`))
 	})
 })
 
@@ -113,12 +113,15 @@ describe('shell', () => {
 		const workspace = await temporaryDirectory()
 
 		// Act
-		const run = await runBody(() => shell({ command: 'pwd; echo oops >&2; exit 2' }, { abortSignal }), { workspace })
+		const run = await runBody(() => shell({ command: 'echo here > ran.txt; echo done; echo oops >&2; exit 2' }, { abortSignal }), {
+			workspace,
+		})
 
 		// Assert
 		const result = await run.result
 		expect(result).toMatchObject({ exitCode: 2, truncated: false })
-		expect(await renderValue(result)).toBe(`Exit code 2.\n${workspace}\noops\n`)
+		expect(await renderValue(result)).toBe('Exit code 2.\ndone\noops\n')
+		expect(await readFile(path.join(workspace, 'ran.txt'), 'utf8')).toBe('here\n')
 	})
 
 	test('gives the end of a long output, and keeps all of it in the workspace', async ({ abortSignal }) => {
