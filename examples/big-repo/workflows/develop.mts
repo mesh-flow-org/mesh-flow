@@ -37,8 +37,7 @@ export const develop = workflow('develop', JiraIssueParameters, async ({ paramet
 		Do preliminary research for ${story}.
 		Find related issues with ${jira.search} and read them with ${jira.dump}.
 		Look for the team's guidelines with ${confluence.search} and read them with ${confluence.dump}.
-		Find the repositories each part of the work touches with ${companyGitlab.searchRepositories}.
-		Find where the code is with ${companyGitlab.searchCode} and read it with ${companyGitlab.browse}.
+		Find the repositories each part of the work touches in ${companyGitlab}, and read their code.
 		Write your findings as Markdown in ${Research}, then ${succeed(Research)}.
 	`
 

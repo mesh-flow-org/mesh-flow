@@ -1,5 +1,5 @@
 import type { Pushed, ReplyInput } from '@mesh-flow/code-repository'
-import { connectorSite, type Agent, type Check, type Tool, type ToolContext } from '@mesh-flow/core'
+import { connectorSite, prompt, type Agent, type Check, type Prompt, type Tool, type ToolContext } from '@mesh-flow/core'
 import { SiteUrl } from '@mesh-flow/protocol'
 import { describe, type DescribeOptions as SiteDescribeOptions } from './merge-request/describe.mts'
 import type { MergeRequestContent } from './merge-request/merge-request-text.mts'
@@ -60,8 +60,20 @@ export interface TriageOptions extends Omit<SiteTriageOptions, 'mergeRequest'> {
  * `gitlab.public` for gitlab.com. Everything a workflow does on that GitLab goes through it, and
  * a checkout or a merge request it gives remembers its GitLab: handing one to the connection of
  * another GitLab throws. Its host tools only reach this site, with this site's own token.
+ *
+ * In a prompt the connection hands the agent its tools for reading: `searchRepositories`,
+ * `searchCode` and `browse`, named in a line that says what each is for. Tools that change
+ * something, such as `push`, are named on their own, as they need a checkout or a merge request.
+ *
+ * @example
+ * ```ts
+ * const research = await planner.loop`
+ * 	Do preliminary research for ${story} in ${companyGitlab}.
+ * 	Write your findings as Markdown in ${Research}, then ${succeed(Research)}.
+ * `
+ * ```
  */
-export interface GitlabConnection {
+export interface GitlabConnection extends Prompt {
 	/** The GitLab's URL, such as `https://gitlab.example.com`, without a slash at the end. */
 	readonly url: string
 
@@ -671,7 +683,9 @@ function connectionTo(site: string): GitlabConnection {
 			throw new Error(otherSite(`The merge request ${reference.repository}!${String(reference.number)}`, reference.site, site))
 		return { site, repository: reference.repository, number: reference.number }
 	}
+	const readingTools = prompt`the GitLab at ${site}, where ${searchRepositories} finds projects, ${searchCode} searches their code and ${browse} puts a project's code in the workspace to read`
 	return Object.freeze<GitlabConnection>({
+		...readingTools,
 		url: site,
 		checkout,
 		searchRepositories,

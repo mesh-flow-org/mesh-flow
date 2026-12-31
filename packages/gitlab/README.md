@@ -123,6 +123,15 @@ const research = await planner.loop`
 `
 ```
 
+In a prompt, the connection itself hands the agent all three tools for reading, `searchRepositories`, `searchCode` and `browse`, with a line on what each is for. `push` and `reply` stay apart, as they need a checkout or a merge request:
+
+```ts
+const research = await planner.loop`
+	Do preliminary research for ${story} in ${companyGitlab}.
+	Write your findings as Markdown in ${Research}, then ${succeed(Research)}.
+`
+```
+
 `companyGitlab.searchCode` searches the code on the default branch: of one project, on every GitLab, or of every project the token can read, on a GitLab with advanced search or exact code search (Premium and up). When GitLab can't search as asked, the result says why (`{ searched: false, reason }`), so the agent searches one project instead of failing its loop.
 
 ### Merge requests
