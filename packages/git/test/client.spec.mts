@@ -1,9 +1,9 @@
 import { writeFile } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
 import path from 'node:path'
 import { duration } from '@mesh-flow/duration'
 import { settlesWithin, temporaryDirectory, test } from '@mesh-flow/test-support'
-import { describe, expect, onTestFinished } from 'vitest'
+import { hangingRemote } from '@mesh-flow/test-support/local-remote'
+import { describe, expect } from 'vitest'
 import { basicAuthHeaderEnvironment } from '../src/auth.mts'
 import { gitClient, rawGit } from '../src/client.mts'
 
@@ -214,7 +214,7 @@ describe('gitClient', () => {
 
 	test('settles promptly when stopped while the remote never answers', async () => {
 		// Arrange
-		const hanging = await hangingServer()
+		const hanging = await hangingRemote()
 		const stop = new AbortController()
 		const git = await repository(stop.signal)
 
@@ -231,7 +231,7 @@ describe('gitClient', () => {
 	test('sends a credential as a header through the environment, never in the arguments', async () => {
 		// Arrange
 		const seen: string[] = []
-		const server = await hangingServer((authorization) => {
+		const server = await hangingRemote((authorization) => {
 			seen.push(authorization)
 		})
 		const stop = new AbortController()
@@ -254,25 +254,3 @@ describe('gitClient', () => {
 		expect(command.commandArguments.join(' ')).not.toContain('ghp_test')
 	})
 })
-
-/** An HTTP server that takes every request and never answers it, reporting the `Authorization` header it saw. */
-async function hangingServer(onRequest: (authorization: string) => void = () => undefined): Promise<string> {
-	const server: Server = createServer((request) => {
-		onRequest(request.headers.authorization ?? '')
-	})
-	await new Promise<void>((resolve) => {
-		server.listen(0, '127.0.0.1', resolve)
-	})
-	onTestFinished(
-		() =>
-			new Promise<void>((resolve) => {
-				server.close(() => {
-					resolve()
-				})
-				server.closeAllConnections()
-			}),
-	)
-	const address = server.address()
-	if (address === null || typeof address === 'string') throw new Error('No port.')
-	return `http://127.0.0.1:${String(address.port)}`
-}

@@ -824,6 +824,35 @@ describe('stopping', () => {
 })
 
 describe('trouble', () => {
+	test("a refused request fails with the site's answer and what to check, not the HTML page it came with", async () => {
+		// Arrange
+		const page = `<html><head><title>Log in</title></head><body>${'<div>Jira</div>'.repeat(500)}</body></html>`
+		const send: typeof fetch = () =>
+			Promise.resolve(new Response(page, { status: 401, statusText: 'Unauthorized', headers: { 'content-type': 'text/html' } }))
+		const gateway = await testGateway(atlassianHostTools({ fetch: send, retry: quickRetry }), settings)
+
+		// Act
+		const started = await runOnGateway(gateway, () => companyWiki.search({ text: 'guidelines' }))
+
+		// Assert
+		await expect(started.result).rejects.toMatchObject({
+			message:
+				'Confluence at https://example.atlassian.net/wiki answered 401 Unauthorized. ' +
+				'Check that https://example.atlassian.net/wiki is the address of your Confluence, and that the Atlassian account (`atlassian/cloud/email`, `atlassian/cloud/token`) can read Confluence there.',
+		})
+	})
+
+	test('a request the site turned down says what the site said about it', async () => {
+		// Arrange
+		const arrangement: Arrangement = { issues: [fakeIssue({ key: 'PROJ-7' })], failNext: [400] }
+
+		// Act
+		const run = runOnFake(settings, arrangement, () => companyJira.collect('PROJ-7'))
+
+		// Assert
+		await expect(run).rejects.toThrow('Jira at https://example.atlassian.net answered 400: Trouble')
+	})
+
 	test('a 503 is sent again by the client before the call fails', async () => {
 		// Arrange
 		const arrangement: Arrangement = { issues: [fakeIssue({ key: 'PROJ-7' })], failNext: [503] }

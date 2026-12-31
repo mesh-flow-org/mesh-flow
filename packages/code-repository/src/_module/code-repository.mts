@@ -9,7 +9,7 @@
 export { branchHeadTool } from '../checkout/branch-head-tool.mts'
 export { BranchName } from '../checkout/branch-name.mts'
 export { Bundle, Sha } from '../checkout/bundle-schemas.mts'
-export { checkoutFolder } from '../checkout/checkout-folder.mts'
+export { browseFolder, checkoutFolder } from '../checkout/checkout-folder.mts'
 export { checkoutRepository, type Checkout, type CheckoutOptions, type ClonedBundle } from '../checkout/checkout.mts'
 export { gitTools, type GitToolNames, type GitTools } from '../checkout/git-tools.mts'
 export { committer, localGit } from '../checkout/local-git.mts'

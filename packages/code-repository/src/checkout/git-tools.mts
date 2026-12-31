@@ -23,8 +23,8 @@ export function gitTools<Repository extends z.ZodType<string>>({ terms, reposito
 	return {
 		cloneRepository: {
 			name: `${toolPrefix}Clone`,
-			description: `Fetches a ${terms.name} ${repositoryTerm} on the host and returns it as a git bundle holding its default branch and, when it exists, the branch`,
-			input: z.object({ repository, branch: BranchName }),
+			description: `Fetches a ${terms.name} ${repositoryTerm} on the host and returns it as a git bundle holding its default branch and, when one is given and it exists, the branch`,
+			input: z.object({ repository, branch: BranchName.optional() }),
 			output: z.object({
 				bundle: Bundle,
 				defaultBranch: BranchName,

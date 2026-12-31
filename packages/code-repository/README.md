@@ -19,7 +19,7 @@ Workflows don't use this package: they use a connector. It is for writing one.
 A connector defines its git tools with `gitTools`, and checks a repository out with `checkoutRepository`, which clones on the host through the clone tool and reuses a checkout that is there already:
 
 ```ts
-import { checkoutFolder, checkoutRepository, gitTools, type Checkout } from '@mesh-flow/code-repository'
+import { browseFolder, checkoutFolder, checkoutRepository, gitTools, type Checkout } from '@mesh-flow/code-repository'
 import { hostToolStub, type ToolContext } from '@mesh-flow/core'
 import { z } from 'zod'
 
@@ -40,6 +40,22 @@ const repository: Checkout = await checkoutRepository(
 	context,
 )
 ```
+
+Without a `branch`, the checkout is of the default branch, and the clone tool sends only that branch: what a connector's `browse` gives, a project to read. It goes in `browseFolder(name)`, under `browsed/`, so a look never moves a checkout to work in, under `repositories/`, to another branch:
+
+```ts
+const browsed: Checkout = await checkoutRepository(
+	{
+		repository: 'group/project',
+		folder: browseFolder('group/project'),
+		remote: 'gitlab:group/project',
+		clone: hostToolStub(cloneRepository),
+	},
+	context,
+)
+```
+
+Calls for one folder run one at a time, so two at once share one clone. A folder whose clone stopped before it was done is cloned again.
 
 `describeChange`, `triageItems` and `watchReview` hold the loops and the watch of a connector's `describe`, `triage` and `review`. The connector says how its code host is read and written; a `ReviewWatch` also carries a `description`, such as `review of owner/name#12`, which titles the run view's waiting bar while the watch looks and waits. `patientLook` retries a look through an outage of the code host, and `polledLook(description, { every, toleratedOutage })` puts the looks and the waits between them in `poll`s for the watch's bar, with `retry` for writes that stay outside it:
 

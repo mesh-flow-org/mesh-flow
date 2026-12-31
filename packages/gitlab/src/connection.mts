@@ -1,5 +1,5 @@
 import type { Pushed, ReplyInput } from '@mesh-flow/code-repository'
-import { connectorSite, type Agent, type Check, type Tool, type ToolContext } from '@mesh-flow/core'
+import { connectorSite, prompt, type Agent, type Check, type Prompt, type Tool, type ToolContext } from '@mesh-flow/core'
 import { SiteUrl } from '@mesh-flow/protocol'
 import { describe, type DescribeOptions as SiteDescribeOptions } from './merge-request/describe.mts'
 import type { MergeRequestContent } from './merge-request/merge-request-text.mts'
@@ -17,11 +17,14 @@ import { reply } from './merge-request/reply.mts'
 import { review, type ReviewHandlers, type ReviewOptions, type ReviewOutcome } from './merge-request/review.mts'
 import { triage, type PlannedChange, type TriageOptions as SiteTriageOptions } from './merge-request/triage.mts'
 import type { ProjectPath } from './project-path.mts'
+import { browseOn, type BrowsedRepository, type BrowseInput } from './repository/browse.mts'
 import { push } from './repository/push.mts'
 import { checkoutOn, type CheckoutInput, type Repository } from './repository/repository.mts'
+import { searchCodeOn, type SearchCodeInput } from './repository/search-code.mts'
 import { searchOn, type SearchInput, type SearchOutput } from './repository/search.mts'
 import { gitlabComUrl, gitlabConnector } from './site.mts'
 import type { ReplyOutcome } from './tools/merge-request-tools.mts'
+import type { CodeSearchResult } from './tools/search-tools.mts'
 import type { PackageType, PublishedPackage } from './tools/pipeline-tools.mts'
 
 /**
@@ -57,8 +60,60 @@ export interface TriageOptions extends Omit<SiteTriageOptions, 'mergeRequest'> {
  * `gitlab.public` for gitlab.com. Everything a workflow does on that GitLab goes through it, and
  * a checkout or a merge request it gives remembers its GitLab: handing one to the connection of
  * another GitLab throws. Its host tools only reach this site, with this site's own token.
+ *
+ * ## In a prompt
+ *
+ * The connection is a prompt of its own: `${companyGitlab}` in a template renders as "the GitLab at
+ * <url>, where `gitlabSearchRepositories` finds projects, `gitlabSearchCode` searches their code and
+ * `gitlabBrowse` puts a project's code in the workspace to read", and gives the loop exactly those
+ * three tools. They only read, and they need nothing but the words the agent gives them, so every
+ * research or planning loop can have them.
+ *
+ * Nothing else comes with it, and every other tool has to be put in the template on its own:
+ *
+ * - `push(repository)` and `reply(mergeRequest)` aren't tools yet: each is a function that makes
+ *   the tool for one checkout or one merge request, which the workflow has and the agent doesn't.
+ *   `${companyGitlab.push(repository)}` lets the agent push that checkout's branch and no other;
+ *   `${companyGitlab.reply(mergeRequest)}` lets it reply on that merge request only.
+ * - `checkout` makes a branch to work on, which the workflow then pushes and opens a merge request
+ *   for. Which branch, and when, is the workflow's to decide, so the agent only gets it when the
+ *   template names `${companyGitlab.checkout}`. To let an agent read a project, `browse` is enough.
+ * - The functions for code (`describe`, `openMergeRequest`, `review` and the others) and the
+ *   `pipelinePasses` check are never an agent's tools: code calls them, or `verify` runs the check.
+ *
+ * Two connections can't share one loop, as their tools have the same names. In an agent's
+ * `system`, the connection gives every loop of that agent the tools for reading.
+ *
+ * @example Research with the tools for reading
+ * ```ts
+ * const research = await planner.loop`
+ * 	Do preliminary research for ${story} in ${companyGitlab}.
+ * 	Write your findings as Markdown in ${Research}, then ${succeed(Research)}.
+ * `
+ * ```
+ *
+ * @example Work in a checkout: the connection to read other projects, `push` for this one
+ * ```ts
+ * const repository = await companyGitlab.checkout({
+ * 	repository: 'team/backend/api',
+ * 	branch: `feature/${story.key}`,
+ * })
+ * await developer.loop`
+ * 	Implement ${story} in ${repository}. Look up how other projects in ${companyGitlab} do it when that helps.
+ * 	Push with ${companyGitlab.push(repository)}, then ${succeed()}.
+ * `
+ * ```
+ *
+ * @example Review changes: `push` for the checkout and `reply` for the merge request
+ * ```ts
+ * await developer.loop`
+ * 	Make these changes in ${repository}: ${changes}.
+ * 	Push with ${companyGitlab.push(repository)}, then reply to every item with ${companyGitlab.reply(mergeRequest)}.
+ * 	When every item is done, ${succeed()}.
+ * `
+ * ```
  */
-export interface GitlabConnection {
+export interface GitlabConnection extends Prompt {
 	/** The GitLab's URL, such as `https://gitlab.example.com`, without a slash at the end. */
 	readonly url: string
 
@@ -71,7 +126,10 @@ export interface GitlabConnection {
 	 * folder at the GitLab's host and the project's whole path, in lower case, under `repositories/`,
 	 * such as `repositories/gitlab.example.com/team/api`, so two GitLabs never share one.
 	 *
-	 * A tool for agents and a function for code. In code, `directory` is where it is on disk. Two
+	 * A tool for agents and a function for code, though usually code's: the workflow picks the branch
+	 * it then pushes and opens a merge request for. It isn't among the tools `${companyGitlab}` gives a
+	 * loop; an agent gets it only when the template names `${companyGitlab.checkout}`, and one that
+	 * only has to read a project needs `browse`. In code, `directory` is where it is on disk. Two
 	 * connections' checkout tools can't share one loop, as they have the same name.
 	 *
 	 * Input: `{ repository, branch }`. `repository` is the project's path with its groups, such as
@@ -107,6 +165,8 @@ export interface GitlabConnection {
 	 * function for code. Each comes with its path, which `checkout` takes as its `repository`, its
 	 * name, description, URL and default branch (none for a project without commits).
 	 *
+	 * One of the tools `${companyGitlab}` gives a loop: see `GitlabConnection`.
+	 *
 	 * Input: `{ query, limit? }`. `query` is the words to look for; `limit` is how many projects come
 	 * back, 20 by default and 100 at most. The result is `{ repositories, more }`, with `more` telling
 	 * whether more projects match.
@@ -130,11 +190,88 @@ export interface GitlabConnection {
 	readonly searchRepositories: Tool<SearchInput, SearchOutput>
 
 	/**
+	 * Puts a project's default branch in the workspace, only to read: a tool for agents that have to
+	 * see the code of a project `searchRepositories` found before there is a plan, and a function for
+	 * code. The clone comes from the host as a git bundle, as a checkout's does. It goes in a folder
+	 * apart from the checkouts to work in, under `browsed/`, such as
+	 * `browsed/gitlab.example.com/team/api`, so a look never moves a checkout to another branch. A
+	 * project browsed before in the run is reused as it is.
+	 *
+	 * What it gives has no branch to push: `push` and the merge request functions take a checkout from
+	 * `checkout`. Two connections' browse tools can't share one loop, as they have the same name.
+	 *
+	 * One of the tools `${companyGitlab}` gives a loop: see `GitlabConnection`.
+	 *
+	 * Input: `{ repository }`, the project's path with its groups, such as `team/api`, as
+	 * `searchRepositories` lists it. The result is where it is, `{ directory, path, defaultBranch }`
+	 * among others; in a prompt it renders as `directory`.
+	 *
+	 * @throws When GitLab has no such project or the token can't read it, and when the folder holds
+	 * files of the workflow's own that aren't a checkout.
+	 *
+	 * @example For an agent
+	 * ```ts
+	 * await planner.loop`
+	 * 	Find the repositories ${story} touches with ${companyGitlab.searchRepositories}.
+	 * 	Read the code of each with ${companyGitlab.browse}.
+	 * 	Write your findings in ${Research}, then ${succeed(Research)}.
+	 * `
+	 * ```
+	 *
+	 * @example From code
+	 * ```ts
+	 * const contracts = await companyGitlab.browse({ repository: 'team/contracts' })
+	 * await planner.loop`Plan ${story} against the contracts in ${contracts}, then ${propose(Plan)}.`
+	 * ```
+	 */
+	readonly browse: Tool<BrowseInput, BrowsedRepository>
+
+	/**
+	 * Searches the code on the default branch of this GitLab's projects: a tool for agents that have
+	 * to find where something lives, such as which project defines an event, before they `browse` it,
+	 * and a function for code. With a `repository` it searches that project, which every GitLab can;
+	 * without one it searches every project the token can read, which takes advanced search or exact
+	 * code search on the GitLab (Premium and up).
+	 *
+	 * One of the tools `${companyGitlab}` gives a loop: see `GitlabConnection`.
+	 *
+	 * Input: `{ query, repository?, limit? }`. `query` is the words to look for, GitLab's filters such
+	 * as `filename:*.cs` included; `limit` is how many lines come back, 20 by default and 100 at most.
+	 * The result is `{ searched: true, matches, more }`, each match with its `repository`, `path`,
+	 * `startLine` and `text`, or `{ searched: false, reason }` when GitLab didn't search: a project it
+	 * doesn't have, or a search across projects it can't do. That is a result, so the agent can search
+	 * one project instead, rather than a throw that fails its loop.
+	 *
+	 * @throws When GitLab turns the token down.
+	 *
+	 * @example For an agent
+	 * ```ts
+	 * await planner.loop`
+	 * 	Find where ${story} touches the code with ${companyGitlab.searchCode}.
+	 * 	Read the projects it finds with ${companyGitlab.browse}.
+	 * 	Write your findings in ${Research}, then ${succeed(Research)}.
+	 * `
+	 * ```
+	 *
+	 * @example From code
+	 * ```ts
+	 * const found = await companyGitlab.searchCode({
+	 * 	query: 'OrderPlaced',
+	 * 	repository: 'team/contracts',
+	 * })
+	 * const files = found.searched ? found.matches.map((match) => match.path) : []
+	 * ```
+	 */
+	readonly searchCode: Tool<SearchCodeInput, CodeSearchResult>
+
+	/**
 	 * The tool that commits every change in the checkout and pushes the branch, for an agent to call
-	 * when its work is ready, and for code that changed files itself. The commits go to the host as a
-	 * git bundle of what GitLab doesn't have yet (on top of the default branch for a new branch), and
-	 * the host pushes them with the token. A checkout without changes since the last push pushes
-	 * nothing, so calling it again is safe.
+	 * when its work is ready, and for code that changed files itself. It isn't among the tools
+	 * `${companyGitlab}` gives a loop: put `${companyGitlab.push(repository)}` in the template, so the
+	 * agent can push that checkout and no other. The commits go to the host as a git bundle of what
+	 * GitLab doesn't have yet (on top of the default branch for a new branch), and the host pushes
+	 * them with the token. A checkout without changes since the last push pushes nothing, so calling
+	 * it again is safe.
 	 *
 	 * @param repository - The checkout to push, from `checkout`.
 	 * @returns The tool. Its input is `{ message }`, the commit message; it resolves to `{ pushed, head }`:
@@ -420,7 +557,9 @@ export interface GitlabConnection {
 	/**
 	 * The tool that replies to a review item on a merge request, in the item's thread, for an agent
 	 * that made a change a reviewer asked for, and for code. The item is named by the id `review`
-	 * handed over, such as `note/12`.
+	 * handed over, such as `note/12`. It isn't among the tools `${companyGitlab}` gives a loop: put
+	 * `${companyGitlab.reply(mergeRequest)}` in the template, so the agent replies on that merge
+	 * request only.
 	 *
 	 * With `stage: 'plan'` the reply says what will be done, in place of the "👀 Reading..." reply. The
 	 * answer that follows, what was done, is then a reply of its own, so the reviewer is notified of it.
@@ -586,6 +725,8 @@ export function connect({ url, clientId }: ConnectOptions): GitlabConnection {
 function connectionTo(site: string): GitlabConnection {
 	const checkout = checkoutOn(site)
 	const searchRepositories = searchOn(site)
+	const browse = browseOn(site)
+	const searchCode = searchCodeOn(site)
 	const ownRepository = (repository: Repository): Repository => {
 		if (repository.site !== site) throw new Error(otherSite(`The checkout ${repository.path}`, repository.site, site))
 		return repository
@@ -595,10 +736,14 @@ function connectionTo(site: string): GitlabConnection {
 			throw new Error(otherSite(`The merge request ${reference.repository}!${String(reference.number)}`, reference.site, site))
 		return { site, repository: reference.repository, number: reference.number }
 	}
+	const readingTools = prompt`the GitLab at ${site}, where ${searchRepositories} finds projects, ${searchCode} searches their code and ${browse} puts a project's code in the workspace to read`
 	return Object.freeze<GitlabConnection>({
+		...readingTools,
 		url: site,
 		checkout,
 		searchRepositories,
+		browse,
+		searchCode,
 		push: (repository) => push(ownRepository(repository)),
 		describe: (agent, repository, options = {}) => {
 			const { mergeRequest: describedAgain, ...describeOptions } = options
