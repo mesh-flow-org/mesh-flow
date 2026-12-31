@@ -1,10 +1,13 @@
 import { filePathOf } from '../file-path.mts'
 
 /** Where the checkouts go in the workspace, apart from the workflow's own folders, such as `research/`. */
-const checkoutsFolder = 'repositories'
+const checkoutsRoot = 'repositories'
 
-/** Where the checkouts only to read go: apart from the checkouts to work in, so a look never moves one of those to another branch. */
-const browsedFolder = 'browsed'
+/**
+ * Where the checkouts only to read go: apart from the checkouts to work in, so a look never moves
+ * one of those to another branch.
+ */
+const browsedRoot = 'browsed'
 
 /**
  * The workspace folder of a repository's checkout: its whole name on the code host, in lower case
@@ -13,7 +16,7 @@ const browsedFolder = 'browsed'
  * A segment Windows can't take as a folder, such as `aux`, gets a `-` at the end, on every platform.
  */
 export function checkoutFolder(repository: string): string {
-	return `${checkoutsFolder}/${filePathOf(repository.toLowerCase())}`
+	return `${checkoutsRoot}/${filePathOf(repository.toLowerCase())}`
 }
 
 /**
@@ -21,5 +24,5 @@ export function checkoutFolder(repository: string): string {
  * {@link checkoutFolder} names one, under `browsed/`.
  */
 export function browseFolder(repository: string): string {
-	return `${browsedFolder}/${filePathOf(repository.toLowerCase())}`
+	return `${browsedRoot}/${filePathOf(repository.toLowerCase())}`
 }

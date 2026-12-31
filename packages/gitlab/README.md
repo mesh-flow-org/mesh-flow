@@ -112,14 +112,15 @@ Each function below is one of a connection's, written here as `gitlab.public` or
 
 `companyGitlab.checkout({ repository, branch })` puts a checkout of the project in the workspace, on the branch, made from the default branch when GitLab doesn't have it yet. Its folder is `repositories/<host>/<project path>` in lower case, such as `repositories/gitlab.example.com/team/backend/api`, so `team/backend/api` and `team/frontend/api` never share one, and neither do two GitLabs' projects of one path. A project is named by its whole path, groups and subgroups too: `team/backend/api`. `companyGitlab.push(repository)` is the tool that commits and pushes. Both go through the host as git bundles: the host fetches and pushes with the token, and the sandbox only gets the commits.
 
-An agent only knows about a checkout that its template names: put `${repository}` in the prompt, which renders as the checkout's folder. An agent that has to read projects it found itself gets `companyGitlab.browse`, a tool that puts a project's default branch in the workspace to read, under `browsed/<host>/<project path>`, apart from the checkouts to work in. What it gives has no branch to push.
+An agent only knows about a checkout that its template names: put `${repository}` in the prompt, which renders as the checkout's folder. An agent that has to read projects it found itself gets `companyGitlab.browse`, a tool that puts a project's default branch in the workspace to read, under `browsed/<host>/<project path>`, apart from the checkouts to work in. What it gives has no branch to push. It can go in a template on its own, for a loop that reads projects the workflow names:
 
 ```ts
-const research = await planner.loop`
-	Do preliminary research for ${story}.
-	Find the repositories each part of the work touches with ${companyGitlab.searchRepositories}.
-	Read their code with ${companyGitlab.browse}.
-	Write your findings as Markdown in ${Research}, then ${succeed(Research)}.
+const contracts = await companyGitlab.browse({ repository: 'team/contracts' })
+
+await planner.loop`
+	Plan ${story} against the contracts in ${contracts}.
+	When a contract refers to another project, read it with ${companyGitlab.browse}.
+	Write the plan to ${planFile}, then propose it with ${propose(Plan)}.
 `
 ```
 
@@ -164,10 +165,7 @@ await developer.loop`
 `
 ```
 
-Two things to keep in mind:
-
-- An agent only knows about a checkout its template names. `${repository}` renders as the checkout's folder; without it, the agent doesn't know the checkout is there.
-- Two connections can't share one loop, as their tools have the same names.
+Two connections can't share one loop, as their tools have the same names. In an agent's `system`, the connection gives every loop of that agent the tools for reading.
 
 `companyGitlab.searchCode` searches the code on the default branch: of one project, on every GitLab, or of every project the token can read, on a GitLab with advanced search or exact code search (Premium and up). When GitLab can't search as asked, the result says why (`{ searched: false, reason }`), so the agent searches one project instead of failing its loop.
 

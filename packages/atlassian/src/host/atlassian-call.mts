@@ -16,7 +16,7 @@ const maxSaidCharacters = 300
  * limit. A network failure that won't, such as a host name that doesn't resolve or a bad
  * certificate, is a mistake in the settings, and doesn't.
  */
-export function mayPass(error: unknown): boolean {
+function mayPass(error: unknown): boolean {
 	return (isNetworkError(error) && error.transient) || isServerError(error) || isRateLimitError(error)
 }
 
@@ -52,12 +52,14 @@ function shortMessage(product: Product, url: string, error: unknown): string {
 function saidIn(body: unknown): string | undefined {
 	if (typeof body !== 'object' || body === null) return undefined
 	const message: unknown = Reflect.get(body, 'message')
+	if (typeof message === 'string') return shortened(message)
 	const errorMessages: unknown = Reflect.get(body, 'errorMessages')
-	const said =
-		typeof message === 'string'
-			? message
-			: Array.isArray(errorMessages)
-				? errorMessages.filter((entry): entry is string => typeof entry === 'string').join(' ')
-				: ''
-	return said.trim() === '' ? undefined : said.trim().slice(0, maxSaidCharacters)
+	if (Array.isArray(errorMessages)) return shortened(errorMessages.filter((entry): entry is string => typeof entry === 'string').join(' '))
+	return undefined
+}
+
+/** `said` without the space around it and cut to {@link maxSaidCharacters}, or nothing when it says nothing. */
+function shortened(said: string): string | undefined {
+	const trimmed = said.trim()
+	return trimmed === '' ? undefined : trimmed.slice(0, maxSaidCharacters)
 }

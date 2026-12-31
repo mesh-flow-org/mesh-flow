@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
 import path from 'node:path'
 import { runOnGateway } from '@mesh-flow/connector-test-support'
-import { git } from '@mesh-flow/test-support/local-remote'
-import { temporaryDirectory } from '@mesh-flow/test-support'
-import { describe, expect, onTestFinished, test } from 'vitest'
+import { settlesWithin, temporaryDirectory } from '@mesh-flow/test-support'
+import { git, hangingRemote } from '@mesh-flow/test-support/local-remote'
+import { describe, expect, test } from 'vitest'
 import { connect } from '../src/connection.mts'
 import { gitlabHostTools } from '../src/host/connector.mts'
 import { branch, connectedGitlab, projectPath, promptly } from './support/connected-gitlab.mts'
@@ -58,13 +57,49 @@ describe('browse', () => {
 		expect(files).not.toContain('later.txt')
 	})
 
+	test('lets two browses of one project at once share one clone', async () => {
+		// Arrange
+		const { gitlab, gateway } = await connectedGitlab()
+
+		// Act
+		const run = await runOnGateway(gateway, () =>
+			Promise.all([gitlab.browse({ repository: projectPath }), gitlab.browse({ repository: projectPath })]),
+		)
+		const [first, second] = await run.result
+
+		// Assert
+		expect(second.directory).toBe(first.directory)
+		expect((await git(first.directory, 'branch', '--show-current')).trim()).toBe('main')
+	})
+
+	test('clones again over a browse that stopped before it was done', async () => {
+		// Arrange
+		const { gitlab, gateway } = await connectedGitlab()
+
+		// Act
+		const run = await runOnGateway(gateway, async () => {
+			const stopped = await gitlab.browse({ repository: projectPath })
+			// What a stop between the clone and its last step leaves: no default branch recorded.
+			await git(stopped.directory, 'config', '--unset', 'mesh-flow.defaultBranch')
+			return gitlab.browse({ repository: projectPath })
+		})
+		const again = await run.result
+
+		// Assert
+		expect(again.defaultBranch).toBe('main')
+		expect((await git(again.directory, 'config', '--get', 'mesh-flow.defaultBranch')).trim()).toBe('main')
+	})
+
 	test('settles promptly when the run stops while the clone never answers', async () => {
 		// Arrange
 		const api = await fakeGitlab()
 		api.project(projectPath)
-		const { url: silent, requested } = await silentServer()
+		const { promise: requested, resolve } = Promise.withResolvers<undefined>()
+		const hanging = await hangingRemote(() => {
+			resolve(undefined)
+		})
 		const gateway = await gitlabGateway(
-			gitlabHostTools({ directory: await temporaryDirectory(), remoteUrl: () => `${silent}/${projectPath}.git` }),
+			gitlabHostTools({ directory: await temporaryDirectory(), remoteUrl: () => `${hanging}/${projectPath}.git` }),
 			api.url,
 		)
 		const gitlab = connect({ url: api.url })
@@ -72,34 +107,9 @@ describe('browse', () => {
 		// Act
 		const run = await runOnGateway(gateway, () => gitlab.browse({ repository: projectPath }))
 		await requested
-		const started = performance.now()
 		run.controller.abort(new Error('The run stopped.'))
-		await run.outcome
 
 		// Assert
-		expect(performance.now() - started).toBeLessThan(promptly.to('ms'))
+		await settlesWithin(run.outcome, promptly)
 	})
 })
-
-/** An HTTP server that takes every request and never answers it, and a promise that resolves on the first request. Closed when the test finishes. */
-async function silentServer(): Promise<{ url: string; requested: Promise<undefined> }> {
-	const { promise: requested, resolve } = Promise.withResolvers<undefined>()
-	const server = createServer(() => {
-		resolve(undefined)
-	})
-	await new Promise<void>((listening) => {
-		server.listen(0, '127.0.0.1', listening)
-	})
-	onTestFinished(
-		() =>
-			new Promise<void>((closed) => {
-				server.close(() => {
-					closed()
-				})
-				server.closeAllConnections()
-			}),
-	)
-	const address = server.address()
-	if (address === null || typeof address === 'string') throw new Error('No port.')
-	return { url: `http://127.0.0.1:${String(address.port)}`, requested }
-}

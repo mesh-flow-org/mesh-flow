@@ -750,15 +750,13 @@ describe('trouble', () => {
 
 		// Act
 		const started = await runOnGateway(gateway, () => confluence.search({ text: 'guidelines' }))
-		const error: unknown = await started.result.catch((caught: unknown) => caught)
 
 		// Assert
-		expect(error).toBeInstanceOf(Error)
-		const { message } = error instanceof Error ? error : new Error()
-		expect(message).toBe(
-			'Confluence at https://wiki.example.com answered 401 Unauthorized. ' +
+		await expect(started.result).rejects.toMatchObject({
+			message:
+				'Confluence at https://wiki.example.com answered 401 Unauthorized. ' +
 				'Check that https://wiki.example.com is the address of your Confluence, and that its credentials can read Confluence there.',
-		)
+		})
 	})
 
 	test('a request the site turned down says what the site said about it', async () => {

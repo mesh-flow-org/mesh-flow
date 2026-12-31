@@ -95,6 +95,8 @@ export interface FakeProject {
 	packages: FakePackage[]
 	/** The files on the default branch that code search looks in, by path. */
 	files: Map<string, string>
+	/** Whether the token may see the project but not read its code, as a guest on a private project. */
+	codeHidden: boolean
 }
 
 /** Enough of GitLab's REST API for the connector's host tools, in memory. */
@@ -111,6 +113,8 @@ export interface FakeGitlab {
 	hold: (method: string, path: string) => Promise<void> | undefined
 	/** Whether code search reaches across projects, as on a GitLab with advanced or exact code search. Default: no. */
 	advancedSearch: boolean
+	/** The ids of projects the token may not look up, as one it lost access to. */
+	readonly hiddenProjects: Set<number>
 	/** The tokens that were sent in `Authorization` headers. */
 	readonly tokens: Set<string>
 	project(path: string, fields?: Partial<FakeProject>): FakeProject
@@ -174,6 +178,7 @@ function mergeRequestJson(request: FakeMergeRequest) {
 export async function fakeGitlab(): Promise<FakeGitlab> {
 	const projects = new Map<string, FakeProject>()
 	const tokens = new Set<string>()
+	const hiddenProjects = new Set<number>()
 	const self = 'mesh-flow-bot'
 	let nextId = 1000
 	const id = () => ++nextId
@@ -190,6 +195,7 @@ export async function fakeGitlab(): Promise<FakeGitlab> {
 			pipelines: [],
 			packages: [],
 			files: new Map(),
+			codeHidden: false,
 			...fields,
 		}
 		projects.set(path, made)
@@ -273,6 +279,8 @@ export async function fakeGitlab(): Promise<FakeGitlab> {
 		if (context.req.query('scope') !== 'blobs') return notFound(context)
 		if (!settings.advancedSearch)
 			return context.json({ message: '400 Bad request - Scope supported only with advanced search or exact code search' }, 400)
+		if ((context.req.query('search') ?? '').length > maxSearchCharacters)
+			return context.json({ message: '400 Bad request - search is too long' }, 400)
 		return paged(
 			context,
 			[...projects.values()].flatMap((listed) => blobMatches(listed, context.req.query('search') ?? '')),
@@ -282,11 +290,13 @@ export async function fakeGitlab(): Promise<FakeGitlab> {
 	const inProject = new Hono()
 	inProject.get('/', (context) => {
 		const found = [...projects.values()].find((listed) => String(listed.id) === pathOf(context))
+		if (found !== undefined && hiddenProjects.has(found.id)) return context.json({ message: '403 Forbidden' }, 403)
 		return found === undefined ? notFound(context) : context.json({ id: found.id, path_with_namespace: found.path })
 	})
 	inProject.get('/search', (context) => {
 		const found = projects.get(pathOf(context))
 		if (found === undefined) return notFound(context)
+		if (found.codeHidden) return context.json({ message: '403 Forbidden' }, 403)
 		return paged(context, blobMatches(found, context.req.query('search') ?? ''))
 	})
 	const known = (context: Context) => project(pathOf(context)).mergeRequests.get(iidOf(context))
@@ -497,6 +507,7 @@ export async function fakeGitlab(): Promise<FakeGitlab> {
 			settings.hold = hold
 		},
 		tokens,
+		hiddenProjects,
 		project,
 		mergeRequest,
 		note(path, iid, body, options = {}) {
@@ -527,6 +538,9 @@ export async function fakeGitlab(): Promise<FakeGitlab> {
 		close,
 	}
 }
+
+/** The longest search GitLab's advanced search takes, in the fake. */
+const maxSearchCharacters = 64
 
 /** The lines of a project's files that hold `search`, as GitLab's code search lists them: one result per line. */
 function blobMatches(project: FakeProject, search: string) {

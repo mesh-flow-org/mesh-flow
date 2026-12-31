@@ -15,6 +15,7 @@ export interface BrowsedRepository {
 	readonly site: string
 	/** The project's path, such as `team/api`. */
 	readonly name: ProjectPath
+	/** The branch that is checked out: the project's default branch on GitLab. */
 	readonly defaultBranch: string
 	/** The folder, relative to the workspace. */
 	readonly path: string
@@ -45,16 +46,16 @@ export function browseOn(site: string): Tool<BrowseInput, BrowsedRepository> {
 					repository,
 					folder: browseFolder(`${key}/${repository}`),
 					remote: gitlabRemoteName(key, repository),
-					clone: (clone, cloneContext) => stubs.cloneRepository({ ...clone, site }, cloneContext),
+					clone: (input, cloneContext) => stubs.cloneRepository({ ...input, site }, cloneContext),
 				},
 				context,
 			)
-			const { directory } = checkout
+			const { defaultBranch, path, directory } = checkout
 			return Object.freeze({
 				site,
 				name: repository,
-				defaultBranch: checkout.defaultBranch,
-				path: checkout.path,
+				defaultBranch,
+				path,
 				directory,
 				[toPrompt]: () => directory,
 			})

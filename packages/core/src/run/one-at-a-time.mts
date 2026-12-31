@@ -1,4 +1,4 @@
-import { untilAborted } from '@mesh-flow/core'
+import { untilAborted } from './until-aborted.mts'
 
 /** A call that waits its turn behind the earlier calls with the same key. */
 export type OneAtATime = <Result>(key: string, abortSignal: AbortSignal, call: () => Promise<Result>) => Promise<Result>
@@ -7,8 +7,9 @@ export type OneAtATime = <Result>(key: string, abortSignal: AbortSignal, call: (
  * Runs calls with the same key one after another, and calls with different keys side by side. A
  * call that fails doesn't stop the ones queued after it. A call whose `abortSignal` aborts while it
  * waits rejects at once with the signal's reason, and is never run; one that runs is waited for,
- * since it settles on its own once its signal aborts. `@mesh-flow/gateway` has one for the host's
- * tools, which stops waiting for a running call too; this package runs in the sandbox.
+ * since it settles on its own once its signal aborts. For the sandbox's side, such as two loops'
+ * tools that work in one folder; `@mesh-flow/gateway` has one for the host's tools, which stops
+ * waiting for a running call too.
  */
 export function oneAtATime(): OneAtATime {
 	const lastOn = new Map<string, Promise<unknown>>()

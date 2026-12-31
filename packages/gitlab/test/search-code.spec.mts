@@ -1,5 +1,5 @@
 import { runOnGateway } from '@mesh-flow/connector-test-support'
-import { neverSettles } from '@mesh-flow/test-support'
+import { neverSettles, settlesWithin } from '@mesh-flow/test-support'
 import { describe, expect, test } from 'vitest'
 import { connectedGitlab, projectPath, promptly } from './support/connected-gitlab.mts'
 
@@ -51,8 +51,10 @@ describe('searchCode', () => {
 		const found = await run.result
 
 		// Assert
-		expect(found.searched).toBe(false)
-		expect(!found.searched && found.reason).toContain(`The GitLab at ${gitlab.url} only searches code in one project at a time`)
+		expect(found).toMatchObject({
+			searched: false,
+			reason: expect.stringContaining(`The GitLab at ${gitlab.url} only searches code in one project at a time`) as unknown,
+		})
 	})
 
 	test('says the project is not there, so the agent can look for its path', async () => {
@@ -64,8 +66,49 @@ describe('searchCode', () => {
 		const found = await run.result
 
 		// Assert
-		expect(found.searched).toBe(false)
-		expect(!found.searched && found.reason).toContain('has no project team/missing')
+		expect(found).toMatchObject({ searched: false, reason: expect.stringContaining('has no project team/missing') as unknown })
+	})
+
+	test("says the token can't read the code of a project it can see", async () => {
+		// Arrange
+		const { gitlab, api, gateway } = await connectedGitlab()
+		api.project(projectPath, { codeHidden: true })
+
+		// Act
+		const run = await runOnGateway(gateway, () => gitlab.searchCode({ query: 'OrderPlaced', repository: projectPath }))
+
+		// Assert
+		await expect(run.result).resolves.toMatchObject({
+			searched: false,
+			reason: expect.stringContaining(`The token can't read the code of ${projectPath}`) as unknown,
+		})
+	})
+
+	test('fails with what GitLab said when it turns down the search itself, not that it lacks the search across projects', async () => {
+		// Arrange
+		const { gitlab, api, gateway } = await connectedGitlab()
+		api.advancedSearch = true
+
+		// Act
+		const run = await runOnGateway(gateway, () => gitlab.searchCode({ query: 'x'.repeat(100) }))
+
+		// Assert
+		await expect(run.result).rejects.toThrow('search is too long')
+	})
+
+	test("fails with what GitLab said when a found project can't be looked up, not that it lacks the search across projects", async () => {
+		// Arrange
+		const { gitlab, api, gateway } = await connectedGitlab()
+		api.advancedSearch = true
+		const contracts = api.project(contractsPath)
+		contracts.files.set('events/order-placed.json', '{ "name": "OrderPlaced" }')
+		api.hiddenProjects.add(contracts.id)
+
+		// Act
+		const run = await runOnGateway(gateway, () => gitlab.searchCode({ query: 'OrderPlaced' }))
+
+		// Assert
+		await expect(run.result).rejects.toThrow('403 Forbidden')
 	})
 
 	test('settles promptly when the run stops while GitLab never answers', async () => {
@@ -81,11 +124,9 @@ describe('searchCode', () => {
 		// Act
 		const run = await runOnGateway(gateway, () => gitlab.searchCode({ query: 'OrderPlaced', repository: projectPath }))
 		await stalled
-		const started = performance.now()
 		run.controller.abort(new Error('The run stopped.'))
-		await run.outcome
 
 		// Assert
-		expect(performance.now() - started).toBeLessThan(promptly.to('ms'))
+		await settlesWithin(run.outcome, promptly)
 	})
 })

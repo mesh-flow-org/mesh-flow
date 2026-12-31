@@ -81,8 +81,8 @@ export interface TriageOptions extends Omit<SiteTriageOptions, 'mergeRequest'> {
  * - The functions for code (`describe`, `openMergeRequest`, `review` and the others) and the
  *   `pipelinePasses` check are never an agent's tools: code calls them, or `verify` runs the check.
  *
- * The agent only knows about a checkout the template names: interpolate `${repository}`, which
- * renders as its folder. Two connections can't share one loop, as their tools have the same names.
+ * Two connections can't share one loop, as their tools have the same names. In an agent's
+ * `system`, the connection gives every loop of that agent the tools for reading.
  *
  * @example Research with the tools for reading
  * ```ts
@@ -165,8 +165,7 @@ export interface GitlabConnection extends Prompt {
 	 * function for code. Each comes with its path, which `checkout` takes as its `repository`, its
 	 * name, description, URL and default branch (none for a project without commits).
 	 *
-	 * One of the three tools `${companyGitlab}` gives a loop, with `searchCode` and `browse`; it can also be put
-	 * in a template on its own.
+	 * One of the tools `${companyGitlab}` gives a loop: see `GitlabConnection`.
 	 *
 	 * Input: `{ query, limit? }`. `query` is the words to look for; `limit` is how many projects come
 	 * back, 20 by default and 100 at most. The result is `{ repositories, more }`, with `more` telling
@@ -201,8 +200,7 @@ export interface GitlabConnection extends Prompt {
 	 * What it gives has no branch to push: `push` and the merge request functions take a checkout from
 	 * `checkout`. Two connections' browse tools can't share one loop, as they have the same name.
 	 *
-	 * One of the three tools `${companyGitlab}` gives a loop, with `searchRepositories` and `searchCode`; it can also be put
-	 * in a template on its own.
+	 * One of the tools `${companyGitlab}` gives a loop: see `GitlabConnection`.
 	 *
 	 * Input: `{ repository }`, the project's path with its groups, such as `team/api`, as
 	 * `searchRepositories` lists it. The result is where it is, `{ directory, path, defaultBranch }`
@@ -235,8 +233,7 @@ export interface GitlabConnection extends Prompt {
 	 * without one it searches every project the token can read, which takes advanced search or exact
 	 * code search on the GitLab (Premium and up).
 	 *
-	 * One of the three tools `${companyGitlab}` gives a loop, with `searchRepositories` and `browse`; it can also be put
-	 * in a template on its own.
+	 * One of the tools `${companyGitlab}` gives a loop: see `GitlabConnection`.
 	 *
 	 * Input: `{ query, repository?, limit? }`. `query` is the words to look for, GitLab's filters such
 	 * as `filename:*.cs` included; `limit` is how many lines come back, 20 by default and 100 at most.
@@ -271,10 +268,10 @@ export interface GitlabConnection extends Prompt {
 	 * The tool that commits every change in the checkout and pushes the branch, for an agent to call
 	 * when its work is ready, and for code that changed files itself. It isn't among the tools
 	 * `${companyGitlab}` gives a loop: put `${companyGitlab.push(repository)}` in the template, so the
-	 * agent can push that checkout and no other. The commits go to the host as a
-	 * git bundle of what GitLab doesn't have yet (on top of the default branch for a new branch), and
-	 * the host pushes them with the token. A checkout without changes since the last push pushes
-	 * nothing, so calling it again is safe.
+	 * agent can push that checkout and no other. The commits go to the host as a git bundle of what
+	 * GitLab doesn't have yet (on top of the default branch for a new branch), and the host pushes
+	 * them with the token. A checkout without changes since the last push pushes nothing, so calling
+	 * it again is safe.
 	 *
 	 * @param repository - The checkout to push, from `checkout`.
 	 * @returns The tool. Its input is `{ message }`, the commit message; it resolves to `{ pushed, head }`:

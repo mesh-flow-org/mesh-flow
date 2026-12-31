@@ -1,7 +1,7 @@
 import path from 'node:path'
+import { oneAtATime } from '@mesh-flow/core'
 import { duration } from '@mesh-flow/duration'
 import { execa, ExecaError } from 'execa'
-import { oneAtATime } from './one-at-a-time.mts'
 
 /** What a `dotnet` invocation came back with. A failed exit is a result, not an error: a failed build is one. */
 export interface DotnetResult {

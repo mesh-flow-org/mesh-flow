@@ -49,6 +49,7 @@ export { fetchPackage, type FetchedPackage, type PackageRequest } from '../packa
 export type { BuildNetworkRule, ConnectorRegistry, ConnectorSite, PackageRegistry, PublicRegistry } from '@mesh-flow/protocol'
 export { toPrompt, type RendersInPrompt } from '../render/to-prompt.mts'
 export type { RunChannel } from '../run/run-channel.mts'
+export { oneAtATime, type OneAtATime } from '../run/one-at-a-time.mts'
 export { untilAborted } from '../run/until-aborted.mts'
 export type { SearchHit } from '../search/search-files.mts'
 export type { SearchResult } from '../search/search-result.mts'

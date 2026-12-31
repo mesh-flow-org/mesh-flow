@@ -50,52 +50,69 @@ export function searchHostTools(api: ApiClient): HostTool[] {
 		hostTool(searchCode, async ({ site, query, repository, limit }, context): Promise<CodeSearchResult> => {
 			const client = await api(context, site)
 			const path = repository === undefined ? '/search' : `${projectSegment(repository)}/search`
+			let found: { items: z.output<typeof ApiBlob>[]; more: boolean }
 			try {
-				const { items, more } = await client.firstPage(path, ApiBlob, limit, { scope: 'blobs', search: query })
-				const paths = projectPaths(client, repository)
-				const matches = await Promise.all(
-					items.map(async (blob) => ({
-						repository: await paths(blob.project_id),
-						path: blob.path,
-						startLine: Math.max(1, blob.startline),
-						text: blob.data,
-					})),
-				)
-				return { searched: true, matches, more }
+				found = await client.firstPage(path, ApiBlob, limit, { scope: 'blobs', search: query })
 			} catch (error) {
-				const reason = notSearched(error, site, repository)
+				const reason = whyNotSearched(error, site, repository)
 				if (reason === undefined) throw error
 				return { searched: false, reason }
 			}
+			const pathOf = await projectPaths(client, repository, found.items)
+			const matches = found.items.map((blob) => ({
+				repository: pathOf(blob.project_id),
+				path: blob.path,
+				// GitLab counts a match on the file's first line as line 0 in some versions; a match counts from 1.
+				startLine: Math.max(firstLine, blob.startline),
+				text: blob.data,
+			}))
+			return { searched: true, matches, more: found.more }
 		}),
 	]
 }
 
+/** The first line of a file, as a match counts lines. */
+const firstLine = 1
+
 /**
- * The path of each project a code search found, by its id: the project searched in, or asked of
- * GitLab once per id.
+ * The path of each project the code search found, by its id: the project searched in, or asked of
+ * GitLab, once per project and one after another, for a search across projects.
  */
-function projectPaths(client: GitlabClient, repository: string | undefined): (id: number) => Promise<string> {
-	const known = new Map<number, Promise<string>>()
-	return (id) => {
-		if (repository !== undefined) return Promise.resolve(repository)
-		const asked =
-			known.get(id) ?? client.request('GET', `/projects/${String(id)}`, ApiProjectPath).then((project) => project.path_with_namespace)
-		known.set(id, asked)
-		return asked
+async function projectPaths(
+	client: GitlabClient,
+	repository: string | undefined,
+	blobs: readonly z.output<typeof ApiBlob>[],
+): Promise<(id: number) => string> {
+	if (repository !== undefined) return () => repository
+	const paths = new Map<number, string>()
+	for (const id of new Set(blobs.map((blob) => blob.project_id))) {
+		const project = await client.request('GET', `/projects/${String(id)}`, ApiProjectPath)
+		paths.set(id, project.path_with_namespace)
 	}
+	return (id) => paths.get(id) ?? String(id)
 }
 
 /**
- * Why GitLab didn't search, when that's something the agent can work around: a project it doesn't
- * have, or a GitLab that only searches code one project at a time, without advanced search or
- * exact code search. Anything else is left to throw.
+ * What GitLab says when it has no code search across projects: no advanced search, no exact code
+ * search, or search turned off.
  */
-function notSearched(error: unknown, site: string, repository: string | undefined): string | undefined {
-	if (repository !== undefined && isGone(error))
-		return `The GitLab at ${site} has no project ${repository}, or the token can't read it. Find its path with the project search.`
-	const refused = error instanceof GitlabRequestError && (error.status === badRequest || error.status === forbidden)
-	if (repository === undefined && refused)
+const noSearchAcrossProjects = /advanced search|exact code search|zoekt|global search is disabled|scope not supported/i
+
+/**
+ * Why GitLab didn't search, when that's something the agent can work around: a project it doesn't
+ * have or whose code the token can't read, or a GitLab that only searches code one project at a
+ * time. Anything else, such as a refused token, is left to throw.
+ */
+function whyNotSearched(error: unknown, site: string, repository: string | undefined): string | undefined {
+	if (!(error instanceof GitlabRequestError)) return undefined
+	if (repository !== undefined) {
+		if (isGone(error))
+			return `The GitLab at ${site} has no project ${repository}, or the token can't see it. Find its path with the project search.`
+		if (error.status === forbidden) return `The token can't read the code of ${repository} on the GitLab at ${site}. ${error.message}`
+		return undefined
+	}
+	const refused = error.status === badRequest || error.status === forbidden
+	if (refused && noSearchAcrossProjects.test(error.message))
 		return (
 			`The GitLab at ${site} only searches code in one project at a time, as it has no advanced search or exact code search. ` +
 			`Search one project by its repository. ${error.message}`
