@@ -1,13 +1,11 @@
 /** A person a mention in rich text names: as the link says, before the site is asked who it is. */
 export interface MentionReference {
 	readonly name: string
-	/** The account id, on Cloud. */
+	/** The account id. */
 	readonly accountId?: string | undefined
-	/** The username, on Data Center. */
-	readonly username?: string | undefined
 }
 
-/** A mentioned person as the Markdown names them: `id` is the account id or username, which a later mention back can use. */
+/** A mentioned person as the Markdown names them: `id` is the account id, which a later mention back can use. */
 export interface Person {
 	readonly name: string
 	readonly email?: string | undefined
@@ -24,21 +22,17 @@ export interface RenderedNode {
 /** The classes Jira and Confluence give a link that mentions a person. */
 const mentionClasses = ['user-hover', 'user-mention', 'confluence-userlink']
 
-/** The page Data Center's Jira links a mention to, whose `rel` is the username. */
-const profilePage = 'ViewProfile.jspa'
-
 /** A base to parse a relative profile link against: only the link's path and query are read. */
 const relativeLinkBase = 'https://site.invalid'
 
-/** One key per person a mention can name, by account id, username or, without either, the name. */
+/** One key per person a mention can name, by account id or, without one, the name. */
 export function mentionKey(mention: MentionReference): string {
-	if (mention.accountId !== undefined) return `account:${mention.accountId}`
-	return mention.username === undefined ? `name:${mention.name}` : `user:${mention.username}`
+	return mention.accountId === undefined ? `name:${mention.name}` : `account:${mention.accountId}`
 }
 
-/** The account id or username a mention holds, which the site knows the person by. */
+/** The account id a mention holds, which the site knows the person by. */
 export function mentionIdOf(mention: MentionReference): string | undefined {
-	return mention.accountId ?? mention.username
+	return mention.accountId
 }
 
 /** A mention as the link holds it, for a person the site wasn't asked about or couldn't tell about. */
@@ -57,8 +51,7 @@ export function mentionText(person: Person): string {
 
 /**
  * The person a link mentions, or `undefined` for any other node. Jira and Confluence mark a
- * mention with a class, and put the account id (Cloud) or username (Data Center) in an attribute
- * or the profile link.
+ * mention with a class, and put the account id in an attribute or the profile link.
  */
 export function mentionReferenceOf(node: RenderedNode): MentionReference | undefined {
 	if (node.nodeName !== 'A') return undefined
@@ -68,15 +61,8 @@ export function mentionReferenceOf(node: RenderedNode): MentionReference | undef
 	const href = node.getAttribute('href') ?? ''
 	const query = URL.parse(href, relativeLinkBase)?.searchParams
 	const name = (node.textContent ?? '').trim().replace(/^@/, '')
-	const onCloud = accountId ?? query?.get('accountId') ?? pathPart(/\/people\/([^/?#]+)/, href)
-	if (onCloud !== undefined) return { name, accountId: onCloud }
-	// Data Center's Jira puts the username in `rel` of a profile link; its Confluence in `data-username` or a `/~user` link.
-	const username =
-		node.getAttribute('data-username') ??
-		query?.get('name') ??
-		pathPart(/\/~([^/?#]+)/, href) ??
-		(href.includes(profilePage) ? node.getAttribute('rel') : null)
-	return username === null ? { name } : { name, username }
+	const linked = accountId ?? query?.get('accountId') ?? pathPart(/\/people\/([^/?#]+)/, href)
+	return linked === undefined ? { name } : { name, accountId: linked }
 }
 
 /** The part of a link's path `pattern` takes, decoded as query values are. */

@@ -10,7 +10,7 @@ import { missingSiteSettings } from './missing-site-settings.mts'
 /**
  * The host halves of every Jira and Confluence tool, each on the site its call names, which has to
  * be one the run's app connects to with `atlassian.cloud`, with the credentials from the gateway's
- * credential store, read on every call (see `credentialNamesOf`). The engine loads them itself with
+ * credential store, read on every call (see `cloudCredentialNames`). The engine loads them itself with
  * `mesh-flow connector add @mesh-flow/atlassian`; call this when you embed a gateway of your own,
  * or to test a workflow against a fake site.
  *
@@ -32,7 +32,7 @@ export function atlassianHostTools(options: AtlassianHostOptions = {}): HostTool
 /**
  * The Atlassian connector's host half, as `mesh-flow connector add @mesh-flow/atlassian` loads it:
  * {@link atlassianHostTools} with the defaults. Set the Atlassian account's email and API token
- * with `mesh-flow credential set` (see `credentialNamesOf`); `mesh-flow deploy` and the UI's
+ * with `mesh-flow credential set` (see `cloudCredentialNames`); `mesh-flow deploy` and the UI's
  * settings say when they're missing.
  *
  * @example

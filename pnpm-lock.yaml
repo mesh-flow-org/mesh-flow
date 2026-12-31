@@ -140,9 +140,6 @@ importers:
       jira.js:
         specifier: ^6.4.0
         version: 6.4.0
-      jira2md:
-        specifier: ^3.0.1
-        version: 3.0.1
       marklassian:
         specifier: ^1.2.1
         version: 1.2.1
@@ -3803,9 +3800,6 @@ packages:
     resolution: {integrity: sha512-ufnPt3OhLW8B+4sT89E/uqC0k8MOWe8xlCZLmPLNIX9sypeSUPdG1J2V8+hBspcfV3kq9mTqSnJZru8WLHGM6Q==}
     engines: {node: '>=22'}
 
-  jira2md@3.0.1:
-    resolution: {integrity: sha512-BQlgr64fveNCT8lmTUmUcwdJwLJwGnZpNO0aeRyyFbRONZ0WiIar0iaS6V8loqbNM6pgmRilCKRhFO8tH8977Q==}
-
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
@@ -4038,11 +4032,6 @@ packages:
   marked@16.4.2:
     resolution: {integrity: sha512-TI3V8YYWvkVf3KJe1dRkpnjs68JUPyEa5vjKrp1XEEJUAOaQc+Qj+L1qWbPd0SJuAdQkFU0h73sXXqwDYxsiDA==}
     engines: {node: '>= 20'}
-    hasBin: true
-
-  marked@4.3.0:
-    resolution: {integrity: sha512-PRsaiG84bK+AMvxziE/lCFss8juXjNaWzVbN5tXAm4XjeaS9NAHhop+PjQxz2A9h8Q4M/xGmzP8vqNwy6JeK0A==}
-    engines: {node: '>= 12'}
     hasBin: true
 
   marklassian@1.2.1:
@@ -8073,10 +8062,6 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  jira2md@3.0.1:
-    dependencies:
-      marked: 4.3.0
-
   jiti@2.7.0: {}
 
   js-tokens@4.0.0: {}
@@ -8293,8 +8278,6 @@ snapshots:
   marked@15.0.12: {}
 
   marked@16.4.2: {}
-
-  marked@4.3.0: {}
 
   marklassian@1.2.1:
     dependencies:

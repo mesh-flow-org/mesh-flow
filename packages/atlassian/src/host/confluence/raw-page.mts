@@ -4,7 +4,7 @@ import { z } from 'zod'
 const Links = z.object({ webui: z.string().optional(), next: z.string().optional() }).default({})
 type Links = z.infer<typeof Links>
 
-/** A page as REST API v1 has it, which Cloud and Data Center share. */
+/** A page as REST API v1 has it. */
 export const RawPage = z.object({
 	id: z.string(),
 	title: z.string(),

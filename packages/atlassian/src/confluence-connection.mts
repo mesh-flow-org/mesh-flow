@@ -27,7 +27,7 @@ export interface ConfluenceConnection {
 	 * In a prompt the result renders as the Markdown file's absolute path. In code, its fields are what
 	 * Confluence has.
 	 *
-	 * @param page - The page's id, such as `12345`; its URL on this site, as Cloud and Data Center show
+	 * @param page - The page's id, such as `12345`; its URL on this site, as Confluence shows
 	 * it (`.../pages/12345/Title` or `...?pageId=12345`); or anything with an `id`, such as a page found
 	 * with `search`.
 	 * @param context - Leave it out in workflow code, where the run's signal stops the call. Pass the

@@ -9,8 +9,7 @@ export interface Transition {
 }
 
 /**
- * What the Jira host tools need from a site, whether it runs on Cloud or Data Center: the two
- * speak different API versions and rich text formats, so each has its own implementation.
+ * What the Jira host tools need from a site: the calls they make, on Jira Cloud's REST API v3.
  */
 export interface JiraSite {
 	/** The site's URL, for links to issues. */
@@ -35,7 +34,7 @@ export interface JiraSite {
 	readonly property: (key: string, name: string, abortSignal: AbortSignal) => Promise<unknown>
 	/** Sets an issue property, replacing its value. */
 	readonly setProperty: (key: string, name: string, value: Record<string, unknown>, abortSignal: AbortSignal) => Promise<void>
-	/** Who a mention names, by account id on Cloud and username on Data Center. */
+	/** Who a mention names, by account id. */
 	readonly user: UserLookup
 	/** Reads an attachment's bytes, signed in as the API is. */
 	readonly download: Download

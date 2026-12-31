@@ -22,7 +22,7 @@ export interface FakeComment {
 	created: string
 	/** What a comment body renders as: its HTML. */
 	html: string
-	/** What was posted: ADF on Cloud, wiki markup on Data Center. */
+	/** What was posted, in Atlassian Document Format. */
 	posted?: unknown
 }
 
@@ -85,7 +85,7 @@ export interface FakeAtlassian {
 	readonly requests: FakeRequest[]
 	readonly issues: Map<string, FakeIssue>
 	readonly pages: Map<string, FakePage>
-	/** The people Jira and Confluence know, by account id or username. Without an email, the site keeps it private. */
+	/** The people Jira and Confluence know, by account id. Without an email, the site keeps it private. */
 	readonly users: Map<string, FakeUser>
 	/** Paths whose requests never get an answer, until their signal aborts: a site that hangs. */
 	readonly hanging: Set<string>
@@ -135,8 +135,8 @@ const noContent = () => new Response(null, { status: 204 })
 const notFound = () => json(404, { errorMessages: ['Not found'] })
 
 /**
- * Jira and Confluence in one `fetch`, on Cloud's and Data Center's paths alike: `/rest/api/3` and
- * `/rest/api/2` for Jira, `/wiki/rest/api` and `/rest/api` for Confluence. Holds just enough to
+ * Jira and Confluence in one `fetch`, on Cloud's paths: `/rest/api/3` for Jira and `/wiki/rest/api`
+ * for Confluence. Holds just enough to
  * answer the connector's calls.
  */
 export function fakeAtlassian(): FakeAtlassian {
@@ -150,7 +150,7 @@ export function fakeAtlassian(): FakeAtlassian {
 	let nextCommentId = 10_000
 
 	const user = (query: URLSearchParams, email: 'emailAddress' | 'email'): Response => {
-		const found = users.get(query.get('accountId') ?? query.get('username') ?? '')
+		const found = users.get(query.get('accountId') ?? '')
 		return found === undefined
 			? notFound()
 			: json(200, { displayName: found.displayName, ...(found.email === undefined ? {} : { [email]: found.email }) })
@@ -158,8 +158,7 @@ export function fakeAtlassian(): FakeAtlassian {
 
 	const serveJira = (method: string, route: string, query: URLSearchParams, body: unknown): Response => {
 		if (method === 'GET' && route === '/user') return user(query, 'emailAddress')
-		if (method === 'POST' && route === '/search/jql') return search(SearchBody.parse(body).jql, 'cloud')
-		if (method === 'GET' && route === '/search') return search(query.get('jql') ?? '', 'data-center')
+		if (method === 'POST' && route === '/search/jql') return search(SearchBody.parse(body).jql)
 		const match = /^\/issue\/([^/]+)(\/.*)?$/.exec(route)
 		const issue = match?.[1] === undefined ? undefined : issues.get(match[1])
 		if (issue === undefined) return notFound()
@@ -208,7 +207,7 @@ export function fakeAtlassian(): FakeAtlassian {
 		return notFound()
 	}
 
-	const search = (jql: string, deployment: 'cloud' | 'data-center'): Response => {
+	const search = (jql: string): Response => {
 		const project = /project = (\w+)/.exec(jql)?.[1]
 		const found = [...issues.values()]
 			.filter((issue) => project === undefined || issue.key.startsWith(`${project}-`))
@@ -216,7 +215,7 @@ export function fakeAtlassian(): FakeAtlassian {
 				key: issue.key,
 				fields: { summary: issue.summary, status: { name: issue.status }, issuetype: { name: issue.type } },
 			}))
-		return deployment === 'cloud' ? json(200, { issues: found, isLast: true }) : json(200, { issues: found, total: found.length })
+		return json(200, { issues: found, isLast: true })
 	}
 
 	const serveConfluence = (route: string, query: URLSearchParams): Response => {
@@ -270,8 +269,8 @@ export function fakeAtlassian(): FakeAtlassian {
 				headers: { 'content-type': attachment.servedAs ?? attachment.mimeType },
 			})
 		}
-		const jira = /^\/rest\/api\/[23](\/.*)$/.exec(url.pathname)?.[1]
-		const confluence = /^(?:\/wiki|\/confluence)?\/rest\/api(\/(?:content|search|user).*)$/.exec(url.pathname)?.[1]
+		const jira = /^\/rest\/api\/3(\/.*)$/.exec(url.pathname)?.[1]
+		const confluence = /^\/wiki\/rest\/api(\/(?:content|search|user).*)$/.exec(url.pathname)?.[1]
 		const served =
 			confluence !== undefined
 				? serveConfluence(confluence, url.searchParams)

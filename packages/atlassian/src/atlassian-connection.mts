@@ -1,6 +1,6 @@
 import { confluenceConnection, type ConfluenceConnection } from './confluence-connection.mts'
 import { jiraConnection, type JiraConnection } from './jira-connection.mts'
-import { isCloud, productNames, type Product } from './site.mts'
+import type { Product } from './site.mts'
 
 /** Where an organization's Jira and Confluence are: either, or both. */
 export interface AtlassianSites {
@@ -54,15 +54,7 @@ export function cloud<const Sites extends AtlassianSites>({ jira, confluence }: 
 	if (jira === undefined && confluence === undefined) throw new Error('Name the URL of Jira, of Confluence, or of both.')
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the keys present are the ones `Sites` names
 	return Object.freeze({
-		...(jira === undefined ? {} : { jira: jiraConnection(cloudUrl('jira', jira)) }),
-		...(confluence === undefined ? {} : { confluence: confluenceConnection(cloudUrl('confluence', confluence)) }),
+		...(jira === undefined ? {} : { jira: jiraConnection(jira) }),
+		...(confluence === undefined ? {} : { confluence: confluenceConnection(confluence) }),
 	}) as unknown as AtlassianConnection<Sites>
-}
-
-/** `url`, once it is an Atlassian Cloud site's address. */
-function cloudUrl(product: Product, url: string): string {
-	if (isCloud(url)) return url
-	throw new Error(
-		`${url} isn't an Atlassian Cloud site. Use ${productNames[product]}'s <name>.atlassian.net address: Atlassian's REST API doesn't answer on a custom domain.`,
-	)
 }

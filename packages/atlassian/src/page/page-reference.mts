@@ -7,7 +7,7 @@ import { PageId } from '../tools/page-tools.mts'
  */
 export type PageReference = string | { readonly id: string; readonly site?: string }
 
-/** Where a page's id is in its URL: `/pages/12345/Title` on Cloud and in newer Data Center, `?pageId=12345` in older. */
+/** Where a page's id is in its URL: `/pages/12345/Title`, or `?pageId=12345` in an older link. */
 const idInUrl = [/\/pages\/(\d+)(?:[/?#]|$)/, /[?&]pageId=(\d+)/]
 
 /** The page's id, from an id or a page URL, or an error saying what to give instead. */

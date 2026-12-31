@@ -25,39 +25,29 @@ export const cloudConfluencePath = '/wiki'
 
 /**
  * Whether `site` is on Atlassian Cloud, by its host: every Cloud site is at `<name>.atlassian.net`,
- * and its REST API only answers there, also when the site has a custom domain. Any other site is
- * Data Center. A Cloud site is where the Atlassian account's credentials may go, so a custom
- * domain never gets them.
+ * and its REST API only answers there, also when the site has a custom domain. Only such a site
+ * gets the Atlassian account's credentials, so a custom domain never does.
  */
 export function isCloud(site: string): boolean {
 	return new URL(site).hostname.endsWith(cloudDomain)
 }
 
 /**
- * The site at `url` as the connector keeps it, for `product`: `SiteUrl`'s way of writing it, and on
- * Cloud without `/wiki`, so Jira and Confluence on one Cloud site are one site, with one sign-in.
+ * The site at `url` as the connector keeps it, for `product`: `SiteUrl`'s way of writing it, without
+ * Confluence's `/wiki`, which the connector adds to every call.
  *
- * @throws When `url` isn't a site's URL, and when a Cloud site has a path other than Confluence's.
+ * @throws When `url` isn't a site's URL, when it isn't an Atlassian Cloud site, such as a custom
+ * domain, and when it has a path other than Confluence's.
  */
 export function atlassianSite(product: Product, url: string): string {
 	const site = SiteUrl.parse(url)
-	if (!isCloud(site)) return site
+	if (!isCloud(site))
+		throw new Error(
+			`${url} isn't an Atlassian Cloud site. Use ${productNames[product]}'s <name>.atlassian.net address: Atlassian's REST API doesn't answer on a custom domain.`,
+		)
 	const { origin, pathname } = new URL(site)
 	if (pathname === '/' || (product === 'confluence' && pathname === cloudConfluencePath)) return origin
 	throw new Error(`${url} is an Atlassian Cloud site with a path: use the site itself, such as ${origin}.`)
-}
-
-/** What a character outside a credential name turns into in a site's key. */
-const replacement = '_'
-
-/**
- * A site's URL as a name: its host, with `_` for the `:` before a port, and its path, such as
- * `jira.example.com` or `example.com_8443/confluence`. A Data Center site's token goes under it,
- * so two sites never share one.
- */
-export function siteKey(site: string): string {
-	const { host, pathname } = new URL(site)
-	return `${host}${pathname.replace(/\/+$/, '')}`.replaceAll(/[^\w./-]/g, replacement)
 }
 
 /** Says that `what` is on the site at `itsSite`, not on this connection's. */

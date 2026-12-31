@@ -104,7 +104,7 @@ export interface JiraConnection {
 
 	/**
 	 * Comments on an issue, in Markdown, which is turned into what the site takes: Atlassian's document
-	 * format on Cloud, wiki markup on Data Center. Every comment ends in a footer that names mesh-flow
+	 * format. Every comment ends in a footer that names mesh-flow
 	 * and the run, so a reader knows where it came from.
 	 *
 	 * With a `key`, commenting again with the same key updates the earlier comment instead of adding a

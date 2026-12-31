@@ -5,8 +5,7 @@ import { duration } from '@mesh-flow/duration'
 import { describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
 import { atlassian } from '../src/_module/atlassian.mts'
-import { confluenceConnection } from '../src/confluence-connection.mts'
-import { jiraConnection, type JiraConnection } from '../src/jira-connection.mts'
+import type { JiraConnection } from '../src/jira-connection.mts'
 import { atlassianHostTools } from '../src/_module/host.mts'
 import { stubs } from '../src/stubs.mts'
 import { maxImageBytes, maxImageBytesPerIssue } from '../src/host/jira/attachments.mts'
@@ -22,42 +21,22 @@ const cloudAtlassian = atlassian.cloud({
 })
 const cloudJira = cloudAtlassian.jira
 
-const deployments = [
-	{
-		deployment: 'Cloud',
-		settings: {
-			'atlassian/cloud/email': 'bot@example.com',
-			'atlassian/cloud/token': 'cloud-token',
-		},
-		companyJira: cloudJira,
-		companyWiki: cloudAtlassian.confluence,
-		jiraUrl: 'https://example.atlassian.net',
-		jiraApi: '/rest/api/3',
-		confluenceApi: '/wiki/rest/api',
-		pageUrl: 'https://example.atlassian.net/wiki/spaces/TEAM/pages/12345',
-		authorization: `Basic ${Buffer.from('bot@example.com:cloud-token').toString('base64')}`,
-		mention: (name: string) => `<a href="/secure/ViewProfile.jspa?accountId=5b10" class="user-hover" data-account-id="5b10">@${name}</a>`,
-		mentionId: '5b10',
+/** The organization on Cloud, as the tests reach it: its connections, and what its requests look like. */
+const cloud = {
+	settings: {
+		'atlassian/cloud/email': 'bot@example.com',
+		'atlassian/cloud/token': 'cloud-token',
 	},
-	{
-		deployment: 'Data Center',
-		settings: {
-			'atlassian/jira.example.com/token': 'jira-pat',
-			'atlassian/wiki.example.com/token': 'wiki-pat',
-		},
-		// Data Center has no public connection yet; the host still speaks to it, reached here as a connection would.
-		companyJira: jiraConnection('https://jira.example.com/'),
-		companyWiki: confluenceConnection('https://wiki.example.com'),
-		jiraUrl: 'https://jira.example.com',
-		jiraApi: '/rest/api/2',
-		confluenceApi: '/rest/api',
-		pageUrl: 'https://wiki.example.com/spaces/TEAM/pages/12345',
-		authorization: 'Bearer jira-pat',
-		mention: (name: string) => `<a href="/secure/ViewProfile.jspa?name=rita" class="user-hover" rel="rita">${name}</a>`,
-		mentionId: 'rita',
-	},
-] as const
-const [, dataCenter] = deployments
+	companyJira: cloudJira,
+	companyWiki: cloudAtlassian.confluence,
+	jiraUrl: 'https://example.atlassian.net',
+	jiraApi: '/rest/api/3',
+	confluenceApi: '/wiki/rest/api',
+	pageUrl: 'https://example.atlassian.net/wiki/spaces/TEAM/pages/12345',
+	authorization: `Basic ${Buffer.from('bot@example.com:cloud-token').toString('base64')}`,
+	mention: (name: string) => `<a href="/secure/ViewProfile.jspa?accountId=5b10" class="user-hover" data-account-id="5b10">@${name}</a>`,
+	mentionId: '5b10',
+} as const
 
 /** Whether a request read an attachment's bytes. */
 const isAttachmentRequest = (request: FakeRequest) => request.path.startsWith('/secure/attachment/')
@@ -91,9 +70,9 @@ function frontmatterOf(markdown: string): unknown {
 	return parse(yaml)
 }
 
-describe.each(deployments)(
-	'on $deployment',
-	({ settings, companyJira, companyWiki, jiraUrl, jiraApi, confluenceApi, pageUrl, authorization, mention, mentionId }) => {
+describe('connections', () => {
+	const { settings, companyJira, companyWiki, jiraUrl, jiraApi, confluenceApi, pageUrl, authorization, mention, mentionId } = cloud
+	{
 		test('collect writes the issue as Markdown into the workspace and renders as its path', async () => {
 			// Arrange
 			const arrangement: Arrangement = {
@@ -331,8 +310,7 @@ describe.each(deployments)(
 			expect(fake.issues.get('PROJ-7')?.properties[keyedCommentProperty('mr-api')]).toEqual({ key: 'mr-api', id: result.first.id })
 			const posted = JSON.stringify(fake.issues.get('PROJ-7')?.comments[0]?.posted)
 			expect(posted).toContain('two')
-			// On Data Center the run id is in a code span, where wiki markup's `-` is escaped.
-			expect(posted.replaceAll('\\\\-', '-')).toContain(started.runId)
+			expect(posted).toContain(started.runId)
 		})
 
 		test('comment with a key posts again when a person deleted the earlier one', async () => {
@@ -492,8 +470,8 @@ describe.each(deployments)(
 			])
 			expect(fake.requests[0]?.path).toBe(`${confluenceApi}/content/12345`)
 		})
-	},
-)
+	}
+})
 
 describe('attachments', () => {
 	test('an issue brings images up to its limit in all, and links to the rest', async () => {
@@ -509,11 +487,11 @@ describe('attachments', () => {
 		const arrangement: Arrangement = { issues: [fakeIssue({ key: 'PROJ-7', attachments })] }
 
 		// Act
-		const { result } = await runOnFake(dataCenter.settings, arrangement, () => collectMarkdown(dataCenter.companyJira, 'PROJ-7'))
+		const { result } = await runOnFake(cloud.settings, arrangement, () => collectMarkdown(cloud.companyJira, 'PROJ-7'))
 
 		// Assert
 		expect(result.story.attachments.filter((attachment) => attachment.file !== undefined)).toHaveLength(fit)
-		expect(result.story.attachments.at(-1)).toMatchObject({ url: `${dataCenter.jiraUrl}/secure/attachment/${10001 + fit}/shot-${fit}.png` })
+		expect(result.story.attachments.at(-1)).toMatchObject({ url: `${cloud.jiraUrl}/secure/attachment/${10001 + fit}/shot-${fit}.png` })
 	})
 
 	test('a link around an image points at its copy, one on the site is made absolute, and one in the text stays', async () => {
@@ -533,11 +511,11 @@ describe('attachments', () => {
 		}
 
 		// Act
-		const { result } = await runOnFake(dataCenter.settings, arrangement, () => collectMarkdown(dataCenter.companyJira, 'PROJ-7'))
+		const { result } = await runOnFake(cloud.settings, arrangement, () => collectMarkdown(cloud.companyJira, 'PROJ-7'))
 
 		// Assert
 		expect(result.markdown).toContain(
-			`[![](PROJ-7/10001-shot.png)](PROJ-7/10001-shot.png) [PROJ-8](${dataCenter.jiraUrl}/browse/PROJ-8) [steps](#steps) [foo](${dataCenter.jiraUrl}/wiki/Foo\\))`,
+			`[![](PROJ-7/10001-shot.png)](PROJ-7/10001-shot.png) [PROJ-8](${cloud.jiraUrl}/browse/PROJ-8) [steps](#steps) [foo](${cloud.jiraUrl}/wiki/Foo\\))`,
 		)
 	})
 
@@ -550,11 +528,11 @@ describe('attachments', () => {
 		}
 
 		// Act
-		const { fake, result } = await runOnFake(dataCenter.settings, arrangement, () => collectMarkdown(dataCenter.companyJira, 'PROJ-7'))
+		const { fake, result } = await runOnFake(cloud.settings, arrangement, () => collectMarkdown(cloud.companyJira, 'PROJ-7'))
 
 		// Assert
 		expect(result.story.attachments).toEqual([
-			{ id: '../x', filename: 'shot.png', mimeType: 'image/png', url: `${dataCenter.jiraUrl}/secure/x/shot.png` },
+			{ id: '../x', filename: 'shot.png', mimeType: 'image/png', url: `${cloud.jiraUrl}/secure/x/shot.png` },
 		])
 		expect(fake.requests.filter(isAttachmentRequest)).toEqual([])
 	})
@@ -578,93 +556,66 @@ describe('attachments', () => {
 		}
 
 		// Act
-		const { fake, result } = await runOnFake(dataCenter.settings, arrangement, () => collectMarkdown(dataCenter.companyJira, 'PROJ-7'))
+		const { fake, result } = await runOnFake(cloud.settings, arrangement, () => collectMarkdown(cloud.companyJira, 'PROJ-7'))
 
 		// Assert
-		expect(result.markdown).toContain(`![](${dataCenter.jiraUrl}/secure/attachment/10001/shot.png)`)
-		expect(result.story.attachments).toMatchObject([{ url: `${dataCenter.jiraUrl}/secure/attachment/10001/shot.png` }])
+		expect(result.markdown).toContain(`![](${cloud.jiraUrl}/secure/attachment/10001/shot.png)`)
+		expect(result.story.attachments).toMatchObject([{ url: `${cloud.jiraUrl}/secure/attachment/10001/shot.png` }])
 		expect(fake.requests.filter(isAttachmentRequest)).toHaveLength(1)
 	})
 })
 
 describe('sites', () => {
-	test.each([
-		{
-			deployment: 'Cloud',
-			connection: cloudJira,
-			message:
-				'There is no Jira sign-in for https://example.atlassian.net. Set `mesh-flow credential set atlassian/cloud/email` and `mesh-flow credential set atlassian/cloud/token`.',
-		},
-		{
-			deployment: 'Data Center',
-			connection: dataCenter.companyJira,
-			message: 'There is no Jira sign-in for https://jira.example.com. Set `mesh-flow credential set atlassian/jira.example.com/token`.',
-		},
-	])('a $deployment site without its credentials says how to set them', async ({ connection, message }) => {
+	test("a site without the account's credentials says how to set them", async () => {
 		// Act
-		const outcome = runOnFake({}, {}, () => connection.collect('PROJ-7'))
+		const outcome = runOnFake({}, {}, () => cloudJira.collect('PROJ-7'))
 
 		// Assert
-		await expect(outcome).rejects.toThrow(message)
-	})
-
-	test("Jira and Confluence on Data Center each send their own site's token", async () => {
-		// Arrange
-		const arrangement: Arrangement = {
-			issues: [fakeIssue({ key: 'PROJ-7' })],
-			pages: [{ id: '12345', title: 'Guidelines', space: 'TEAM', html: '<p>Hi</p>', version: 1 }],
-		}
-
-		// Act
-		const { fake } = await runOnFake(dataCenter.settings, arrangement, async () => {
-			await dataCenter.companyJira.collect('PROJ-7')
-			await dataCenter.companyWiki.collect('12345')
-		})
-
-		// Assert
-		expect(fake.requests.map(({ path: requested, authorization }) => [requested, authorization])).toEqual([
-			['/rest/api/2/issue/PROJ-7', 'Bearer jira-pat'],
-			['/rest/api/content/12345', 'Bearer wiki-pat'],
-		])
+		await expect(outcome).rejects.toThrow(
+			'There is no Jira sign-in for https://example.atlassian.net. Set `mesh-flow credential set atlassian/cloud/email` and `mesh-flow credential set atlassian/cloud/token`.',
+		)
 	})
 
 	test("a site the app doesn't connect to is refused before anything is sent", async () => {
 		// Arrange
 		const fake = fakeAtlassian()
-		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch }), dataCenter.settings)
+		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch }), cloud.settings)
 
 		// Act
-		const started = await runOnGateway(gateway, () => stubs.getIssue({ site: 'https://jira.other.example', key: 'PROJ-7' }))
+		const started = await runOnGateway(gateway, () => stubs.getIssue({ site: 'https://other.atlassian.net', key: 'PROJ-7' }))
 
 		// Assert
-		await expect(started.result).rejects.toThrow("The app doesn't declare https://jira.other.example for atlassian")
+		await expect(started.result).rejects.toThrow("The app doesn't declare https://other.atlassian.net for atlassian")
 		expect(fake.requests).toEqual([])
 	})
 
 	test('an issue or a page of another site is refused by the connection', () => {
 		// Arrange
-		const cloudIssue = { key: 'PROJ-7', site: cloudJira.url }
-		const cloudPage = 'https://example.atlassian.net/wiki/spaces/TEAM/pages/12345'
+		const other = atlassian.cloud({
+			jira: 'https://other.atlassian.net',
+			confluence: 'https://other.atlassian.net',
+		})
+		const issue = { key: 'PROJ-7', site: cloudJira.url }
+		const page = 'https://example.atlassian.net/wiki/spaces/TEAM/pages/12345'
 
 		// Act
-		const transition = () => dataCenter.companyJira.transition(cloudIssue, 'Done')
-		const collectPage = () => dataCenter.companyWiki.collect(cloudPage)
+		const transition = () => other.jira.transition(issue, 'Done')
+		const collectPage = () => other.confluence.collect(page)
 
 		// Assert
-		expect(transition).toThrow('The issue PROJ-7 is on the Jira at https://example.atlassian.net, not on https://jira.example.com')
-		expect(collectPage).toThrow('is not a page of the Confluence at https://wiki.example.com')
+		expect(transition).toThrow('The issue PROJ-7 is on the Jira at https://example.atlassian.net, not on https://other.atlassian.net')
+		expect(collectPage).toThrow('is not a page of the Confluence at https://other.atlassian.net')
 	})
 
 	test.each([
 		{ site: 'a Cloud site given with /wiki', url: 'https://example.atlassian.net/wiki', path: '/wiki/rest/api/content/12345' },
-		{ site: 'a Data Center site under a context path', url: 'https://example.com/confluence/', path: '/confluence/rest/api/content/12345' },
-	])('$site keeps its path once', async ({ url, path: expected }) => {
+		{ site: 'a Cloud site given without it', url: 'https://example.atlassian.net/', path: '/wiki/rest/api/content/12345' },
+	])('$site keeps /wiki once', async ({ url, path: expected }) => {
 		// Arrange
-		const wiki = confluenceConnection(url)
+		const { confluence: wiki } = atlassian.cloud({ confluence: url })
 		const settings = {
 			'atlassian/cloud/email': 'bot@example.com',
 			'atlassian/cloud/token': 'token',
-			'atlassian/example.com/confluence/token': 'token',
 		}
 		const arrangement: Arrangement = { pages: [{ id: '12345', title: 'Guidelines', space: 'TEAM', html: '<p>Hi</p>', version: 1 }] }
 
@@ -693,7 +644,7 @@ describe('sites', () => {
 			hosts.push(new URL(input instanceof Request ? input.url : input).host)
 			return fake.fetch(input, init)
 		}
-		const gateway = await testGateway(atlassianHostTools({ fetch: send }), deployments[0].settings)
+		const gateway = await testGateway(atlassianHostTools({ fetch: send }), cloud.settings)
 
 		// Act
 		const started = await runOnGateway(gateway, async () => {
@@ -706,8 +657,8 @@ describe('sites', () => {
 		// Assert
 		expect(hosts).toEqual(['example.atlassian.net', 'example-wiki.atlassian.net'])
 		expect(fake.requests.map(({ path: requested, authorization }) => [requested, authorization])).toEqual([
-			['/rest/api/3/issue/PROJ-7', deployments[0].authorization],
-			['/wiki/rest/api/content/12345', deployments[0].authorization],
+			['/rest/api/3/issue/PROJ-7', cloud.authorization],
+			['/wiki/rest/api/content/12345', cloud.authorization],
 		])
 		expect(story.url).toBe('https://example.atlassian.net/browse/PROJ-7')
 		expect(page.url).toBe('https://example-wiki.atlassian.net/wiki/spaces/TEAM/pages/12345')
@@ -740,9 +691,9 @@ describe('stopping', () => {
 	test('stopping the run settles a call to a site that never answers', async () => {
 		// Arrange
 		const fake = fakeAtlassian()
-		fake.hanging.add('/rest/api/2/issue/PROJ-7')
-		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch }), dataCenter.settings)
-		const started = await runOnGateway(gateway, () => dataCenter.companyJira.collect('PROJ-7'))
+		fake.hanging.add('/rest/api/3/issue/PROJ-7')
+		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch }), cloud.settings)
+		const started = await runOnGateway(gateway, () => cloud.companyJira.collect('PROJ-7'))
 		await expect.poll(() => fake.requests.length).toBe(1)
 
 		// Act
@@ -762,8 +713,8 @@ describe('stopping', () => {
 			fakeIssue({ key: 'PROJ-7', attachments: [{ id: '10001', filename: 'shot.png', mimeType: 'image/png', bytes: new Uint8Array(1) }] }),
 		)
 		fake.hanging.add('/secure/attachment/10001/shot.png')
-		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch }), dataCenter.settings)
-		const started = await runOnGateway(gateway, () => dataCenter.companyJira.collect('PROJ-7'))
+		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch }), cloud.settings)
+		const started = await runOnGateway(gateway, () => cloud.companyJira.collect('PROJ-7'))
 		await expect.poll(() => fake.requests.length).toBe(2)
 
 		// Act
@@ -778,30 +729,30 @@ describe('stopping', () => {
 	test.each([
 		{
 			product: 'jira',
-			path: '/rest/api/2/user',
+			path: '/rest/api/3/user',
 			arrange: (fake: FakeAtlassian) =>
-				fake.issues.set('PROJ-7', fakeIssue({ key: 'PROJ-7', descriptionHtml: `<p>${dataCenter.mention('Rita')}</p>` })),
-			collect: async (): Promise<unknown> => dataCenter.companyJira.collect('PROJ-7'),
+				fake.issues.set('PROJ-7', fakeIssue({ key: 'PROJ-7', descriptionHtml: `<p>${cloud.mention('Rita')}</p>` })),
+			collect: async (): Promise<unknown> => cloud.companyJira.collect('PROJ-7'),
 		},
 		{
 			product: 'confluence',
-			path: '/rest/api/user',
+			path: '/wiki/rest/api/user',
 			arrange: (fake: FakeAtlassian) =>
 				fake.pages.set('12345', {
 					id: '12345',
 					title: 'Guidelines',
 					space: 'TEAM',
-					html: `<p>${dataCenter.mention('Rita')}</p>`,
+					html: `<p>${cloud.mention('Rita')}</p>`,
 					version: 1,
 				}),
-			collect: async (): Promise<unknown> => dataCenter.companyWiki.collect('12345'),
+			collect: async (): Promise<unknown> => cloud.companyWiki.collect('12345'),
 		},
 	])('stopping the run settles a $product collect whose mention is never looked up', async ({ path: userPath, arrange, collect }) => {
 		// Arrange
 		const fake = fakeAtlassian()
 		arrange(fake)
 		fake.hanging.add(userPath)
-		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch }), dataCenter.settings)
+		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch }), cloud.settings)
 		const started = await runOnGateway(gateway, collect)
 		await expect.poll(() => fake.requests.length).toBe(2)
 
@@ -815,31 +766,13 @@ describe('stopping', () => {
 	})
 })
 
-test('a Data Center page names a mentioned person by their username', async () => {
-	// Arrange
-	const html = '<p>Owner: <a class="confluence-userlink" data-username="rita" href="/display/~rita">Rita Reporter</a></p>'
-	const arrangement: Arrangement = {
-		pages: [{ id: '12345', title: 'Guidelines', space: 'TEAM', html, version: 1 }],
-		users: { rita: { displayName: 'Rita Reporter', email: 'rita@example.com' } },
-	}
-
-	// Act
-	const { fake, result } = await runOnFake(dataCenter.settings, arrangement, async () =>
-		readFile((await dataCenter.companyWiki.collect('12345'))[toPrompt](), 'utf8'),
-	)
-
-	// Assert
-	expect(result).toContain('Owner: `@mention({ name: "Rita Reporter", email: "rita@example.com", id: "rita" })`')
-	expect(fake.requests.find((request) => request.path === '/rest/api/user')?.query.get('username')).toBe('rita')
-})
-
 describe('trouble', () => {
 	test('a 503 is sent again by the client before the call fails', async () => {
 		// Arrange
 		const arrangement: Arrangement = { issues: [fakeIssue({ key: 'PROJ-7' })], failNext: [503] }
 
 		// Act
-		const { fake, result } = await runOnFake(dataCenter.settings, arrangement, () => dataCenter.companyJira.collect('PROJ-7'))
+		const { fake, result } = await runOnFake(cloud.settings, arrangement, () => cloud.companyJira.collect('PROJ-7'))
 
 		// Assert
 		expect(result.key).toBe('PROJ-7')
@@ -851,10 +784,10 @@ describe('trouble', () => {
 		const fake = fakeAtlassian()
 		fake.issues.set('PROJ-7', fakeIssue({ key: 'PROJ-7' }))
 		const { send, failed } = failing(fake, 503, (method, pathname) => method === 'POST' && pathname.endsWith('/comment'))
-		const gateway = await testGateway(atlassianHostTools({ fetch: send, retry: quickRetry }), dataCenter.settings)
+		const gateway = await testGateway(atlassianHostTools({ fetch: send, retry: quickRetry }), cloud.settings)
 
 		// Act
-		const started = await runOnGateway(gateway, () => dataCenter.companyJira.comment('PROJ-7', 'Picked up'))
+		const started = await runOnGateway(gateway, () => cloud.companyJira.comment('PROJ-7', 'Picked up'))
 
 		// Assert
 		await expect(started.result).rejects.toThrow()
@@ -864,29 +797,29 @@ describe('trouble', () => {
 	test('a look-up of who a mention names is tried once, and the mention keeps what its link holds', async () => {
 		// Arrange
 		const fake = fakeAtlassian()
-		fake.issues.set('PROJ-7', fakeIssue({ key: 'PROJ-7', descriptionHtml: `<p>Ask ${dataCenter.mention('Rita Reporter')}.</p>` }))
-		fake.users.set('rita', { displayName: 'Rita Reporter', email: 'rita@example.com' })
+		fake.issues.set('PROJ-7', fakeIssue({ key: 'PROJ-7', descriptionHtml: `<p>Ask ${cloud.mention('Rita Reporter')}.</p>` }))
+		fake.users.set(cloud.mentionId, { displayName: 'Rita Reporter', email: 'rita@example.com' })
 		const { send, failed } = failing(fake, 503, (_method, pathname) => pathname.endsWith('/user'))
-		const gateway = await testGateway(atlassianHostTools({ fetch: send, retry: quickRetry }), dataCenter.settings)
+		const gateway = await testGateway(atlassianHostTools({ fetch: send, retry: quickRetry }), cloud.settings)
 
 		// Act
-		const started = await runOnGateway(gateway, () => collectMarkdown(dataCenter.companyJira, 'PROJ-7'))
+		const started = await runOnGateway(gateway, () => collectMarkdown(cloud.companyJira, 'PROJ-7'))
 		const { markdown } = await started.result
 
 		// Assert
-		expect(markdown).toContain('Ask `@mention({ name: "Rita Reporter", id: "rita" })`.')
+		expect(markdown).toContain('Ask `@mention({ name: "Rita Reporter", id: "5b10" })`.')
 		expect(failed).toHaveLength(1)
 	})
 
 	test('a read the site never answers fails as one that may pass', async () => {
 		// Arrange
 		const fake = fakeAtlassian()
-		fake.hanging.add('/rest/api/2/issue/PROJ-7')
+		fake.hanging.add('/rest/api/3/issue/PROJ-7')
 		const retry = { ...quickRetry, attemptTimeout: duration.of('1ms') }
-		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch, retry }), dataCenter.settings)
+		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch, retry }), cloud.settings)
 
 		// Act
-		const started = await runOnGateway(gateway, () => dataCenter.companyJira.collect('PROJ-7'))
+		const started = await runOnGateway(gateway, () => cloud.companyJira.collect('PROJ-7'))
 
 		// Assert
 		await expect(started.result).rejects.toMatchObject({ transient: true })
@@ -898,7 +831,7 @@ describe('trouble', () => {
 		const arrangement: Arrangement = { issues: [fakeIssue({ key: 'PROJ-7' })], failNext: [429] }
 
 		// Act
-		const { fake, result } = await runOnFake(dataCenter.settings, arrangement, () => dataCenter.companyJira.collect('PROJ-7'))
+		const { fake, result } = await runOnFake(cloud.settings, arrangement, () => cloud.companyJira.collect('PROJ-7'))
 
 		// Assert
 		expect(result.key).toBe('PROJ-7')

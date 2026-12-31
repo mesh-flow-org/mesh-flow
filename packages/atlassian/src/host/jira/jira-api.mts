@@ -4,16 +4,14 @@ import type { AtlassianHostOptions } from '../host-options.mts'
 import { readSite } from '../read-site.mts'
 import type { Download } from './attachments.mts'
 import { jiraCloud } from './jira-cloud.mts'
-import { jiraDataCenter } from './jira-data-center.mts'
 import type { JiraSite } from './jira-site.mts'
 
 /** The site a call names, with its credentials from the credential store. */
 export type JiraApi = (context: HostToolContext, url: string) => Promise<JiraSite>
 
 /**
- * Opens Jira for host tools: every call reads the token of the site it names from the credential
- * store, so a changed credential counts at once. A Cloud site signs in with its email and API
- * token, a Data Center site with its personal access token.
+ * Opens Jira for host tools: every call reads the Atlassian account's email and API token from the
+ * credential store, so a changed credential counts at once, and signs in to the site it names with them.
  */
 export function jiraApi(options: AtlassianHostOptions = {}): JiraApi {
 	return async (context, url) => {
@@ -28,14 +26,11 @@ export function jiraApi(options: AtlassianHostOptions = {}): JiraApi {
 			// The client sends each request once; what may be sent again is sent again here, as by the code host connectors.
 			fetch: retryingFetch(sendOnce, options.retry ?? defaultFetchRetry, atlassianResends),
 		}
-		if (site.deployment === 'cloud') {
-			const basic = Buffer.from(`${site.email}:${site.token}`).toString('base64')
-			return jiraCloud(
-				{ ...common, auth: { type: 'basic', email: site.email, apiToken: site.token } },
-				downloadWith(sendOnce, `Basic ${basic}`),
-			)
-		}
-		return jiraDataCenter({ ...common, auth: { type: 'bearer', token: site.token } }, downloadWith(sendOnce, `Bearer ${site.token}`))
+		const basic = Buffer.from(`${site.email}:${site.token}`).toString('base64')
+		return jiraCloud(
+			{ ...common, auth: { type: 'basic', email: site.email, apiToken: site.token } },
+			downloadWith(sendOnce, `Basic ${basic}`),
+		)
 	}
 }
 

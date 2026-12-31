@@ -39,7 +39,6 @@ mesh-flow credential set atlassian/cloud/token < api-token.txt
 
 `mesh-flow deploy`, a trigger and the UI's settings say when they're missing. Every call reads them again, so a changed token counts at once. They only go to the sites the app connects to: a run reaches the sites its app names in `atlassian.cloud` in a module, so at load time rather than inside a workflow, and a call for any other site is refused before anything is sent.
 
-The host half also speaks Data Center's API, with a personal access token per site (`atlassian/<host>/token`), but there's no connection to a Data Center site yet.
 
 ## Usage
 
@@ -78,12 +77,12 @@ Each function below is one of the connection's, `companyAtlassian.jira` or `comp
 
 - `collect(issue)` reads the issue, with its comments, links and subtasks, and writes it as Markdown into `jira/` in the workspace. In a prompt it renders as that file's absolute path, so the agent reads as much of it as it needs, also from inside a checkout.
   - The issue's metadata (key, summary, URL, type, status, priority, assignee, reporter, labels, components, parent, dates, links, subtasks and attachments) is YAML frontmatter. The body is its description and comments, as Jira renders them, turned into Markdown; tables stay HTML.
-  - A mention of a person is `` `@mention({ name: "Rita Reporter", email: "rita@example.com", id: "5b10" })` ``. The connector asks the site who it is; the email is left out where the site keeps it private, as Cloud often does, and `id` is the account id on Cloud and the username on Data Center. A person the site can't tell about keeps the name and id the mention links to.
+  - A mention of a person is `` `@mention({ name: "Rita Reporter", email: "rita@example.com", id: "5b10" })` ``. The connector asks the site who it is; the email is left out where the site keeps it private, as Cloud often does, and `id` is the account id. A person the site can't tell about keeps the name and id the mention links to.
   - Image attachments of up to 5 MB each, and 20 MB per issue in all, are brought into the workspace next to the issue's file, in a folder named after the issue, and the description and comments link to that copy, in tables too. Every attachment is listed in the frontmatter: by its `file`, relative to the issue's file, when it was brought, and by its `url` on the site otherwise. Only files on the site itself are read, so the token never goes elsewhere.
 - `dump` is the same for agents: a tool that takes a key and answers with the dump's path.
 - `search` is a tool, and a function for code: it takes JQL and a `limit` (default 20, at most 100) and answers with keys, summaries, statuses, types and whether more issues match.
 - `transition(issue, status)` moves an issue to a status, by name and without regard to case, through the transition of its workflow that leads there. It does nothing when the issue has that status already, and throws, naming the statuses it can move to, when no transition leads there.
-- `comment(issue, body, { key })` comments in Markdown, which becomes Atlassian Document Format on Cloud and wiki markup on Data Center. With a `key`, commenting again with the same key updates the earlier comment instead of adding one, so a rerun stays tidy; each key's comment id is kept in an issue property of its own, `mesh-flow.comment.<hash of the key>`. Comments with one key wait for each other, so two at once post one comment. A comment a person deleted is posted again. A run stopped between posting a comment and keeping its id posts that comment once more on its rerun. Every comment ends in a line that names `@mesh-flow/*` and the run.
+- `comment(issue, body, { key })` comments in Markdown, which becomes Atlassian Document Format. With a `key`, commenting again with the same key updates the earlier comment instead of adding one, so a rerun stays tidy; each key's comment id is kept in an issue property of its own, `mesh-flow.comment.<hash of the key>`. Comments with one key wait for each other, so two at once post one comment. A comment a person deleted is posted again. A run stopped between posting a comment and keeping its id posts that comment once more on its rerun. Every comment ends in a line that names `@mesh-flow/*` and the run.
 
 Each takes an issue by its key or as `collect` gave it.
 
@@ -124,7 +123,7 @@ Point a Jira webhook for updated issues at it, with a secret. Jira's changelog c
 
 Set the webhook's secret with `mesh-flow webhook secret <webhook> --generate` and paste it into Jira as the webhook's secret, with the webhook URL `mesh-flow serve --webhook-port` prints.
 
-On Data Center, a webhook has a secret, and so a signature, only on recent versions; the engine needs one, so an older site can't start runs this way. A delivery without `x-atlassian-webhook-identifier` is told apart by a hash of its body, which holds a timestamp, so a redelivery still reuses its run.
+A delivery without `x-atlassian-webhook-identifier` is told apart by a hash of its body, which holds a timestamp, so a redelivery still reuses its run.
 
 ## In the run view
 

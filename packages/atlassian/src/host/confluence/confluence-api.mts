@@ -18,20 +18,16 @@ const pageExpand = 'body.view,space,version'
 const searchExpand = 'content.space'
 
 /**
- * Opens Confluence for host tools, on REST API v1, which Cloud and Data Center share. Every call
- * reads the token of the site it names from the credential store. A Cloud site is under `/wiki`,
- * signed in with its email and API token; a Data Center site signs in with its personal access token.
+ * Opens Confluence for host tools, on REST API v1, under `/wiki` on its site. Every call reads the
+ * Atlassian account's email and API token from the credential store, and signs in with them.
  */
 export function confluenceApi(options: AtlassianHostOptions = {}): ConfluenceApi {
 	return async (context, siteUrl) => {
 		const site = await readSite('confluence', context, siteUrl)
-		const url = site.deployment === 'cloud' ? `${site.url}${cloudConfluencePath}` : site.url
+		const url = `${site.url}${cloudConfluencePath}`
 		const config = {
 			host: url,
-			auth:
-				site.deployment === 'cloud'
-					? ({ type: 'basic', email: site.email, apiToken: site.token } as const)
-					: ({ type: 'bearer', token: site.token } as const),
+			auth: { type: 'basic', email: site.email, apiToken: site.token } as const,
 			// The client sends each request once; what may be sent again is sent again here, as by the code host connectors.
 			fetch: retryingFetch(options.fetch ?? fetch, options.retry ?? defaultFetchRetry, atlassianResends),
 		}
@@ -56,14 +52,10 @@ function confluenceSite(client: Client, url: string): ConfluenceSite {
 				schema: RawSearch,
 				signal: abortSignal,
 			}),
-		async user({ accountId, username }, abortSignal) {
-			const lookup = async (searchParams: Record<string, string>) => {
-				const user = await client.sendRequest({ url: '/rest/api/user', searchParams, schema: RawUser, signal: abortSignal })
-				return { name: user.displayName, email: user.email }
-			}
-			if (accountId !== undefined) return lookup({ accountId })
-			if (username !== undefined) return lookup({ username })
-			return undefined
+		async user({ accountId }, abortSignal) {
+			if (accountId === undefined) return undefined
+			const user = await client.sendRequest({ url: '/rest/api/user', searchParams: { accountId }, schema: RawUser, signal: abortSignal })
+			return { name: user.displayName, email: user.email }
 		},
 	}
 }

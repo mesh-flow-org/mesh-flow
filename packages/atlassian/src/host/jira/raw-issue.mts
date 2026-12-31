@@ -5,7 +5,7 @@ const Named = z.object({ name: z.string() }).nullish()
 const RawStatus = z.object({ name: z.string(), statusCategory: z.object({ key: z.string() }).nullish() }).nullish()
 const RawPerson = z.object({ displayName: z.string() }).nullish()
 
-/** A time Jira gave: Cloud's client hands it over as a `Date`, Data Center's as Jira's text. Text either way. */
+/** A time Jira gave: the client may hand it over as a `Date` or as Jira's text. Text either way. */
 const Time = z
 	.union([z.string(), z.date()])
 	.transform((time) => (typeof time === 'string' ? time : time.toISOString()))
@@ -33,7 +33,7 @@ export type RawAttachment = z.infer<typeof RawAttachment>
 const RawComment = z.object({ id: z.string(), author: RawPerson, created: Time })
 
 /**
- * The fields of an issue this connector reads, the same on Cloud and Data Center. Loose on purpose:
+ * The fields of an issue this connector reads. Loose on purpose:
  * a site's configuration decides which fields an issue has, so a missing one is an empty value.
  */
 export const RawIssue = z.object({
@@ -63,7 +63,7 @@ export const RawIssue = z.object({
 		subtasks: z.array(NestedIssue).default([]),
 		attachment: z.array(RawAttachment).default([]),
 	}),
-	/** The rich text fields as HTML, which Jira renders the same way on Cloud and Data Center. */
+	/** The rich text fields as HTML, as Jira renders them. */
 	renderedFields: z
 		.object({
 			description: z.string().nullish(),

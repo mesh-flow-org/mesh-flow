@@ -13,11 +13,10 @@ describe('htmlToMarkdown', () => {
 		expect(markdown).toBe('## Steps\n\n-   Open `/login`\n\n<table><tbody><tr><td>a</td></tr></tbody></table>')
 	})
 
-	test('writes a mention as an @mention call with the id the link holds, as Jira Cloud, Jira Data Center and Confluence render it', () => {
+	test('writes a mention as an @mention call with the id the link holds, as Jira and Confluence render it', () => {
 		// Arrange
 		const mentions = [
 			'<p>Ask <a href="https://example.atlassian.net/secure/ViewProfile.jspa?accountId=5b10" class="user-hover" data-account-id="5b10">@Rita Reporter</a>.</p>',
-			'<p>Ask <a href="/secure/ViewProfile.jspa?name=rita" class="user-hover" rel="rita">Rita Reporter</a>.</p>',
 			'<p>Ask <a href="/wiki/people/5b10" class="confluence-userlink user-mention" data-account-id="5b10">Rita Reporter</a>.</p>',
 		]
 
@@ -27,16 +26,14 @@ describe('htmlToMarkdown', () => {
 		// Assert
 		expect(markdown).toEqual([
 			'Ask `@mention({ name: "Rita Reporter", id: "5b10" })`.',
-			'Ask `@mention({ name: "Rita Reporter", id: "rita" })`.',
 			'Ask `@mention({ name: "Rita Reporter", id: "5b10" })`.',
 		])
 	})
 
-	test('reads an id in a profile link decoded, and a `rel` only on a profile link', () => {
+	test('reads an id in a profile link decoded, and a mention without one by its name', () => {
 		// Arrange
 		const mentions = [
 			'<p><a href="/wiki/people/557058%3Aabc" class="user-mention">Rita Reporter</a></p>',
-			'<p><a href="/display/~j.doe%40corp" class="confluence-userlink">John Doe</a></p>',
 			'<p><a href="https://example.org/" class="user-hover" rel="nofollow">Someone</a></p>',
 		]
 
@@ -44,11 +41,7 @@ describe('htmlToMarkdown', () => {
 		const markdown = mentions.map((html) => htmlToMarkdown(html))
 
 		// Assert
-		expect(markdown).toEqual([
-			'`@mention({ name: "Rita Reporter", id: "557058:abc" })`',
-			'`@mention({ name: "John Doe", id: "j.doe@corp" })`',
-			'`@mention({ name: "Someone" })`',
-		])
+		expect(markdown).toEqual(['`@mention({ name: "Rita Reporter", id: "557058:abc" })`', '`@mention({ name: "Someone" })`'])
 	})
 
 	test("keeps an image's alt text on one line, with its brackets escaped", () => {
