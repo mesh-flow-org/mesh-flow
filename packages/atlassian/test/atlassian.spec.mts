@@ -745,6 +745,24 @@ describe('sites', () => {
 })
 
 describe('stopping', () => {
+	test('stopping the run settles the question of who the credentials are when the site never answers it', async () => {
+		// Arrange
+		const fake = fakeAtlassian()
+		fake.signedOut = true
+		fake.hanging.add('/rest/api/3/myself')
+		const gateway = await testGateway(atlassianHostTools({ fetch: fake.fetch }), settings)
+		const started = await runOnGateway(gateway, () => companyJira.collect('PROJ-7'))
+		await expect.poll(() => fake.requests.length).toBe(2)
+
+		// Act
+		started.controller.abort(new Error('Stopped.'))
+
+		// Assert
+		await expect(started.outcome).resolves.toBeDefined()
+		await expect(started.result).rejects.toThrow()
+		await expect.poll(() => fake.requests[1]?.abortSignal?.aborted).toBe(true)
+	})
+
 	test('stopping the run settles a call to a site that never answers', async () => {
 		// Arrange
 		const fake = fakeAtlassian()
@@ -835,11 +853,52 @@ describe('trouble', () => {
 		const started = await runOnGateway(gateway, () => companyWiki.search({ text: 'guidelines' }))
 
 		// Assert
-		await expect(started.result).rejects.toMatchObject({
-			message:
-				'Confluence at https://example.atlassian.net/wiki answered 401 Unauthorized. ' +
-				'Check that https://example.atlassian.net/wiki is the address of your Confluence, and that the Atlassian account (`atlassian/cloud/email`, `atlassian/cloud/token`) can read Confluence there.',
-		})
+		await expect(started.result).rejects.toThrow(
+			/^Confluence at https:\/\/example\.atlassian\.net\/wiki doesn't take the Atlassian account, so it answered 401 as to someone signed out\. [^<]*$/,
+		)
+	})
+
+	test('an issue Jira hides from someone signed out fails with what to check about the Atlassian account', async () => {
+		// Arrange
+		const arrangement: Arrangement = { issues: [fakeIssue({ key: 'PROJ-7' })], signedOut: true }
+
+		// Act
+		const run = runOnFake(settings, arrangement, () => companyJira.collect('PROJ-7'))
+
+		// Assert
+		await expect(run).rejects.toThrow(
+			"Jira at https://example.atlassian.net doesn't take the Atlassian account, so it answered 404 as to someone signed out. " +
+				'Check that `atlassian/cloud/email` is the email the account signs in with, and that `atlassian/cloud/token` is an API token of that account, made without scopes, ' +
+				"that hasn't expired or been revoked. Test them with `curl -u EMAIL:TOKEN https://example.atlassian.net/rest/api/3/myself`, " +
+				'and set them with `mesh-flow credential set atlassian/cloud/email` and `mesh-flow credential set atlassian/cloud/token`.',
+		)
+	})
+
+	test('a page Confluence hides from someone signed out fails with what to check about the Atlassian account', async () => {
+		// Arrange
+		const arrangement: Arrangement = {
+			pages: [{ id: '12345', title: 'Guidelines', space: 'TEAM', html: '<p>Hi</p>', version: 1 }],
+			signedOut: true,
+		}
+
+		// Act
+		const run = runOnFake(settings, arrangement, () => companyWiki.collect('12345'))
+
+		// Assert
+		await expect(run).rejects.toThrow(
+			"Confluence at https://example.atlassian.net/wiki doesn't take the Atlassian account, so it answered 404 as to someone signed out.",
+		)
+	})
+
+	test("an issue that isn't there for the signed-in account fails with what Jira said", async () => {
+		// Arrange
+		const arrangement: Arrangement = { issues: [fakeIssue({ key: 'PROJ-7' })] }
+
+		// Act
+		const run = runOnFake(settings, arrangement, () => companyJira.collect('PROJ-8'))
+
+		// Assert
+		await expect(run).rejects.toThrow('Jira at https://example.atlassian.net answered 404: Not found')
 	})
 
 	test('a request the site turned down says what the site said about it', async () => {

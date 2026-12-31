@@ -28,7 +28,7 @@ export function jiraHostTools(api: JiraApi): HostTool[] {
 	return [
 		hostTool(getIssue, async ({ site: url, key }, context) => {
 			const site = await api(context, url)
-			const raw = await atlassianCall('jira', site.url, () => site.issue(key, context.abortSignal))
+			const raw = await atlassianCall('jira', site, context.abortSignal, () => site.issue(key, context.abortSignal))
 			const attachments = await issueAttachments(raw.key, site.url, raw.fields.attachment, site.download, context.abortSignal)
 			const richTexts = [raw.renderedFields.description, ...(raw.renderedFields.comment?.comments ?? []).map((comment) => comment.body)]
 			const people = await peopleIn(richTexts, site.user, context.abortSignal)
@@ -37,7 +37,7 @@ export function jiraHostTools(api: JiraApi): HostTool[] {
 
 		hostTool(searchIssues, async ({ site: url, jql, limit = defaultIssueSearchLimit }, context) => {
 			const site = await api(context, url)
-			const found = await atlassianCall('jira', site.url, () => site.search(jql, limit, context.abortSignal))
+			const found = await atlassianCall('jira', site, context.abortSignal, () => site.search(jql, limit, context.abortSignal))
 			return {
 				issues: found.issues.map((issue) => ({
 					key: issue.key,
@@ -54,20 +54,20 @@ export function jiraHostTools(api: JiraApi): HostTool[] {
 		hostTool(transitionIssue, async ({ site: url, key, status }, context) => {
 			const site = await api(context, url)
 			const { abortSignal } = context
-			const issue = await atlassianCall('jira', site.url, () => site.issue(key, abortSignal))
+			const issue = await atlassianCall('jira', site, abortSignal, () => site.issue(key, abortSignal))
 			const current = issue.fields.status?.name ?? ''
 			if (sameStatus(current, status)) return { status: current, moved: false }
-			const transitions = await atlassianCall('jira', site.url, () => site.transitions(key, abortSignal))
+			const transitions = await atlassianCall('jira', site, abortSignal, () => site.transitions(key, abortSignal))
 			const leading = transitions.find((transition) => sameStatus(transition.to, status))
 			if (leading === undefined) {
 				const reachable = transitions.map((transition) => transition.to).join(', ') || 'none'
 				throw new Error(`${key} can't move from ${current} to ${status}. It can move to: ${reachable}.`)
 			}
 			try {
-				await atlassianCall('jira', site.url, () => site.moveIssue(key, leading.id, abortSignal))
+				await atlassianCall('jira', site, abortSignal, () => site.moveIssue(key, leading.id, abortSignal))
 			} catch (error) {
 				// The move may have happened though its answer was lost: then the issue has the status.
-				const after = await atlassianCall('jira', site.url, () => site.issue(key, abortSignal)).catch(() => undefined)
+				const after = await atlassianCall('jira', site, abortSignal, () => site.issue(key, abortSignal)).catch(() => undefined)
 				if (!sameStatus(after?.fields.status?.name ?? '', status)) throw error
 			}
 			return { status: leading.to, moved: true }
@@ -78,16 +78,22 @@ export function jiraHostTools(api: JiraApi): HostTool[] {
 			const { abortSignal } = context
 			const markdown = signed(body, context.runId)
 			const posted = (id: string) => ({ id, url: `${issueUrl(site.url, key)}?focusedCommentId=${id}` })
-			if (commentKey === undefined) return posted(await atlassianCall('jira', site.url, () => site.addComment(key, markdown, abortSignal)))
+			if (commentKey === undefined)
+				return posted(await atlassianCall('jira', site, abortSignal, () => site.addComment(key, markdown, abortSignal)))
 			const property = keyedCommentProperty(commentKey)
 			return oneCommentAtATime(`${site.url} ${key} ${property}`, abortSignal, async () => {
-				const recorded = KeyedComment.safeParse(await atlassianCall('jira', site.url, () => site.property(key, property, abortSignal)))
+				const recorded = KeyedComment.safeParse(
+					await atlassianCall('jira', site, abortSignal, () => site.property(key, property, abortSignal)),
+				)
 				const earlier = recorded.success && recorded.data.key === commentKey ? recorded.data.id : undefined
-				if (earlier !== undefined && (await atlassianCall('jira', site.url, () => site.updateComment(key, earlier, markdown, abortSignal))))
+				if (
+					earlier !== undefined &&
+					(await atlassianCall('jira', site, abortSignal, () => site.updateComment(key, earlier, markdown, abortSignal)))
+				)
 					return posted(earlier)
 				// No comment with this key yet, or a person deleted it: post a new one and remember it.
-				const id = await atlassianCall('jira', site.url, () => site.addComment(key, markdown, abortSignal))
-				await atlassianCall('jira', site.url, () => site.setProperty(key, property, { key: commentKey, id }, abortSignal))
+				const id = await atlassianCall('jira', site, abortSignal, () => site.addComment(key, markdown, abortSignal))
+				await atlassianCall('jira', site, abortSignal, () => site.setProperty(key, property, { key: commentKey, id }, abortSignal))
 				return posted(id)
 			})
 		}),

@@ -3,6 +3,7 @@ import { markdownToAdf } from 'marklassian'
 import type { Download } from './attachments.mts'
 import type { JiraSite } from './jira-site.mts'
 import { issueFields, RawFoundIssue, RawIssue, searchFields } from './raw-issue.mts'
+import { orWhenSignedOut } from '../signed-out.mts'
 import { orWhenNotFound } from './when-not-found.mts'
 
 /**
@@ -61,6 +62,11 @@ export function jiraCloud(config: ClientConfig & { readonly host: string }, down
 			const user = await client.users.getUser({ accountId }, { signal: abortSignal })
 			return { name: user.displayName, email: user.emailAddress }
 		},
+		signedIn: (abortSignal) =>
+			orWhenSignedOut(async () => {
+				const { accountId } = await client.myself.getCurrentUser({}, { signal: abortSignal })
+				return typeof accountId === 'string' && accountId !== ''
+			}),
 		download,
 	}
 }

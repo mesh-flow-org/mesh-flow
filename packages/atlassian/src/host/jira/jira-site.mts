@@ -36,6 +36,8 @@ export interface JiraSite {
 	readonly setProperty: (key: string, name: string, value: Record<string, unknown>, abortSignal: AbortSignal) => Promise<void>
 	/** Who a mention names, by account id. */
 	readonly user: UserLookup
+	/** Whether the site takes the Atlassian account: it knows who the credentials are, rather than someone signed out. */
+	readonly signedIn: (abortSignal: AbortSignal) => Promise<boolean>
 	/** Reads an attachment's bytes, signed in as the API is. */
 	readonly download: Download
 }
