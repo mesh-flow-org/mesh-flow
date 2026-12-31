@@ -141,7 +141,11 @@ await developer.loop`
 
 `shell` is also a function (`await shell({ command: 'du -sh node_modules' })`). A command that
 exits with an error is a result with its exit code; its output is cut to the end, with all of it in
-a workspace file.
+a workspace file. `shell.with({ commands, timeout })` allows only some commands, without chaining,
+and stops one that runs too long. That guards against mistakes, not against an agent set on getting
+out: an allowed program can still run others. To see a checkout's state, `readOnlyGit` from
+`@mesh-flow/git/agent-tool` runs `status`, `diff`, `log`, `show` and `blame` without a shell. Web
+search is still open ([#123](https://github.com/mesh-flow-org/mesh-flow/issues/123)).
 
 ### `loop` and interpolation
 
