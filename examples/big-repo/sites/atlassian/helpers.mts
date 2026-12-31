@@ -2,7 +2,7 @@
  * How the `develop` workflow moves a story along on the team's board, as a run gets further.
  */
 import type { JiraIssue } from '@mesh-flow/atlassian'
-import { companyAtlassian } from '../../atlassian/sites.mts'
+import { companyAtlassian } from './hosts.mts'
 
 /** The statuses a run moves a story through, in their order. */
 const storyStatuses = ['In Progress', 'In Review', 'Done'] as const

@@ -17,7 +17,7 @@ packages together while on alpha: alphas may break each other. Setting up an app
 Where an organization's Jira and Confluence are is config, in the workflow repository's code: connect to them once, in a module of your own, and import the connection where a workflow uses it. Each is named by its own `<name>.atlassian.net` site, so they may be on one site or on two. Atlassian's REST API doesn't answer on a custom domain, so a custom domain isn't taken. Confluence is at `/wiki` on its site, which the connector adds, so its URL may be given with or without it.
 
 ```ts
-// atlassian/sites.mts
+// sites/atlassian/hosts.mts
 import { atlassian } from '@mesh-flow/atlassian'
 
 export const companyAtlassian = atlassian.cloud({
@@ -45,7 +45,7 @@ mesh-flow credential set atlassian/cloud/token < api-token.txt
 // workflows/develop.mts
 import { JiraIssueParameters } from '@mesh-flow/atlassian'
 import { succeed, workflow, workspace, type Agent } from '@mesh-flow/core'
-import { companyAtlassian } from '../atlassian/sites.mts'
+import { companyAtlassian } from '../sites/atlassian/hosts.mts'
 
 // The workflow repository's own agent: packages ship none.
 declare const planner: Agent
@@ -100,7 +100,7 @@ Confluence is read through REST API v1, under `/wiki` on its site, which the con
 ```ts
 import { jira } from '@mesh-flow/atlassian/hooks'
 import { defineMeshFlow, image, userTrigger } from '@mesh-flow/core'
-import { companyAtlassian } from './atlassian/sites.mts'
+import { companyAtlassian } from './sites/atlassian/hosts.mts'
 import { develop } from './workflows/develop.mts'
 
 // The webhooks of the Jira the workflows connect to.

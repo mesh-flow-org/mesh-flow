@@ -22,7 +22,7 @@ import { JiraIssueParameters } from '@mesh-flow/atlassian'
 import { verify, workflow, type Agent } from '@mesh-flow/core'
 import { gitlab } from '@mesh-flow/gitlab'
 import { dotnet } from '@mesh-flow/toolchain-dotnet'
-import { companyAtlassian } from '../atlassian/sites.mts'
+import { companyAtlassian } from '../sites/atlassian/hosts.mts'
 
 // The workflow repository's own agent: packages ship none.
 declare const developer: Agent

@@ -11,9 +11,9 @@ import { codeReview, deliveryOrder, deviations, Plan, planFile, Research, type D
 import { dotnet, nugetOrg } from '@mesh-flow/toolchain-dotnet'
 import { developer, planner, reviewer, writer } from '../agents.mts'
 import { awsCodeArtifacts } from '../artifactories/aws-codeartifact.mts'
-import { companyAtlassian } from '../atlassian/sites.mts'
 import { companyGitlab } from '../repositories/gitlab-hosts.mts'
-import { moveOn } from '../utils/jira/story-status.mts'
+import { moveOn } from '../sites/atlassian/helpers.mts'
+import { companyAtlassian } from '../sites/atlassian/hosts.mts'
 
 /** How long a developer may take for its part of the plan, waits on a person not counted. */
 const implementationTime = duration.of('2h')

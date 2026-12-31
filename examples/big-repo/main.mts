@@ -14,7 +14,7 @@ import { allowDebian, defineMeshFlow, dockerfile, githubCopilot, openAiCompatibl
 import { allowDotnetInstall, nugetOrg } from '@mesh-flow/toolchain-dotnet'
 import { allowNpm } from '@mesh-flow/toolchain-node'
 import { awsCodeArtifacts } from './artifactories/aws-codeartifact.mts'
-import { companyAtlassian } from './atlassian/sites.mts'
+import { companyAtlassian } from './sites/atlassian/hosts.mts'
 import { develop } from './workflows/develop.mts'
 
 /** The Jira label that starts a run for a story. */

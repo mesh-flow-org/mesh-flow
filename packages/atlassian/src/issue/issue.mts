@@ -36,7 +36,7 @@ export const key = IssueKey
  * import { JiraIssueParameters } from '@mesh-flow/atlassian'
  * import { workflow } from '@mesh-flow/core'
  * import { z } from 'zod'
- * import { companyAtlassian } from '../atlassian/sites.mts'
+ * import { companyAtlassian } from '../sites/atlassian/hosts.mts'
  *
  * export const develop = workflow('develop', JiraIssueParameters, async ({ parameters }) => {
  * 	const story = await companyAtlassian.jira.collect(parameters.key)

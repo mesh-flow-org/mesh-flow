@@ -21,7 +21,7 @@ import { inDependencyOrder, propose, succeed, verify, workflow, type Agent } fro
 import { gitlab } from '@mesh-flow/gitlab'
 import { codeReview, deliveryOrder, deviations, Plan, planFile, Research } from '@mesh-flow/preset-development'
 import { dotnet } from '@mesh-flow/toolchain-dotnet'
-import { companyAtlassian } from '../atlassian/sites.mts'
+import { companyAtlassian } from '../sites/atlassian/hosts.mts'
 
 // The workflow repository's own agents: packages ship none.
 declare const developer: Agent

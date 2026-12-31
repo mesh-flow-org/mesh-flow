@@ -38,7 +38,7 @@ export type AtlassianConnection<Sites extends AtlassianSites> = Pick<ProductConn
  *
  * @example
  * ```ts
- * // atlassian/sites.mts
+ * // sites/atlassian/hosts.mts
  * import { atlassian } from '@mesh-flow/atlassian'
  *
  * export const companyAtlassian = atlassian.cloud({
