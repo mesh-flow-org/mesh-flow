@@ -61,15 +61,55 @@ export interface TriageOptions extends Omit<SiteTriageOptions, 'mergeRequest'> {
  * a checkout or a merge request it gives remembers its GitLab: handing one to the connection of
  * another GitLab throws. Its host tools only reach this site, with this site's own token.
  *
- * In a prompt the connection hands the agent its tools for reading: `searchRepositories`,
- * `searchCode` and `browse`, named in a line that says what each is for. Tools that change
- * something, such as `push`, are named on their own, as they need a checkout or a merge request.
+ * ## In a prompt
  *
- * @example
+ * The connection is a prompt of its own: `${companyGitlab}` in a template renders as "the GitLab at
+ * <url>, where `gitlabSearchRepositories` finds projects, `gitlabSearchCode` searches their code and
+ * `gitlabBrowse` puts a project's code in the workspace to read", and gives the loop exactly those
+ * three tools. They only read, and they need nothing but the words the agent gives them, so every
+ * research or planning loop can have them.
+ *
+ * Nothing else comes with it, and every other tool has to be put in the template on its own:
+ *
+ * - `push(repository)` and `reply(mergeRequest)` aren't tools yet: each is a function that makes
+ *   the tool for one checkout or one merge request, which the workflow has and the agent doesn't.
+ *   `${companyGitlab.push(repository)}` lets the agent push that checkout's branch and no other;
+ *   `${companyGitlab.reply(mergeRequest)}` lets it reply on that merge request only.
+ * - `checkout` makes a branch to work on, which the workflow then pushes and opens a merge request
+ *   for. Which branch, and when, is the workflow's to decide, so the agent only gets it when the
+ *   template names `${companyGitlab.checkout}`. To let an agent read a project, `browse` is enough.
+ * - The functions for code (`describe`, `openMergeRequest`, `review` and the others) and the
+ *   `pipelinePasses` check are never an agent's tools: code calls them, or `verify` runs the check.
+ *
+ * The agent only knows about a checkout the template names: interpolate `${repository}`, which
+ * renders as its folder. Two connections can't share one loop, as their tools have the same names.
+ *
+ * @example Research with the tools for reading
  * ```ts
  * const research = await planner.loop`
  * 	Do preliminary research for ${story} in ${companyGitlab}.
  * 	Write your findings as Markdown in ${Research}, then ${succeed(Research)}.
+ * `
+ * ```
+ *
+ * @example Work in a checkout: the connection to read other projects, `push` for this one
+ * ```ts
+ * const repository = await companyGitlab.checkout({
+ * 	repository: 'team/backend/api',
+ * 	branch: `feature/${story.key}`,
+ * })
+ * await developer.loop`
+ * 	Implement ${story} in ${repository}. Look up how other projects in ${companyGitlab} do it when that helps.
+ * 	Push with ${companyGitlab.push(repository)}, then ${succeed()}.
+ * `
+ * ```
+ *
+ * @example Review changes: `push` for the checkout and `reply` for the merge request
+ * ```ts
+ * await developer.loop`
+ * 	Make these changes in ${repository}: ${changes}.
+ * 	Push with ${companyGitlab.push(repository)}, then reply to every item with ${companyGitlab.reply(mergeRequest)}.
+ * 	When every item is done, ${succeed()}.
  * `
  * ```
  */
@@ -86,7 +126,10 @@ export interface GitlabConnection extends Prompt {
 	 * folder at the GitLab's host and the project's whole path, in lower case, under `repositories/`,
 	 * such as `repositories/gitlab.example.com/team/api`, so two GitLabs never share one.
 	 *
-	 * A tool for agents and a function for code. In code, `directory` is where it is on disk. Two
+	 * A tool for agents and a function for code, though usually code's: the workflow picks the branch
+	 * it then pushes and opens a merge request for. It isn't among the tools `${companyGitlab}` gives a
+	 * loop; an agent gets it only when the template names `${companyGitlab.checkout}`, and one that
+	 * only has to read a project needs `browse`. In code, `directory` is where it is on disk. Two
 	 * connections' checkout tools can't share one loop, as they have the same name.
 	 *
 	 * Input: `{ repository, branch }`. `repository` is the project's path with its groups, such as
@@ -122,6 +165,9 @@ export interface GitlabConnection extends Prompt {
 	 * function for code. Each comes with its path, which `checkout` takes as its `repository`, its
 	 * name, description, URL and default branch (none for a project without commits).
 	 *
+	 * One of the three tools `${companyGitlab}` gives a loop, with `searchCode` and `browse`; it can also be put
+	 * in a template on its own.
+	 *
 	 * Input: `{ query, limit? }`. `query` is the words to look for; `limit` is how many projects come
 	 * back, 20 by default and 100 at most. The result is `{ repositories, more }`, with `more` telling
 	 * whether more projects match.
@@ -155,6 +201,9 @@ export interface GitlabConnection extends Prompt {
 	 * What it gives has no branch to push: `push` and the merge request functions take a checkout from
 	 * `checkout`. Two connections' browse tools can't share one loop, as they have the same name.
 	 *
+	 * One of the three tools `${companyGitlab}` gives a loop, with `searchRepositories` and `searchCode`; it can also be put
+	 * in a template on its own.
+	 *
 	 * Input: `{ repository }`, the project's path with its groups, such as `team/api`, as
 	 * `searchRepositories` lists it. The result is where it is, `{ directory, path, defaultBranch }`
 	 * among others; in a prompt it renders as `directory`.
@@ -185,6 +234,9 @@ export interface GitlabConnection extends Prompt {
 	 * and a function for code. With a `repository` it searches that project, which every GitLab can;
 	 * without one it searches every project the token can read, which takes advanced search or exact
 	 * code search on the GitLab (Premium and up).
+	 *
+	 * One of the three tools `${companyGitlab}` gives a loop, with `searchRepositories` and `browse`; it can also be put
+	 * in a template on its own.
 	 *
 	 * Input: `{ query, repository?, limit? }`. `query` is the words to look for, GitLab's filters such
 	 * as `filename:*.cs` included; `limit` is how many lines come back, 20 by default and 100 at most.
@@ -217,7 +269,9 @@ export interface GitlabConnection extends Prompt {
 
 	/**
 	 * The tool that commits every change in the checkout and pushes the branch, for an agent to call
-	 * when its work is ready, and for code that changed files itself. The commits go to the host as a
+	 * when its work is ready, and for code that changed files itself. It isn't among the tools
+	 * `${companyGitlab}` gives a loop: put `${companyGitlab.push(repository)}` in the template, so the
+	 * agent can push that checkout and no other. The commits go to the host as a
 	 * git bundle of what GitLab doesn't have yet (on top of the default branch for a new branch), and
 	 * the host pushes them with the token. A checkout without changes since the last push pushes
 	 * nothing, so calling it again is safe.
@@ -506,7 +560,9 @@ export interface GitlabConnection extends Prompt {
 	/**
 	 * The tool that replies to a review item on a merge request, in the item's thread, for an agent
 	 * that made a change a reviewer asked for, and for code. The item is named by the id `review`
-	 * handed over, such as `note/12`.
+	 * handed over, such as `note/12`. It isn't among the tools `${companyGitlab}` gives a loop: put
+	 * `${companyGitlab.reply(mergeRequest)}` in the template, so the agent replies on that merge
+	 * request only.
 	 *
 	 * With `stage: 'plan'` the reply says what will be done, in place of the "👀 Reading..." reply. The
 	 * answer that follows, what was done, is then a reply of its own, so the reviewer is notified of it.

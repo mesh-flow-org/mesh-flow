@@ -123,7 +123,9 @@ const research = await planner.loop`
 `
 ```
 
-In a prompt, the connection itself hands the agent all three tools for reading, `searchRepositories`, `searchCode` and `browse`, with a line on what each is for. `push` and `reply` stay apart, as they need a checkout or a merge request:
+### Agents and the connection
+
+The connection is a prompt of its own. `${companyGitlab}` in a template renders as "the GitLab at <url>, where `gitlabSearchRepositories` finds projects, `gitlabSearchCode` searches their code and `gitlabBrowse` puts a project's code in the workspace to read", and gives the loop exactly those three tools. They only read, and need nothing but the words the agent gives them, so any research or planning loop can have them:
 
 ```ts
 const research = await planner.loop`
@@ -131,6 +133,41 @@ const research = await planner.loop`
 	Write your findings as Markdown in ${Research}, then ${succeed(Research)}.
 `
 ```
+
+Nothing else comes with `${companyGitlab}`. Every other tool goes in the template on its own, and the table says why:
+
+| Tool | In `${companyGitlab}` | How an agent gets it |
+| --- | --- | --- |
+| `searchRepositories`, `searchCode`, `browse` | Yes | `${companyGitlab}`, or each on its own, such as `${companyGitlab.browse}` |
+| `push(repository)` | No: it's a function that makes the tool for one checkout, which the workflow has | `${companyGitlab.push(repository)}`: the agent can push that checkout's branch and no other |
+| `reply(mergeRequest)` | No: it's a function that makes the tool for one merge request | `${companyGitlab.reply(mergeRequest)}`: the agent replies on that merge request only |
+| `checkout` | No: it makes a branch to work on, which is the workflow's to pick | `${companyGitlab.checkout}`, when the agent really has to pick; to read a project, `browse` is enough |
+| `describe`, `openMergeRequest`, `review`, `triage` and the other functions | No: code calls them | Never; `pipelinePasses` is a check for `verify` |
+
+So a loop that works in a checkout names the connection for reading, and `push` and `reply` for what it changes:
+
+```ts
+const repository = await companyGitlab.checkout({
+	repository: 'team/backend/api',
+	branch: `feature/${story.key}`,
+})
+
+await developer.loop`
+	Implement ${story} in ${repository}. Look up how other projects in ${companyGitlab} do it when that helps.
+	Push with ${companyGitlab.push(repository)}, then ${succeed()}.
+`
+
+await developer.loop`
+	Make these changes in ${repository}: ${changes}.
+	Push with ${companyGitlab.push(repository)}, then reply to every item with ${companyGitlab.reply(mergeRequest)}.
+	When every item is done, ${succeed()}.
+`
+```
+
+Two things to keep in mind:
+
+- An agent only knows about a checkout its template names. `${repository}` renders as the checkout's folder; without it, the agent doesn't know the checkout is there.
+- Two connections can't share one loop, as their tools have the same names.
 
 `companyGitlab.searchCode` searches the code on the default branch: of one project, on every GitLab, or of every project the token can read, on a GitLab with advanced search or exact code search (Premium and up). When GitLab can't search as asked, the result says why (`{ searched: false, reason }`), so the agent searches one project instead of failing its loop.
 
