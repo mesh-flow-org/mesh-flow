@@ -188,6 +188,36 @@ const { exitCode, output } = await shell({
 
 The output is cut to its last 2000 lines or 50 KB; `fullOutput` is then a workspace file with all of it.
 
+`shell.with` narrows it: `commands` lists what the agent may run, each followed by its arguments, and refuses a command that chains or nests another one (`;`, `&`, `|`, `$`, backticks, redirection, brackets). `timeout` stops a command that runs longer, and the agent hears so. Both guard against mistakes, not against an agent set on getting out: an allowed program can still run others, such as `pnpm` running a package's scripts.
+
+```ts
+import { duration, shell, succeed } from '@mesh-flow/core'
+import { reviewer } from './agents.mts'
+
+const gitReads = shell.with({
+	commands: ['git status', 'git diff', 'git log'],
+	timeout: duration.of('1m'),
+})
+
+await reviewer.loop`
+	Review the change in web/. See what changed with ${gitReads}.
+	When you're done, ${succeed()}.
+`
+```
+
+Code can call `searchFolder` too, with the same input as the agent:
+
+```ts
+import { searchFolder } from '@mesh-flow/core'
+
+const tests = await searchFolder({
+	folder: 'web',
+	files: '*.test.mts',
+})
+```
+
+For git, `readOnlyGit` from `@mesh-flow/git/agent-tool` shows a checkout's status, diff and log without a shell.
+
 ### Host tools
 
 A tool that needs a credential runs on the host, in the gateway, and the workflow has its stub. A connector defines it once and hands the definition to `hostTool` in `@mesh-flow/gateway` and to `hostToolStub` here. The stub is a tool like any other: called from code it runs on the run's endpoint, interpolated in a loop the agent calls it on that loop's own endpoint, which takes only the loop's host tools and closes when the loop settles.

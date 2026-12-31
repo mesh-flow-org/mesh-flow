@@ -124,6 +124,41 @@ describe('shell', () => {
 		expect(await readFile(path.join(workspace, 'ran.txt'), 'utf8')).toBe('here\n')
 	})
 
+	test('with commands, runs an allowed command and hands a refused one back to the agent', async () => {
+		// Arrange
+		const gitReads = shell.with({ commands: ['echo', 'git status'] })
+		const model = scriptedModel([
+			callsTool('bash', { command: 'echo hi; touch chained.txt' }),
+			callsTool('bash', { command: 'git statusx' }),
+			callsTool('bash', { command: 'echo allowed' }),
+			says('done'),
+		])
+		const helper = agent({ model: model.id })
+
+		// Act
+		const run = await runBody(() => helper.loop`Use ${gitReads}.`, model)
+
+		// Assert
+		expect(await run.result).toBe('done')
+		expect(textOf(model.requests[1])).toContain('Only echo, git status, each with its arguments')
+		expect(textOf(model.requests[2])).toContain('Only echo, git status, each with its arguments')
+		expect(textOf(model.requests[3])).toContain('Exit code 0.\\nallowed')
+		await expect(readFile(path.join(run.workspace, 'chained.txt'))).rejects.toThrow()
+	})
+
+	test('with a timeout, stops a command that runs too long and says so', async ({ abortSignal }) => {
+		// Arrange
+		const quick = shell.with({ timeout: duration.of('200ms') })
+
+		// Act
+		const run = await runBody(() => quick({ command: 'echo started; sleep 100' }, { abortSignal }))
+
+		// Assert
+		const result = await settlesWithin(run.result, promptly)
+		expect(result).toMatchObject({ exitCode: undefined, timedOut: true })
+		expect(await renderValue(result)).toBe('Stopped after 200ms, before it exited.\nstarted\n')
+	})
+
 	test('gives the end of a long output, and keeps all of it in the workspace', async ({ abortSignal }) => {
 		// Arrange
 		const workspace = await temporaryDirectory()

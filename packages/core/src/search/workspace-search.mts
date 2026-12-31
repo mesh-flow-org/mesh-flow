@@ -3,15 +3,21 @@ import path from 'node:path'
 import { z } from 'zod'
 import { counted } from '../render/counted.mts'
 import { currentScope } from '../run/run-scope.mts'
-import { tool } from '../tool/tool.mts'
+import { tool, type Tool } from '../tool/tool.mts'
 import { fileFilter } from './file-filter.mts'
 import { lineMatcher } from './line-matcher.mts'
 import { filesIn, searchFiles } from './search-files.mts'
 import { searchResult, type Found, type SearchResult } from './search-result.mts'
-import { FolderSearchFields, fullResultWriter, refuseBadFolderSearch } from './search-tool.mts'
+import { FolderSearchFields, fullResultWriter, refuseBadFolderSearch, type MountSearchInput } from './search-tool.mts'
 
 /** Folders the search never walks into: what a repository keeps for git and for its packages. */
 const skippedFolders: ReadonlySet<string> = new Set(['.git', 'node_modules'])
+
+/** What `searchFolder` takes: a mount's search, and the folder to search. */
+export interface WorkspaceSearchInput extends MountSearchInput {
+	/** The folder to search, absolute or relative to the workspace. Default: the workspace. */
+	readonly folder?: string | undefined
+}
 
 const WorkspaceSearch = FolderSearchFields.extend({
 	folder: z
@@ -24,9 +30,17 @@ const WorkspaceSearch = FolderSearchFields.extend({
 /**
  * What every agent finds files and lines with, instead of `find` and `grep` in a shell: a folder and
  * its subfolders, the workspace by default. It leaves out `.git` and `node_modules` folders. A
- * folder that isn't there is a result the agent reads, not a failure.
+ * folder that isn't there is a result the agent reads, not a failure. Every loop has it; code calls
+ * it as `searchFolder` from `@mesh-flow/core`:
+ *
+ * ```ts
+ * const tests = await searchFolder({
+ * 	folder: repository.path,
+ * 	files: '*.test.mts',
+ * })
+ * ```
  */
-export const workspaceSearch = tool('searchFolder', {
+export const workspaceSearch: Tool<WorkspaceSearchInput, SearchResult | string> = tool('searchFolder', {
 	description:
 		'Searches a folder and its subfolders, the workspace by default, leaving out .git and node_modules. Give query to find lines, files to find files by name, or both to search only some files.',
 	input: WorkspaceSearch,
