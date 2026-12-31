@@ -741,6 +741,37 @@ test('a Data Center page names a mentioned person by their username', async () =
 })
 
 describe('trouble', () => {
+	test("a refused request fails with the site's answer and what to check, not the HTML page it came with", async () => {
+		// Arrange
+		const page = `<html><head><title>Log in</title></head><body>${'<div>Jira</div>'.repeat(500)}</body></html>`
+		const send: typeof fetch = () =>
+			Promise.resolve(new Response(page, { status: 401, statusText: 'Unauthorized', headers: { 'content-type': 'text/html' } }))
+		const gateway = await testGateway(atlassianHostTools({ fetch: send, retry: quickRetry }), dataCenter.settings)
+
+		// Act
+		const started = await runOnGateway(gateway, () => confluence.search({ text: 'guidelines' }))
+		const error: unknown = await started.result.catch((caught: unknown) => caught)
+
+		// Assert
+		expect(error).toBeInstanceOf(Error)
+		const { message } = error instanceof Error ? error : new Error()
+		expect(message).toBe(
+			'Confluence at https://wiki.example.com answered 401 Unauthorized. ' +
+				'Check that https://wiki.example.com is the address of your Confluence, and that its credentials can read Confluence there.',
+		)
+	})
+
+	test('a request the site turned down says what the site said about it', async () => {
+		// Arrange
+		const arrangement: Arrangement = { issues: [fakeIssue({ key: 'PROJ-7' })], failNext: [400] }
+
+		// Act
+		const run = runOnFake(dataCenter.settings, arrangement, () => jira.collect('PROJ-7'))
+
+		// Assert
+		await expect(run).rejects.toThrow('Jira at https://jira.example.com answered 400: Trouble')
+	})
+
 	test('a 503 is sent again by the client before the call fails', async () => {
 		// Arrange
 		const arrangement: Arrangement = { issues: [fakeIssue({ key: 'PROJ-7' })], failNext: [503] }
