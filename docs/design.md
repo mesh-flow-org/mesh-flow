@@ -534,12 +534,11 @@ export const aws = connector({
   description lists the site (`connectorSite` in `@mesh-flow/core`). The engine asks for each
   site's own credential or sign-in, a run's host tools reach only the sites its app lists, and a
   credential is only ever sent to its own site. One workflow can reach several sites of one
-  connector, or Jira and Confluence on Cloud sites of their own (`atlassian.cloud({ jira,
-  confluence })`, one Atlassian account for both). A site declared with an OAuth client ID
-  (`gitlab.connect({ url, clientId })`) signs in instead of taking a token: one sign-in and one
-  session per site, like AWS's, so a run that
-  finds no session waits for the user, and `mesh-flow login <connector> <site>` and the UI show
-  one row per site. A site of the connector's own that the app doesn't declare, such as
+  connector, or Jira and Confluence on Cloud sites of their own
+  (`atlassian.cloud({ jira, confluence })`, one Atlassian account for both). A site declared with
+  an OAuth client ID (`gitlab.connect({ url, clientId })`) signs in instead of taking a token: one
+  sign-in and one session per site, like AWS's, so a run that finds no session waits for the user,
+  and `mesh-flow login <connector> <site>` and the UI show one row per site. A site of the connector's own that the app doesn't declare, such as
   gitlab.com for `gitlab.public`, shows in the UI once signed in to. A client ID isn't a secret,
   so it lives in git with the URL.
 - Connectors with webhooks may export a zod schema per event with its signature scheme filled in

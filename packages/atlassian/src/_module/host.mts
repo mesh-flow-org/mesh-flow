@@ -1,6 +1,7 @@
 /**
  * The host half of the Atlassian connector: the Jira and Confluence tools that run on the host with
- * the Atlassian account's credentials, which the engine loads with `mesh-flow connector add @mesh-flow/atlassian`.
+ * the Atlassian account's credentials, which the engine loads with
+ * `mesh-flow connector add @mesh-flow/atlassian`.
  *
  * @module
  */

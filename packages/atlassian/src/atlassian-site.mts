@@ -48,14 +48,14 @@ export function atlassianSite(product: Product, url: string): string {
 	const { origin, pathname, port } = new URL(site)
 	if (port !== '')
 		throw new Error(
-			`${url} is an Atlassian Cloud site with a port: Cloud only answers on HTTPS's own, so use ${origin.replace(`:${port}`, '')}.`,
+			`${url} is an Atlassian Cloud site with a port: Cloud only answers on HTTPS's default port, so use ${origin.replace(`:${port}`, '')}.`,
 		)
 	if (pathname === '/' || (product === 'confluence' && pathname === cloudConfluencePath)) return origin
 	throw new Error(`${url} is an Atlassian Cloud site with a path: use the site itself, such as ${origin}.`)
 }
 
 /**
- * Whether `itsSite`, as an issue, a page or a person wrote it, is the connection's `connectionSite`:
+ * Whether `itsSite`, as an issue or a page carries it, is the connection's `connectionSite`:
  * compared by origin, so case, a slash at the end or Confluence's `/wiki` don't count.
  */
 export function isSite(itsSite: string, connectionSite: string): boolean {
