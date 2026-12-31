@@ -121,6 +121,32 @@ export const planner = agent({
 - `agent.as(name, { in, verify })` turns an agent into a tool for another agent, with its own
   gate (e.g. a reviewer asking a developer for a change that must pass tests).
 
+### Agent tools
+
+Every agent gets the file tools and nothing that runs commands: `read`, `write` and `edit` (Pi's),
+and `searchFolder`, which finds files by glob and lines by text or RE2 in a folder (the workspace
+by default), leaving out `.git` and `node_modules`. It's what an agent would otherwise use `find`
+and `grep` for. A shell is a tool like any other: a loop that may run commands names `${shell}` in
+its template (the agent sees it as `bash`), so a reviewer of the workflow sees which loops can run
+anything in the sandbox. Prefer a narrower tool where there is one, such as a toolchain's
+`runScript`, `dotnet.build` or `dotnet.test`: they say what the agent may do, and their results
+show up in the run view as what they are.
+
+```ts
+await developer.loop`
+    Find out why the build of ${repository} is slow. You may run commands with ${shell}.
+    When you know, ${succeed(Findings)}.
+`;
+```
+
+`shell` is also a function (`await shell({ command: 'du -sh node_modules' })`). A command that
+exits with an error is a result with its exit code; its output is cut to the end, with all of it in
+a workspace file. `shell.with({ commands, timeout })` allows only some commands, without chaining,
+and stops one that runs too long. That guards against mistakes, not against an agent set on getting
+out: an allowed program can still run others. To see a checkout's state, `readOnlyGit` from
+`@mesh-flow/git/agent-tool` runs `status`, `diff`, `log`, `show` and `blame` without a shell. Web
+search is still open ([#123](https://github.com/mesh-flow-org/mesh-flow/issues/123)).
+
 ### `loop` and interpolation
 
 `agent.loop\`...\`` runs the agent (a Pi Durable session keyed by call site) until it calls an
@@ -446,7 +472,8 @@ through the build proxy above.
   loop fails). Revoked when the loop settles. Workflow
   code gets a run-level endpoint for the tools the workflow imports, revoked when the run ends.
 - **Tokens stay out of the agent's reach:** only in the runtime's memory, and agent shell commands
-  run as a separate unprivileged user, so concurrent loops can't use each other's endpoints.
+  (only in loops that name `shell`, see [Agent tools](#agent-tools)) run as a separate unprivileged
+  user, so concurrent loops can't use each other's endpoints.
 - **Validated on the host** against the tool's schema before it runs. Aborts propagate both ways.
 
 ### Model providers

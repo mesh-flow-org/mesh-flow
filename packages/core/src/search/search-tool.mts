@@ -72,14 +72,15 @@ const FileSearch = z
 	.strictObject({ query: queryOption, regex: regexOption, caseSensitive: caseSensitiveOption })
 	.superRefine(refuseBadRegex)
 
-const FolderSearch = z
-	.strictObject({ query: queryOption.optional(), files: filesOption.optional(), regex: regexOption, caseSensitive: caseSensitiveOption })
-	.superRefine((input, context) => {
-		if (input.query === undefined && input.files === undefined) {
-			context.addIssue({ code: 'custom', message: 'Give a query, files, or both.' })
-		}
-		refuseBadRegex(input, context)
-	})
+/** The fields of a folder's search, to extend before {@link refuseBadFolderSearch} checks them. */
+export const FolderSearchFields = z.strictObject({
+	query: queryOption.optional(),
+	files: filesOption.optional(),
+	regex: regexOption,
+	caseSensitive: caseSensitiveOption,
+})
+
+const FolderSearch = FolderSearchFields.superRefine(refuseBadFolderSearch)
 
 /** The folder in the workspace that keeps results too long for an agent. */
 const resultsFolder = 'searches'
@@ -163,6 +164,14 @@ export function searchToolName({ kind, source }: Pick<SearchTarget, 'kind' | 'so
 	return words.length === 0 ? 'searchMount' : `search${words.join('')}`.slice(0, maxToolNameLength)
 }
 
+/** Refuses a folder's search without `query` and `files`, or with a regular expression RE2 can't read. */
+export function refuseBadFolderSearch(input: z.output<typeof FolderSearchFields>, context: z.RefinementCtx): void {
+	if (input.query === undefined && input.files === undefined) {
+		context.addIssue({ code: 'custom', message: 'Give a query, files, or both.' })
+	}
+	refuseBadRegex(input, context)
+}
+
 function refuseBadRegex(
 	input: { readonly query?: string | undefined; readonly regex: boolean; readonly caseSensitive: boolean },
 	context: z.RefinementCtx,
@@ -189,7 +198,7 @@ function problemOf(read: () => unknown): string | undefined {
  * own, so a rerun writes the same file. It's moved into place, so an agent never reads one half
  * written by another loop.
  */
-function fullResultWriter(toolName: string, search: unknown): (text: string) => Promise<string | undefined> {
+export function fullResultWriter(toolName: string, search: unknown): (text: string) => Promise<string | undefined> {
 	return async (text) => {
 		if (findScope() === undefined) return undefined
 		const hash = createHash('sha256').update(JSON.stringify(search)).digest('hex').slice(0, searchHashLength)

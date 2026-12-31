@@ -105,3 +105,22 @@ pnpm --filter @mesh-flow/git build
 The tests need `git` on the machine. They cover the stop: a fetch from a server that never answers settles within seconds of the abort.
 
 On Linux and macOS git runs in a process group of its own, so a stop reaches the helpers it started. The other side of that: a process that ends without aborting the signal, such as one that crashes, leaves a running git going until it finishes. Abort the signal on shutdown.
+
+### A read-only git tool for agents
+
+Agents get no shell by default. `readOnlyGit`, from `@mesh-flow/git/agent-tool`, lets one see a checkout's state anyway: `status`, `diff`, `log`, `show` and `blame`, with their arguments. Code commits and pushes, through the connector.
+
+```ts
+import { succeed } from '@mesh-flow/core'
+import { readOnlyGit } from '@mesh-flow/git/agent-tool'
+import { reviewer } from './agents.mts'
+
+await reviewer.loop`
+	Review the change in ${repository}. See what changed with ${readOnlyGit}.
+	When you're done, ${succeed()}.
+`
+```
+
+- `repository` is the checkout's absolute path, as a prompt names it.
+- Nothing it runs changes the repository, and it doesn't run programs the repository's config names: `core.fsmonitor` and `diff.external` are off, diffs run with `--no-ext-diff --no-textconv`, and `--output`, `--ext-diff`, `--textconv`, `--exec` and `--upload-pack` are refused.
+- A non-zero exit is a result with its exit code. The output is cut to its first 2000 lines or 50 KB; inside a run, `fullOutput` is then a workspace file with all of it.

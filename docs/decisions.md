@@ -158,6 +158,12 @@ November 2026. Design section 4 ([Loop limits](design.md#loop-limits), [Context]
   as a result and retries its own transient failures.
 - **A pre-fetch feature (declaring tools to run before the loop).** Not needed: a tool is also a
   function, so code calls it and interpolates the result.
+- **A shell for every agent (Pi's `bash` with the file tools).** Superseded in December 2026
+  ([#123](https://github.com/mesh-flow-org/mesh-flow/issues/123)): most loops only read and edit
+  files, and a shell is the widest surface in the sandbox (package installs, prompt-injected
+  commands), hidden from whoever reviews the workflow. Agents get the file tools and
+  `searchFolder`; a loop that needs a shell names `${shell}`
+  ([Agent tools](design.md#agent-tools)).
 
 ## Durability
 

@@ -15,7 +15,6 @@ import {
 	type ToolExecutionResult,
 	type ToolRegistration,
 } from '@earendil-works/pi-durable'
-import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { z } from 'zod'
 import { modelIdsOf, type AgentModel } from '../agent/agent-model.mts'
 import { promptParts, type Prompt } from '../agent/prompt.mts'
@@ -24,9 +23,12 @@ import type { Endpoint } from '../gateway/gateway-client.mts'
 import { callOutcome } from '../run/call-outcome.mts'
 import { emitEvent, inEvent } from '../run/run-events.mts'
 import { currentScope, type Scope } from '../run/run-scope.mts'
+import { workspaceSearch } from '../search/workspace-search.mts'
+import { specificationOf } from '../tool/tool.mts'
 import type { WorkspaceFolder } from '../workspace/workspace-folder.mts'
 import type { AgentHarness, StoredResult } from './agent-harness.mts'
 import { exitTools, verifyTool } from './exit-tools.mts'
+import { FileTools } from './file-tools.mts'
 import { startLoopClock } from './loop-clock.mts'
 import { ExitNotCalled, LoopFailed, LoopLimitExceeded } from './loop-errors.mts'
 import type { LoopOutcome, LoopSession, Stop } from './loop-session.mts'
@@ -170,7 +172,7 @@ async function driveLoop({ agent, template, system, key, storeKey, scope: eventS
 			{
 				model,
 				thinkingLevel: agent.reasoning ?? null,
-				extensions: [CodingTools, extension],
+				extensions: [FileTools, extension],
 				instructions: system?.text ?? null,
 				cwd: run.workspace,
 				maxTurns: null,
@@ -245,7 +247,10 @@ async function openLoopEndpoint(
 	return gateway.openLoop(hostTools, abortSignal)
 }
 
-/** The agent's tools in a loop: its own and its system prompt's, the exits, and `verify` when that's the hand-in. */
+/**
+ * The agent's tools in a loop: `searchFolder`, its own and its system prompt's, the exits, and `verify`
+ * when that's the hand-in. The file tools come with every conversation.
+ */
 function loopTools(
 	template: LoopTemplate,
 	system: LoopTemplate | undefined,
@@ -264,7 +269,9 @@ function loopTools(
 				]
 			: []
 	return [
-		...uniqueTools([...(system?.tools ?? []), ...template.tools]).map((specification) => agentTool(specification, session)),
+		...uniqueTools([specificationOf(workspaceSearch), ...(system?.tools ?? []), ...template.tools]).map((specification) =>
+			agentTool(specification, session),
+		),
 		...exitTools(template.exits, gate, session),
 		...verifyHandIn,
 	]
@@ -290,7 +297,7 @@ function loopExtension(
 				afterTools: hooks.roundDone,
 			}),
 			hook(ToolTask, {
-				// The loop's own tools have their own events; this covers the coding tools.
+				// The loop's own tools have their own events; this covers the file tools.
 				afterTool: (call, result) => {
 					if (!own.has(call.name))
 						emitEvent(scope, 'tool-call', {

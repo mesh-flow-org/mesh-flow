@@ -162,6 +162,62 @@ const tests = check('tests', async () => [])
 await reviewer.loop`Review the change in web/. Ask ${developer.as('changeCode', { in: 'web/', verify: [tests] })} for code changes.`
 ```
 
+### Agent tools and the shell
+
+Every agent can `read`, `write` and `edit` files, and find files and lines with `searchFolder`: a glob in `files`, text or an RE2 regular expression in `query`, in a folder that's the workspace unless it names another one. It leaves out `.git` and `node_modules`. Agents get no shell. A loop that may run commands names `shell` in its template, and the agent sees it as `bash`:
+
+```ts
+import { shell, succeed } from '@mesh-flow/core'
+import { developer } from './agents.mts'
+
+await developer.loop`
+	Find out why the build in web/ is slow. You may run commands with ${shell}.
+	When you know, ${succeed()}.
+`
+```
+
+Prefer a narrower tool where there is one, such as a toolchain's `runScript`: it says what the agent may do. `shell` is also a function. It runs the command in the workspace, and a command that exits with an error is a result, not a throw:
+
+```ts
+import { shell } from '@mesh-flow/core'
+
+const { exitCode, output } = await shell({
+	command: 'du -sh node_modules',
+})
+```
+
+The output is cut to its last 2000 lines or 50 KB; `fullOutput` is then a workspace file with all of it.
+
+`shell.with` narrows it: `commands` lists what the agent may run, each followed by its arguments, and refuses a command that chains or nests another one (`;`, `&`, `|`, `$`, backticks, redirection, brackets). `timeout` stops a command that runs longer, and the agent hears so. Both guard against mistakes, not against an agent set on getting out: an allowed program can still run others, such as `pnpm` running a package's scripts.
+
+```ts
+import { duration, shell, succeed } from '@mesh-flow/core'
+import { reviewer } from './agents.mts'
+
+const gitReads = shell.with({
+	commands: ['git status', 'git diff', 'git log'],
+	timeout: duration.of('1m'),
+})
+
+await reviewer.loop`
+	Review the change in web/. See what changed with ${gitReads}.
+	When you're done, ${succeed()}.
+`
+```
+
+Code can call `searchFolder` too, with the same input as the agent:
+
+```ts
+import { searchFolder } from '@mesh-flow/core'
+
+const tests = await searchFolder({
+	folder: 'web',
+	files: '*.test.mts',
+})
+```
+
+For git, `readOnlyGit` from `@mesh-flow/git/agent-tool` shows a checkout's status, diff and log without a shell.
+
 ### Host tools
 
 A tool that needs a credential runs on the host, in the gateway, and the workflow has its stub. A connector defines it once and hands the definition to `hostTool` in `@mesh-flow/gateway` and to `hostToolStub` here. The stub is a tool like any other: called from code it runs on the run's endpoint, interpolated in a loop the agent calls it on that loop's own endpoint, which takes only the loop's host tools and closes when the loop settles.
