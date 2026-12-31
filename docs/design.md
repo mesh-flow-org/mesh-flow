@@ -218,7 +218,7 @@ Packages export three kinds of things, and nothing else (`companyGitlab` is a co
 workflow repository makes with `gitlab.connect`):
 
 - **Functions** for code: `jira.collect`, `companyGitlab.openMergeRequest`, `dotnet.updatePackages`.
-- **Tools** for agents: `jira.search`, `companyGitlab.searchRepositories`, `companyGitlab.browse`, `companyGitlab.push(repository)`.
+- **Tools** for agents: `jira.search`, `companyGitlab.searchRepositories`, `companyGitlab.searchCode`, `companyGitlab.browse`, `companyGitlab.push(repository)`.
   Every tool is also callable as a function. A tool validates its own arguments, retries its own
   transient failures and caps its own output ([Context](#context)).
 - **Checks** for `verify`: `dotnet.testsPass(repository)`, `codeReview(reviewer, repository, plan)`,

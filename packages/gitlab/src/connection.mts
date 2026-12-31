@@ -20,9 +20,11 @@ import type { ProjectPath } from './project-path.mts'
 import { browseOn, type BrowsedRepository, type BrowseInput } from './repository/browse.mts'
 import { push } from './repository/push.mts'
 import { checkoutOn, type CheckoutInput, type Repository } from './repository/repository.mts'
+import { searchCodeOn, type SearchCodeInput } from './repository/search-code.mts'
 import { searchOn, type SearchInput, type SearchOutput } from './repository/search.mts'
 import { gitlabComUrl, gitlabConnector } from './site.mts'
 import type { ReplyOutcome } from './tools/merge-request-tools.mts'
+import type { CodeSearchResult } from './tools/search-tools.mts'
 import type { PackageType, PublishedPackage } from './tools/pipeline-tools.mts'
 
 /**
@@ -164,6 +166,42 @@ export interface GitlabConnection {
 	 * ```
 	 */
 	readonly browse: Tool<BrowseInput, BrowsedRepository>
+
+	/**
+	 * Searches the code on the default branch of this GitLab's projects: a tool for agents that have
+	 * to find where something lives, such as which project defines an event, before they `browse` it,
+	 * and a function for code. With a `repository` it searches that project, which every GitLab can;
+	 * without one it searches every project the token can read, which takes advanced search or exact
+	 * code search on the GitLab (Premium and up).
+	 *
+	 * Input: `{ query, repository?, limit? }`. `query` is the words to look for, GitLab's filters such
+	 * as `filename:*.cs` included; `limit` is how many lines come back, 20 by default and 100 at most.
+	 * The result is `{ searched: true, matches, more }`, each match with its `repository`, `path`,
+	 * `startLine` and `text`, or `{ searched: false, reason }` when GitLab didn't search: a project it
+	 * doesn't have, or a search across projects it can't do. That is a result, so the agent can search
+	 * one project instead, rather than a throw that fails its loop.
+	 *
+	 * @throws When GitLab turns the token down.
+	 *
+	 * @example For an agent
+	 * ```ts
+	 * await planner.loop`
+	 * 	Find where ${story} touches the code with ${companyGitlab.searchCode}.
+	 * 	Read the projects it finds with ${companyGitlab.browse}.
+	 * 	Write your findings in ${Research}, then ${succeed(Research)}.
+	 * `
+	 * ```
+	 *
+	 * @example From code
+	 * ```ts
+	 * const found = await companyGitlab.searchCode({
+	 * 	query: 'OrderPlaced',
+	 * 	repository: 'team/contracts',
+	 * })
+	 * const files = found.searched ? found.matches.map((match) => match.path) : []
+	 * ```
+	 */
+	readonly searchCode: Tool<SearchCodeInput, CodeSearchResult>
 
 	/**
 	 * The tool that commits every change in the checkout and pushes the branch, for an agent to call
@@ -623,6 +661,7 @@ function connectionTo(site: string): GitlabConnection {
 	const checkout = checkoutOn(site)
 	const searchRepositories = searchOn(site)
 	const browse = browseOn(site)
+	const searchCode = searchCodeOn(site)
 	const ownRepository = (repository: Repository): Repository => {
 		if (repository.site !== site) throw new Error(otherSite(`The checkout ${repository.path}`, repository.site, site))
 		return repository
@@ -637,6 +676,7 @@ function connectionTo(site: string): GitlabConnection {
 		checkout,
 		searchRepositories,
 		browse,
+		searchCode,
 		push: (repository) => push(ownRepository(repository)),
 		describe: (agent, repository, options = {}) => {
 			const { mergeRequest: describedAgain, ...describeOptions } = options

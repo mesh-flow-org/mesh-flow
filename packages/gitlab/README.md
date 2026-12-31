@@ -123,6 +123,8 @@ const research = await planner.loop`
 `
 ```
 
+`companyGitlab.searchCode` searches the code on the default branch: of one project, on every GitLab, or of every project the token can read, on a GitLab with advanced search or exact code search (Premium and up). When GitLab can't search as asked, the result says why (`{ searched: false, reason }`), so the agent searches one project instead of failing its loop.
+
 ### Merge requests
 
 `companyGitlab.describe(agent, repository, { issue, mergeRequest, limit })` has the agent write the title and description, from the branch's commits and diff, the project's merge request templates (the Markdown files in `.gitlab/merge_request_templates/`), and its settings that lint commit messages or titles: commitlint's, or a job in `.gitlab-ci.yml` or `.gitlab/ci/*.yml` that runs commitlint or a title check. The title is at most 255 characters. `issue` is the issue the merge request closes, by its `key`: `Fixes PROJ-7` goes in the footer, which GitLab's Jira integration acts on.
